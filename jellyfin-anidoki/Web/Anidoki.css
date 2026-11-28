@@ -274,6 +274,9 @@
 .anidoki .doki-direction > label:has(input:checked) { border-color: var(--doki-accent); box-shadow: inset 0 0 0 1px var(--doki-accent); }
 .anidoki .doki-direction input { accent-color: var(--doki-accent); margin-top: 5px; }
 .anidoki .doki-direction strong { display: block; }
+/* Manual sync's selects take one direction card's width, so a user name doesn't sit in a 1000px field; they line up
+   under the first card. One column from 35rem, where the cards stack too. */
+.anidoki #ManualSyncConfigForm .doki-stack .doki-field { max-width: calc((100% - 14px) / 2); }
 .anidoki fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .anidoki legend { font-weight: 600; margin-bottom: 8px; }
 @media (max-width: 50rem) {
@@ -308,6 +311,7 @@
     .anidoki { padding: 24px 16px 32px; }
     .anidoki .doki-panel { padding: 20px; }
     .anidoki .doki-grid, .anidoki .doki-direction { grid-template-columns: 1fr; }
+    .anidoki #ManualSyncConfigForm .doki-stack .doki-field { max-width: none; }
     .anidoki .doki-save-bar { padding: 14px; gap: 10px; }
     .anidoki .doki-save-bar > .doki-status { flex-basis: 100%; }
     .anidoki .doki-provider > summary { grid-template-columns: 40px minmax(0, 1fr) 16px; column-gap: 12px; row-gap: 4px; padding: 14px; }
