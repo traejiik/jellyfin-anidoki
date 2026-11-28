@@ -778,9 +778,10 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 /* A library name sits under its 700-weight heading, so it steps down to 600. */
 .anidoki .doki-anime-name strong { font-size: var(--doki-type-body); font-weight: 600; overflow-wrap: anywhere; }
 .anidoki .doki-anime-row[data-mode="Off"] .doki-anime-name strong { color: var(--doki-muted); }
-.anidoki .doki-anime-kind { font-size: .8125rem; color: var(--doki-muted); }
-.anidoki .doki-segmented { display: flex; gap: 2px; min-inline-size: 0; margin: 0; padding: 3px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); }
-.anidoki .doki-segmented label { display: inline-flex; align-items: center; justify-content: center; min-width: 64px; min-height: 38px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent; border-radius: var(--tjk-radius-sm); color: var(--doki-muted); font-size: .875rem; font-weight: 600; cursor: pointer; }
+.anidoki .doki-anime-kind { font-size: var(--doki-type-caption); color: var(--doki-muted); }
+/* Positioned so its visually hidden radios stay inside it: in a scrolling filter strip they otherwise widened the page. */
+.anidoki .doki-segmented { position: relative; display: flex; gap: 2px; min-inline-size: 0; margin: 0; padding: 3px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); }
+.anidoki .doki-segmented label { display: inline-flex; align-items: center; justify-content: center; min-width: 64px; min-height: 38px; box-sizing: border-box; padding: 0 14px; border: 1px solid transparent; border-radius: var(--tjk-radius-sm); color: var(--doki-muted); font-size: var(--doki-type-small); font-weight: 600; cursor: pointer; }
 .anidoki .doki-segmented label:hover { color: var(--doki-text); }
 .anidoki .doki-segmented label:has(input:checked) { border-color: var(--doki-accent); background: color-mix(in srgb, var(--doki-accent) 20%, transparent); color: var(--doki-text); font-weight: 700; }
 .anidoki .doki-segmented label:has(input:focus-visible) { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
