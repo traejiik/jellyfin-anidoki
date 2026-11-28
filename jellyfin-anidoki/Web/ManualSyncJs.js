@@ -188,7 +188,9 @@ export default function (view) {
         bar.toggleAttribute('data-indeterminate', value == null);
         if (value == null) ['aria-valuemin', 'aria-valuemax', 'aria-valuenow'].forEach(name => bar.removeAttribute(name));
         else Object.entries({ 'aria-valuemin': 0, 'aria-valuemax': max, 'aria-valuenow': value }).forEach(([name, number]) => bar.setAttribute(name, String(number)));
-        bar.firstElementChild.style.width = value == null ? '' : `${(value / max) * 100}%`;
+        // The fill is the bar's full width, slid in by transform (see .doki-progress), so its growth is not a layout change.
+        if (value == null) bar.firstElementChild.style.removeProperty('--doki-fill');
+        else bar.firstElementChild.style.setProperty('--doki-fill', String(value / max));
     }
     // The apply's progress sits above its rows while it runs: one line over a thin bar, with Stop beside it.
     function paintApply(run) {
