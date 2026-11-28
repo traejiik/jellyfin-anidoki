@@ -526,19 +526,21 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-library-spacer { flex: 1; }
 .anidoki .doki-library-types {
-    display: flex; padding: 3px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground);
+    display: flex; gap: 2px; padding: 3px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground);
 }
+/* Drawn like the settings pages' .doki-segmented, so the two read as one control. */
 .anidoki .doki-library-segment {
-    min-height: 34px; padding: 0 16px; border: 0; border-radius: var(--tjk-radius-sm); background: transparent;
-    color: var(--doki-muted); font-size: var(--doki-type-small); cursor: pointer;
+    min-width: 64px; min-height: 38px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--tjk-radius-sm); background: transparent;
+    color: var(--doki-muted); font-size: var(--doki-type-small); font-weight: 600; cursor: pointer;
 }
 .anidoki .doki-library-segment:hover { color: var(--doki-text); }
 .anidoki .doki-library-segment[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--doki-accent) 24%, transparent); color: var(--doki-text); font-weight: 700;
+    border-color: var(--doki-accent); background: color-mix(in srgb, var(--doki-accent) 20%, transparent); color: var(--doki-text); font-weight: 700;
 }
+.anidoki .doki-library-segment:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
 .anidoki .doki-library-menu { position: relative; }
 .anidoki .doki-library-menu-button {
-    display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--doki-edge);
+    display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px; border: 1px solid var(--doki-edge);
     border-radius: var(--tjk-radius-md); background: var(--doki-ground); color: var(--doki-text); font-size: var(--doki-type-small); cursor: pointer;
 }
 .anidoki .doki-library-menu-button:disabled, .anidoki .doki-library-refresh:disabled { opacity: .6; cursor: default; }
@@ -567,6 +569,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-library-dot[data-status="OnHold"] { background: var(--tjk-warning); }
 .anidoki .doki-library-dot[data-status="Dropped"] { background: var(--tjk-error); }
 .anidoki .doki-popup.is-library .doki-library-refresh { border: 1px solid var(--doki-edge); background: var(--doki-ground); }
+.anidoki .doki-library-toolbar .doki-popup-chip { width: 46px; height: 46px; }
 .anidoki .doki-library-refresh .doki-popup-chip-icon { width: 18px; height: 18px; }
 .anidoki .doki-popup.is-library :is(.doki-library-search-toggle, .doki-library-layout-toggle) { border-radius: var(--tjk-radius-md); color: var(--doki-text); }
 .anidoki .doki-library-search {
