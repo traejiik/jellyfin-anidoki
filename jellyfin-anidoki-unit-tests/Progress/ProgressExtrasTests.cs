@@ -35,7 +35,7 @@ public class ProgressExtrasTests {
             (HttpStatusCode.BadGateway, "{}"),
             (HttpStatusCode.OK, """{"data":{"Media":{"nextAiringEpisode":{"episode":6,"airingAt":7200}}}}"""));
         var airing = new AniListAiring(http, memory, clock, NullLogger<AniListAiring>.Instance);
-        var details = new SeriesDetails(fixture.Items, Sources(fixture), fixture.Reader, fixture.Match.Trackers, airing, NullLogger<SeriesDetails>.Instance);
+        var details = Details(fixture, memory, airing);
         var movie = new LibraryFixture().Movie("Film", new Dictionary<string, string> { ["AniList"] = "123" });
         var source = MatchApiFixture.Source(movie, [1]);
 
@@ -73,13 +73,12 @@ public class ProgressExtrasTests {
         tracker.Setup(provider => provider.GetRelations(second, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new EntryRelation(RelationKind.Sequel, related, "The Sequel", "https://example.test/cover.jpg")]);
 
-        var airing = new AniListAiring(new Mock<IHttpClientFactory>(MockBehavior.Strict).Object, memory, TimeProvider.System, NullLogger<AniListAiring>.Instance);
-        var details = new SeriesDetails(fixture.Items, Sources(fixture), fixture.Reader, fixture.Match.Trackers, airing, NullLogger<SeriesDetails>.Instance);
+        var details = Details(fixture, memory);
         Assert.That(details.Select(fixture.Series.Id, fixture.Alice, null), Is.EqualTo(fixture.Match.Season));
         Assert.That(details.Select(fixture.Series.Id, fixture.Alice, fixture.SeasonTwo.Info.SourceKey), Is.EqualTo(fixture.SeasonTwo));
         Assert.That(details.Select(fixture.Series.Id, fixture.Alice, fixture.Match.Hidden.Info.SourceKey), Is.Null);
-        Assert.That(await details.Related(fixture.Match.Season, fixture.Alice, ApiName.AniList, 999, true, CancellationToken.None), Is.Null);
-        var result = await details.Related(fixture.Match.Season, fixture.Alice, ApiName.AniList, second.Id, true, CancellationToken.None);
+        Assert.That(await details.Related(fixture.Match.Season, fixture.Alice, [new RelatedRequest(ApiName.AniList, 999)], true, CancellationToken.None), Is.Null);
+        var result = await details.Related(fixture.Match.Season, fixture.Alice, [new RelatedRequest(ApiName.AniList, second.Id)], true, CancellationToken.None);
         Assert.That(result?.Relations.Single().Title, Is.EqualTo("The Sequel"));
         Assert.That(result?.Relations.Single().CoverUrl, Is.EqualTo("https://example.test/cover.jpg"));
         Assert.That(result?.Relations.Single().LibraryMatches, Is.EqualTo(new[] { new RelatedLibraryItem(target.Id, 2) }));
@@ -101,9 +100,10 @@ public class ProgressExtrasTests {
         var sent = new List<Helpers.SentRequest>();
         var http = Helpers.RecordedSequence(sent, (HttpStatusCode.OK, """{"data":{"Media":{"nextAiringEpisode":null}}}"""));
         var airing = new AniListAiring(http, memory, TimeProvider.System, NullLogger<AniListAiring>.Instance);
-        var details = new SeriesDetails(fixture.Items, Sources(fixture), fixture.Reader, fixture.Match.Trackers, airing, NullLogger<SeriesDetails>.Instance);
-        Assert.That(await details.Related(source, fixture.Alice, ApiName.AniList, first.Id, true, CancellationToken.None), Is.Null);
-        Assert.That((await details.Related(source, fixture.Alice, ApiName.AniList, null, true, CancellationToken.None))?.Relations, Is.Empty);
+        var details = Details(fixture, memory, airing);
+        Assert.That(await details.Related(source, fixture.Alice, [new RelatedRequest(ApiName.AniList, first.Id)], true, CancellationToken.None), Is.Null);
+        Assert.That((await details.Related(source, fixture.Alice, [new RelatedRequest(ApiName.AniList, replacement.Id)], true, CancellationToken.None))?.Relations,
+            Is.Empty);
         Assert.That(await details.Airing(source, fixture.Alice, first.Id, true, CancellationToken.None), Is.Null);
         Assert.That(await details.Airing(source, fixture.Alice, null, true, CancellationToken.None), Is.Not.Null);
         using var body = System.Text.Json.JsonDocument.Parse(sent.Single().Body ?? throw new AssertionException("No GraphQL body"));
@@ -293,6 +293,123 @@ public class ProgressExtrasTests {
         Assert.That(await oldRead, Is.Empty);
         Assert.That(await updated, Is.EqualTo(new[] { fresh }));
         tracker.Verify(provider => provider.ReadLibraryList(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Test]
+    public async Task MergedRelationsReadEveryEntryOnceAndDropDuplicates() {
+        using var fixture = new ProgressFixture();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var (aniList, kitsu) = TwoTrackers(fixture);
+        aniList.Setup(provider => provider.GetRelations(AniListEntry, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new EntryRelation(RelationKind.Sequel, new EntryRef(ApiName.AniList, 21, null), "A", MalId: 1)]);
+        kitsu.Setup(provider => provider.GetRelations(KitsuEntry, It.IsAny<CancellationToken>())).ReturnsAsync([
+            new EntryRelation(RelationKind.Sequel, new EntryRef(ApiName.Kitsu, 7, null), "k"),
+            new EntryRelation(RelationKind.SideStory, new EntryRef(ApiName.Kitsu, 8, null), "l")
+        ]);
+        IHttpClientFactory armHttp = null!;
+        Helpers.MockHttpCalls([
+            new Helpers.HttpCall { RequestUriMatch = uri => uri.Query.Contains("source=kitsu&id=7"), ResponseCode = HttpStatusCode.OK,
+                ResponseContent = """{"anilist":21,"kitsu":7}""" },
+            new Helpers.HttpCall { ResponseCode = HttpStatusCode.OK, ResponseContent = "null" }
+        ], ref armHttp);
+        var details = Details(fixture, memory, arm: new ArmClient(armHttp, NullLogger<ArmClient>.Instance, () => null));
+
+        var result = await details.Related(fixture.Match.Season, fixture.Alice,
+            [new RelatedRequest(ApiName.AniList, AniListEntry.Id), new RelatedRequest(ApiName.Kitsu, KitsuEntry.Id)], true, CancellationToken.None);
+
+        Assert.That(result?.Relations.Select(relation => (relation.Provider, relation.EntryId, relation.Title)),
+            Is.EqualTo(new[] { (ApiName.AniList, 21, "A"), (ApiName.Kitsu, 8, "l") }));
+        aniList.Verify(provider => provider.GetRelations(AniListEntry, It.IsAny<CancellationToken>()), Times.Once);
+        kitsu.Verify(provider => provider.GetRelations(KitsuEntry, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task MergedRelationsSurviveAFailedTracker() {
+        using var fixture = new ProgressFixture();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var (aniList, kitsu) = TwoTrackers(fixture);
+        aniList.Setup(provider => provider.GetRelations(AniListEntry, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new EntryRelation(RelationKind.Sequel, new EntryRef(ApiName.AniList, 21, null), "A", MalId: 1)]);
+        kitsu.Setup(provider => provider.GetRelations(KitsuEntry, It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("down"));
+        var details = Details(fixture, memory);
+        RelatedRequest[] both = [new(ApiName.AniList, AniListEntry.Id), new(ApiName.Kitsu, KitsuEntry.Id)];
+
+        var oneFailed = await details.Related(fixture.Match.Season, fixture.Alice, both, true, CancellationToken.None);
+        aniList.Setup(provider => provider.GetRelations(AniListEntry, It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("down"));
+        var bothFailed = await details.Related(fixture.Match.Season, fixture.Alice, both, true, CancellationToken.None);
+
+        Assert.That(oneFailed?.Relations.Select(relation => (relation.Provider, relation.EntryId)), Is.EqualTo(new[] { (ApiName.AniList, 21) }));
+        Assert.That(bothFailed?.Relations, Is.Empty);
+    }
+
+    [Test]
+    public async Task AnEntryOfAnotherTrackerIsRejectedBeforeAnyRead() {
+        using var fixture = new ProgressFixture();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var (aniList, kitsu) = TwoTrackers(fixture);
+        aniList.Setup(provider => provider.GetRelations(It.IsAny<EntryRef>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        kitsu.Setup(provider => provider.GetRelations(It.IsAny<EntryRef>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var details = Details(fixture, memory);
+
+        var result = await details.Related(fixture.Match.Season, fixture.Alice,
+            [new RelatedRequest(ApiName.AniList, AniListEntry.Id), new RelatedRequest(ApiName.Kitsu, 999)], true, CancellationToken.None);
+
+        Assert.That(result, Is.Null);
+        aniList.Verify(provider => provider.GetRelations(It.IsAny<EntryRef>(), It.IsAny<CancellationToken>()), Times.Never);
+        kitsu.Verify(provider => provider.GetRelations(It.IsAny<EntryRef>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public async Task NoEntriesFallBackToAniListWithoutALink() {
+        using var fixture = new ProgressFixture();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var sent = new List<Helpers.SentRequest>();
+        var http = Helpers.RecordedSequence(sent, (HttpStatusCode.OK,
+            """{"data":{"Media":{"id":123,"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":124,"idMal":55,"type":"ANIME","title":{"english":"Next"},"coverImage":{"medium":"https://example.test/next.jpg"}}},{"relationType":"ADAPTATION","node":{"id":125,"type":"MANGA","title":{"english":"Book"}}}]}}}}"""));
+        var details = Details(fixture, memory, http: http);
+        var movie = new LibraryFixture().Movie("Film", new Dictionary<string, string> { ["AniList"] = "123" });
+        var source = MatchApiFixture.Source(movie, [1]);
+
+        var result = await details.Related(source, fixture.Match.Bob.Id, [], true, CancellationToken.None);
+        var again = await details.Related(source, fixture.Match.Bob.Id, [], true, CancellationToken.None);
+
+        var relation = result?.Relations.Single();
+        Assert.That(relation?.Provider, Is.EqualTo(ApiName.AniList));
+        Assert.That(relation?.EntryId, Is.EqualTo(124));
+        Assert.That(relation?.CoverUrl, Is.EqualTo("https://example.test/next.jpg"));
+        Assert.That(again?.Relations.Single().EntryId, Is.EqualTo(124));
+        Assert.That(sent, Has.Count.EqualTo(1), "the second read within the hour is cached");
+        Assert.That(sent.Single().Headers.ContainsKey("Authorization"), Is.False);
+        using var body = System.Text.Json.JsonDocument.Parse(sent.Single().Body ?? throw new AssertionException("No GraphQL body"));
+        Assert.That(body.RootElement.GetProperty("variables").GetProperty("id").GetInt32(), Is.EqualTo(123));
+        Assert.That(body.RootElement.GetProperty("query").GetString(), Does.Contain("idMal"));
+    }
+
+    private static readonly EntryRef AniListEntry = new(ApiName.AniList, 101, null);
+    private static readonly EntryRef KitsuEntry = new(ApiName.Kitsu, 501, null);
+
+    /// <summary>Links strict AniList and Kitsu trackers for Alice, each with a shared match of the first season.</summary>
+    private static (Mock<ITrackerProvider> AniList, Mock<ITrackerProvider> Kitsu) TwoTrackers(ProgressFixture fixture) {
+        var aniList = new Mock<ITrackerProvider>(MockBehavior.Strict);
+        aniList.SetupGet(provider => provider.Name).Returns(ApiName.AniList);
+        var kitsu = new Mock<ITrackerProvider>(MockBehavior.Strict);
+        kitsu.SetupGet(provider => provider.Name).Returns(ApiName.Kitsu);
+        fixture.Match.Trackers.Link(fixture.Alice, aniList.Object);
+        fixture.Match.Trackers.Link(fixture.Alice, kitsu.Object);
+        fixture.Shared(fixture.Match.Season, Range(1, 48, AniListEntry));
+        fixture.Match.Store.Save(fixture.Match.Season.Info, new jellyfin_anidoki.Matching.Match(
+            new MatchScope(ApiName.Kitsu, fixture.Match.Season.Info.SourceKey), [Range(1, 48, KitsuEntry)], []), 0, "admin");
+        return (aniList, kitsu);
+    }
+
+    private static SeriesDetails Details(ProgressFixture fixture, IMemoryCache memory, AniListAiring? airing = null, IHttpClientFactory? http = null,
+        ArmClient? arm = null) {
+        var client = http ?? new Mock<IHttpClientFactory>(MockBehavior.Strict).Object;
+        return new SeriesDetails(fixture.Items, Sources(fixture), fixture.Reader, fixture.Match.Trackers,
+            airing ?? new AniListAiring(client, memory, TimeProvider.System, NullLogger<AniListAiring>.Instance),
+            new AniListPublicRelations(client, memory, NullLogger<AniListPublicRelations>.Instance),
+            new RelatedMerger(arm ?? new ArmClient(new Mock<IHttpClientFactory>(MockBehavior.Strict).Object, NullLogger<ArmClient>.Instance, () => null),
+                NullLogger<RelatedMerger>.Instance), NullLogger<SeriesDetails>.Instance);
     }
 
     private static MatchRange Range(int first, int last, EntryRef entry) => new(first, last, new MatchTarget(entry, $"Entry {entry.Id}"), 1);
