@@ -473,7 +473,9 @@
 .anidoki .doki-match-editor > * { margin: 0; }
 .anidoki .doki-match-editor > .doki-match-rows, .anidoki .doki-match-editor > .doki-match-note { align-self: stretch; }
 .anidoki .doki-match-editor > h4:not(:first-child) { margin-top: 14px; }
-.anidoki .doki-setting-row { display: flex; align-items: center; gap: 16px; margin-top: 20px; padding: 14px 16px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); }
+/* A setting with its control on the right (a select or a button). Unboxed, like the switches beside it: a border here
+   made one setting look like a different kind of control. */
+.anidoki .doki-setting-row { display: flex; align-items: center; gap: 24px; margin-top: 20px; padding-block: 10px; }
 .anidoki .doki-setting-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .anidoki .doki-setting-text strong { font-size: var(--doki-type-body); }
 .anidoki .doki-setting-text .doki-help { margin: 0; max-width: var(--doki-measure); }
