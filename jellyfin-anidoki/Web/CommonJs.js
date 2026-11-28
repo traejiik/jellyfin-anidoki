@@ -317,11 +317,24 @@ export function bindNavigation(root, signal) {
         if (nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1) more.push('end');
         if (more.length) nav.dataset.more = more.join(' '); else delete nav.dataset.more;
         if (rail && globalThis.getComputedStyle) {
-            const style = getComputedStyle(rail);
-            const stuck = style.position === 'sticky' && rail.getBoundingClientRect().top <= parseFloat(style.top) + 1 && nav.scrollWidth > 0 && style.order === '0';
-            if (stuck) rail.dataset.stuck = ''; else delete rail.dataset.stuck;
+            const style = getComputedStyle(rail), box = rail.getBoundingClientRect();
+            const stuck = style.position === 'sticky' && box.top <= parseFloat(style.top) + 1 && nav.scrollWidth > 0 && style.order === '0';
+            if (stuck) { rail.dataset.stuck = ''; rail.style.setProperty('--doki-band-end', `${Math.round(box.bottom)}px`); }
+            else delete rail.dataset.stuck;
         }
     };
+    // Stuck, the pills sit on a copy of Jellyfin's own page background (colour, gradient or image) instead of a fixed
+    // colour, so the band matches whatever theme is active. It is taken again when the theme changes.
+    if (rail && globalThis.getComputedStyle) {
+        const paintBand = () => {
+            const band = popupBackground(document, globalThis);
+            if (!band) return;
+            rail.querySelector(':scope > .doki-popup-background')?.remove();
+            rail.prepend(band);
+        };
+        paintBand();
+        onThemeChange(document, globalThis, signal, paintBand);
+    }
     let frame = 0;
     const nextFrame = globalThis.requestAnimationFrame ?? (callback => queueMicrotask(callback));
     const later = () => { if (!frame) frame = nextFrame(() => { frame = 0; edges(); }); };

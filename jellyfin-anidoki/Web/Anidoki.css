@@ -120,6 +120,7 @@
 .anidoki .doki-layout { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 32px; }
 .anidoki .doki-rail { order: 2; }
 .anidoki .doki-rail { position: sticky; top: 90px; align-self: start; }
+.anidoki .doki-rail > .doki-popup-background { display: none; }
 .anidoki .doki-rail > p { margin: 0 12px 8px; font-size: var(--doki-type-micro); font-weight: 700; color: var(--doki-muted); text-transform: uppercase; letter-spacing: .08em; }
 .anidoki .doki-section-nav { display: flex; flex-direction: column; gap: 4px; }
 .anidoki .doki-section-nav a { display: block; padding: 10px 12px; min-height: 44px; color: var(--doki-muted); text-decoration: none; border-radius: var(--tjk-radius-md); white-space: nowrap; }
@@ -284,8 +285,8 @@
 .anidoki legend { font-weight: 600; margin-bottom: 8px; }
 @media (max-width: 50rem) {
     .anidoki .doki-layout { display: flex; flex-direction: column; gap: 20px; }
-    /* The section pills stay in reach while scrolling, over the page background, below Jellyfin's fixed header. */
-    .anidoki .doki-rail { order: 0; position: sticky; top: 48px; z-index: 3; width: 100%; min-width: 0; background: var(--doki-page); padding-block: 8px; }
+    /* The section pills stay in reach while scrolling, below Jellyfin's fixed header. In place they sit straight on the page. */
+    .anidoki .doki-rail { order: 0; position: sticky; top: 48px; z-index: 3; width: 100%; min-width: 0; padding-block: 8px; }
     /* A section reached from a pill lands below the header, the pills (about 144px) and their fade, not under them. */
     .anidoki .doki-stack > .doki-panel { scroll-margin-top: 168px; }
     .anidoki .doki-section-nav { flex-direction: row; gap: .5rem; overflow-x: auto; max-width: 100%; padding-block: .25rem .5rem; scrollbar-width: none;
@@ -295,10 +296,12 @@
     .anidoki .doki-section-nav[data-more~="start"] { --doki-fade-start: 40px; }
     .anidoki .doki-section-nav[data-more~="end"] { --doki-fade-end: 40px; }
     .anidoki .doki-section-nav::-webkit-scrollbar { display: none; }
-    /* Stuck under Jellyfin's header, the band runs the full width and up behind the header, so header and pills read as
-       one bar instead of a solid strip under a see-through one, and content fades in under its bottom edge. A border image
-       outset paints outside the box without widening the page. */
-    .anidoki .doki-rail[data-stuck] { border-image: linear-gradient(var(--doki-page) calc(100% - 16px), transparent) fill 0 / 0 / 48px 100vmax 16px; }
+    /* Stuck under Jellyfin's header, the band is a full-screen copy of the page background (CommonJs bindNavigation),
+       so it lines up with the theme's colour, gradient or image exactly. A mask shows it from the top of the screen, behind
+       the header, to the pills' bottom edge (--doki-band-end), where content fades in under it. Being fixed, it never
+       widens the page. */
+    .anidoki .doki-rail[data-stuck] > .doki-popup-background { display: block; position: fixed;
+        mask-image: linear-gradient(#000 var(--doki-band-end, 100%), transparent calc(var(--doki-band-end, 100%) + 16px)); }
     .anidoki .doki-section-nav > a { flex: 0 0 auto; padding: 8px 14px; background: var(--doki-pill); border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-pill); }
     .anidoki .doki-section-nav a[aria-current="location"] { border-color: var(--doki-selection); }
     .anidoki .doki-stack { width: 100%; }
