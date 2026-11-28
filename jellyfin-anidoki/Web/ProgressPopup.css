@@ -357,6 +357,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-popup-status { grid-area: status; }
     .anidoki .doki-popup-panel { grid-area: overview; overflow: visible; }
     .anidoki .doki-popup-details { grid-area: details; margin-top: 20px; }
+    /* Here the details box ends the Overview (D10), so it leaves with it; beside the poster on desktop it stays for both tabs. */
+    .anidoki .doki-popup-layout:has(.doki-popup-panel[data-region="overview"][hidden]) .doki-popup-details { display: none; }
     .anidoki .doki-popup-seasons { display: none; }
     .anidoki .doki-popup-season-menu { display: block; }
     .anidoki .doki-pills { display: grid; }
