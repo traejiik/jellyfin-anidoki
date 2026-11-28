@@ -557,6 +557,23 @@ test('the expanded pill shows the editor and sync buttons with reasons', async (
     popup.dispose();
 });
 
+test('the recommended sync is the primary button and a disabled one is a plain dimmed button', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const classes = key => env.doc.querySelector(`[data-focus-key="${key}"]`).className;
+    assert.match(classes('doki-sync-up'), /\bdoki-button\b/);
+    assert.doesNotMatch(classes('doki-sync-up'), /doki-button-primary/, 'nothing to sync, nothing recommended');
+    env.doc.querySelector('[data-focus-key="plus"]').click();
+    await flush();
+    assert.match(classes('doki-sync-up'), /doki-button-primary/);
+    assert.equal(env.doc.querySelector('[data-focus-key="doki-sync-up"]').getAttribute('aria-disabled'), null);
+    assert.doesNotMatch(classes('doki-sync-down'), /doki-button-primary/);
+    assert.equal(env.doc.querySelector('[data-focus-key="doki-sync-down"]').getAttribute('aria-disabled'), 'true');
+    popup.dispose();
+});
+
 test('a click right after typing a rating reaches its button and keeps the rating', async () => {
     const env = setup();
     const popup = await openPopup(env);

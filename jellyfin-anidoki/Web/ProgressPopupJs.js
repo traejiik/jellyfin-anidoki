@@ -1750,13 +1750,14 @@ export function startProgressPopup(win = window, doc = document) {
 
     function syncButton(current, className, label, state, icon, onClick) {
         const wrap = node('span', 'doki-sync-wrap');
-        const control = button(`doki-sync ${className}`);
+        const reason = current.busy ? 'Syncing…' : state.enabled ? '' : state.reason;
+        // The plugin's own buttons: the recommended action is primary, the other the usual button, a disabled one dimmed.
+        const control = button(`doki-button doki-sync ${className}${!reason && state.recommended ? ' doki-button-primary' : ''}`);
         control.dataset.focusKey = className;
         const glyph = node('span', 'doki-sync-icon');
         glyph.dataset.icon = icon;
         glyph.setAttribute('aria-hidden', 'true');
         control.append(glyph, node('span', '', label));
-        const reason = current.busy ? 'Syncing…' : state.enabled ? '' : state.reason;
         if (reason) {
             // Disabled buttons stay focusable and say why on hover and focus.
             control.setAttribute('aria-disabled', 'true');

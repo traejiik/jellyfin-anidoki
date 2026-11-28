@@ -294,6 +294,16 @@ test('sync buttons', () => {
         'MyAnimeList is ahead of Jellyfin. Use Sync to Jellyfin');
 });
 
+test('only the enabled sync that fits the state is recommended, and sync up wins when both are enabled', () => {
+    const at = (progress, jellyfinProgress) => one({ progress, jellyfinProgress });
+    const recommended = buttons => [buttons.up.recommended, buttons.down.recommended];
+    assert.deepEqual(recommended(syncButtons(at(5, 5), {}, { all: false })), [false, false]);
+    assert.deepEqual(recommended(syncButtons(at(3, 5), {}, { all: false })), [true, false]);
+    assert.deepEqual(recommended(syncButtons(at(7, 5), {}, { all: false })), [false, true]);
+    const edited = at(7, 5);
+    assert.deepEqual(recommended(syncButtons(edited, setProgress(edited, {}, 8), { all: false })), [true, false]);
+});
+
 test('sync up plan', () => {
     const targets = pair({ score: 70 }, { progress: 3, jellyfinProgress: 5 });
     const drafts = setProgress(targets.slice(0, 1), {}, 4);

@@ -331,14 +331,12 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-mark-complete { min-height: 36px; padding: 6px 14px; }
 .anidoki .doki-sync-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
 .anidoki .doki-sync-wrap { position: relative; }
-/* The editor board uses outlined rectangular buttons for both sync directions. */
-.anidoki .doki-sync {
-    display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--doki-edge);
-    border-radius: var(--tjk-radius-md); background: var(--doki-solid-surface); color: var(--doki-text);
-    font-size: var(--doki-type-caption); font-weight: 700; white-space: nowrap; cursor: pointer;
+/* The sync buttons are the plugin's .doki-button: the recommended one primary, the other plain. A disabled one stays
+   focusable (aria-disabled, so its reason shows) and is drawn like a disabled button, with no hover or press. */
+.anidoki .doki-sync { white-space: nowrap; }
+.anidoki .doki-button.doki-sync[aria-disabled="true"] {
+    border-color: var(--doki-edge); background: var(--doki-ground); color: var(--doki-text); opacity: .55; cursor: default;
 }
-.anidoki .doki-sync:not([aria-disabled="true"]):hover { background: var(--doki-pill); }
-.anidoki .doki-sync[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .anidoki .doki-sync-tooltip {
     position: absolute; inset-block-end: calc(100% + 8px); inset-inline-end: 0; z-index: 5;
     width: max-content; max-width: min(16rem, calc(100vw - 48px)); box-sizing: border-box; padding: 6px 10px;
