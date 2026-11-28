@@ -819,19 +819,22 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
     .anidoki .doki-dialog-tabs { padding-inline: 16px; }
 }
 
-/* History (5.7): a table of its own, so the Users table's fixed last column and stacking do not apply. Trigger and When
-   are fixed just past their longest value; Episode and Result share the rest. */
-.anidoki .doki-update-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .875rem; }
+/* History (5.7): a table of its own, so the Users table's fixed last column and stacking do not apply. Trigger, When and
+   User are fixed just past their longest value ("Edited in AniDōki"); Episode and Result share the rest and wrap, since
+   the result's reason is what people open History for. */
+.anidoki .doki-update-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--doki-type-small); }
 .anidoki .doki-update-table thead { background: var(--doki-ground); }
 .anidoki .doki-update-table th { padding: 12px 16px; font-size: var(--doki-type-caption); font-weight: 700; color: var(--doki-muted); text-align: start; }
 .anidoki .doki-update-table td { padding: 12px 16px; border-top: 1px solid var(--doki-edge); vertical-align: top; }
 .anidoki .doki-update-table th.doki-update-trigger, .anidoki .doki-update-table th.doki-update-when, .anidoki .doki-update-table th.doki-update-user { width: 8rem; padding-inline: 10px; }
+.anidoki .doki-update-table th.doki-update-trigger { width: 10rem; }
 .anidoki .doki-update-table td.doki-update-trigger, .anidoki .doki-update-table td.doki-update-when, .anidoki .doki-update-table td.doki-update-user { padding-inline: 10px; color: var(--doki-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.anidoki .doki-update-name { display: flex; align-items: baseline; gap: 2px 8px; min-width: 0; }
-.anidoki .doki-update-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anidoki .doki-update-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.anidoki .doki-update-title { min-width: 0; overflow-wrap: anywhere; }
 .anidoki .doki-update-number { flex: none; white-space: nowrap; }
 .anidoki .doki-update-meta { display: none; }
-.anidoki .doki-update-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--doki-muted); }
+.anidoki .doki-update-line { display: block; overflow-wrap: anywhere; color: var(--doki-muted); }
+.anidoki .doki-update-line + .doki-update-line { margin-top: 2px; }
 .anidoki .doki-update-line[data-tone="success"] { color: var(--tjk-success); }
 .anidoki .doki-update-line[data-tone="attention"] { color: var(--tjk-warning); }
 .anidoki .doki-update-skeleton { display: block; width: 70%; height: .75rem; margin-block: .25rem; border-radius: var(--tjk-radius-pill); background: var(--doki-edge); }
