@@ -2,10 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using jellyfin_anidoki.Configuration;
-using jellyfin_anidoki.Helpers;
-using jellyfin_anidoki.Models.Mal;
+using jellyfin_anidoki.AnimeIds;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
+using jellyfin_anidoki_unit_tests.Trackers.Annict;
+using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
+using jellyfin_anidoki_unit_tests.Trackers.Mal;
+using jellyfin_anidoki_unit_tests.Trackers.Shikimori;
+using jellyfin_anidoki_unit_tests.Trackers.Simkl;
 
 namespace jellyfin_anidoki_unit_tests.Characterization;
 
@@ -15,7 +19,7 @@ namespace jellyfin_anidoki_unit_tests.Characterization;
 /// alternative ID, Simkl writes need cross IDs and the media kind, and MAL reads never carry a rewatch count. Reads
 /// return copies; writes update the stored entry and are recorded in order.
 /// </summary>
-internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
+internal sealed class FakeTracker(ApiName provider) : ITrackerClient, IScoreFormatSource {
     private readonly Dictionary<int, Anime> _entries = new();
 
     public ApiName Provider => provider;
@@ -45,6 +49,23 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
 
     /// <summary>Reported on each write listed in <see cref="FailingWrites"/>.</summary>
     public TrackerFailureKind? WriteFailure { get; set; }
+
+    /// <summary>The account's scoring format, as AniList reports it per user.</summary>
+    public ScoreFormat? ScoreFormat { get; set; } = jellyfin_anidoki.Trackers.ScoreFormat.Point10Decimal;
+
+    /// <summary>How many times the scoring format was asked for.</summary>
+    public int ScoreFormatReads { get; private set; }
+
+    /// <summary>Stores a score on this format's step, as a tracker with a fixed scale does; null stores it as sent.</summary>
+    public ScoreFormat? ScoreGrid { get; set; }
+
+    /// <summary>Writes a score but leaves it out of the acknowledgement, as a tracker that ignored the field would.</summary>
+    public bool DropScoreAcknowledgement { get; set; }
+
+    public Task<ScoreFormat?> GetScoreFormat() {
+        ScoreFormatReads++;
+        return Task.FromResult(ScoreFormat);
+    }
 
     private bool ReadFails() {
         if (ReadFailure is not { } kind)
@@ -85,13 +106,16 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
 
     public Task<UpdateAnimeStatusResponse?> UpdateAnime(int animeId, int numberOfWatchedEpisodes, Status status,
         bool? isRewatching = null, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null,
-        string? alternativeId = null, ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null) {
+        string? alternativeId = null, ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null,
+        bool clearScore = false) {
         // The real client sends nothing without the identifiers this provider writes by.
         if ((UsesAlternativeIds && alternativeId == null) || (provider == ApiName.Simkl && (ids == null || isShow == null)))
             return Task.FromResult<UpdateAnimeStatusResponse?>(null);
         Writes.Add(new RecordedWrite(animeId, numberOfWatchedEpisodes, status, isRewatching, numberOfTimesRewatched,
-            startDate != null, endDate != null));
+            startDate != null, endDate != null, scoreRaw, clearScore));
         WriteContexts.Add(new WriteContext(alternativeId, ids?.MyAnimeList, isShow));
+        if (scoreRaw != null && ScoreGrid is { } grid)
+            scoreRaw = ScoreScale.ToRaw(ScoreScale.ToDisplay(scoreRaw, grid), grid);
         if (FailingWrites.Contains(Writes.Count)) {
             if (WriteFailure is { } failure)
                 TrackerCallScope.Report(failure);
@@ -104,7 +128,8 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
                 Status = status,
                 NumEpisodesWatched = numberOfWatchedEpisodes,
                 IsRewatching = isRewatching ?? stored.MyListStatus?.IsRewatching ?? false,
-                RewatchCount = numberOfTimesRewatched ?? previousCount
+                RewatchCount = numberOfTimesRewatched ?? previousCount,
+                ScoreRaw = clearScore ? null : scoreRaw ?? stored.MyListStatus?.ScoreRaw
             };
         }
         // Echo what was written, as a tracker that stores the values does. The count comes from the server's record,
@@ -115,7 +140,8 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
             AcknowledgedStatus = status,
             AcknowledgedRewatching = isRewatching,
             AcknowledgedRewatchCount = numberOfTimesRewatched ?? previousCount,
-            NumTimesRewatched = numberOfTimesRewatched ?? previousCount ?? 0
+            NumTimesRewatched = numberOfTimesRewatched ?? previousCount ?? 0,
+            AcknowledgedScoreRaw = DropScoreAcknowledgement ? null : clearScore ? 0 : scoreRaw
         });
     }
 
@@ -128,14 +154,15 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
         RelatedAnime = source.RelatedAnime?.Select(related => new RelatedAnime {
             RelationType = related.RelationType,
             // A relation without its node is copied as one, as a real read would return it.
-            Anime = related.Anime is { } node ? new Anime { Id = node.Id, AlternativeId = AlternativeIdFor(node) } : null
+            Anime = related.Anime is { } node ? new Anime { Id = node.Id, AlternativeId = AlternativeIdFor(node), MalId = node.MalId } : null
         }).ToList(),
         MyListStatus = forRead && provider == ApiName.Kitsu ? KitsuStatus(source.MyListStatus) : source.MyListStatus == null ? null : new MyListStatus {
             Status = source.MyListStatus.Status,
             NumEpisodesWatched = source.MyListStatus.NumEpisodesWatched,
             IsRewatching = source.MyListStatus.IsRewatching,
             // MAL's my_list_status has no field the client maps to RewatchCount, so MAL reads never carry one.
-            RewatchCount = forRead && provider == ApiName.Mal ? null : source.MyListStatus.RewatchCount
+            RewatchCount = forRead && provider == ApiName.Mal ? null : source.MyListStatus.RewatchCount,
+            ScoreRaw = source.MyListStatus.ScoreRaw
         }
     };
 
@@ -150,7 +177,8 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
             Status = stored.Status,
             NumEpisodesWatched = stored.NumEpisodesWatched,
             IsRewatching = stored.IsRewatching,
-            RewatchCount = stored.RewatchCount ?? 0
+            RewatchCount = stored.RewatchCount ?? 0,
+            ScoreRaw = stored.ScoreRaw
         };
     }
 
@@ -158,9 +186,12 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient {
 }
 
 internal sealed record RecordedWrite(int EntryId, int Progress, Status Status, bool? Rewatching, int? RewatchCount,
-    bool StartDate, bool EndDate) {
+    bool StartDate, bool EndDate, int? Score = null, bool ClearScore = false) {
+    // The score part appears only when one was sent, so every approved line written before scores stays the same.
     public override string ToString() =>
-        $"write(id={EntryId}, progress={Progress}, status={Status}, rewatching={Format(Rewatching)}, count={Format(RewatchCount)}, start={StartDate}, end={EndDate})";
+        $"write(id={EntryId}, progress={Progress}, status={Status}, rewatching={Format(Rewatching)}, count={Format(RewatchCount)}, start={StartDate}, end={EndDate}{ScorePart})";
+
+    private string ScorePart => ClearScore ? ", score=cleared" : Score is { } score ? $", score={score}" : "";
 
     private static string Format<T>(T? value) where T : struct => value?.ToString() ?? "-";
 }

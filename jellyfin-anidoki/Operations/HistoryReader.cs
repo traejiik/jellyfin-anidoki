@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Serialization;
-using jellyfin_anidoki.Configuration;
+using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
+using jellyfin_anidoki.Trackers;
 
 namespace jellyfin_anidoki.Operations;
 
@@ -65,7 +66,8 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
     /// <summary>The most entries the admin's all-users pages can reach.</summary>
     public const int MaxEntriesAllUsers = 100;
 
-    private static readonly string[] Listed = [nameof(OperationKind.Playback), nameof(OperationKind.WatchedToggle), nameof(OperationKind.ConfirmedManual), nameof(OperationKind.Retry)];
+    private static readonly string[] Listed = [nameof(OperationKind.Playback), nameof(OperationKind.WatchedToggle), nameof(OperationKind.ConfirmedManual), nameof(OperationKind.Retry),
+        nameof(OperationKind.Edit)];
 
     // The line that wins when one tracker has several entries in one update.
     private static readonly HistoryResultKind[] Priority = [HistoryResultKind.NeedsSignIn, HistoryResultKind.GaveUp, HistoryResultKind.Retrying,

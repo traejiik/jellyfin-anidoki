@@ -3,9 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using jellyfin_anidoki.Configuration;
-using jellyfin_anidoki.Helpers;
-using jellyfin_anidoki.Models.Mal;
+using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Trackers.Mal;
 
 namespace jellyfin_anidoki.Trackers;
 
@@ -13,10 +12,27 @@ namespace jellyfin_anidoki.Trackers;
 /// Adapts one provider's <see cref="ITrackerClient"/> to <see cref="ITrackerProvider"/>. Differences in list state and
 /// write sequences live here, and the client holds the provider's own calls and conversions.
 /// </summary>
-public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimeProvider clock) : ITrackerProvider {
+public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimeProvider clock) : ITrackerProvider, ITrackerLibraryList {
     public ApiName Name => name;
 
     public ProviderCapabilities Capabilities { get; } = ProviderCapabilities.For(name);
+
+    public async Task<IReadOnlyList<TrackerLibraryEntry>?> ReadLibraryList(CancellationToken cancellationToken) {
+        if (client is not ITrackerLibraryClient library)
+            return null;
+        cancellationToken.ThrowIfCancellationRequested();
+        var entries = await Reading(() => library.ReadWholeList(cancellationToken), cancellationToken);
+        if (entries == null)
+            return null;
+        var result = new List<TrackerLibraryEntry>(entries.Count);
+        foreach (Anime anime in entries) {
+            if (anime.Id <= 0 || ToListState(anime.MyListStatus) is not { } list)
+                return null;
+            result.Add(new TrackerLibraryEntry(new EntryRef(name, anime.Id, anime.AlternativeId), list, anime.NumEpisodes,
+                anime.LibraryIsAiring, anime.NextAiringAtUtc));
+        }
+        return result;
+    }
 
     public async Task<EntryState?> ReadEntry(EntryRef entry, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
@@ -41,13 +57,26 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         if (entry.Lookup != null)
             return null;
         Anime? anime = await Reading(() => client.GetAnime(entry.Id, entry.AlternativeId, getRelated: true), cancellationToken);
-        if (anime == null)
-            return null;
-        return (anime.RelatedAnime ?? [])
-            .Where(related => related.Anime != null)
-            .Select(related => new EntryRelation(ToRelationKind(related.RelationType), new EntryRef(name, related.Anime!.Id, related.Anime.AlternativeId)))
-            .ToArray();
+        return anime == null ? null : Relations(name, anime);
     }
+
+    /// <summary>
+    /// Maps an anime read with its relations to <see cref="EntryRelation"/>s of <paramref name="name"/>. A relation's
+    /// <see cref="EntryRelation.MalId"/> is its own ID for MAL, Shikimori and Annict and AniList's <c>idMal</c>, when above 0.
+    /// </summary>
+    internal static IReadOnlyList<EntryRelation> Relations(ApiName name, Anime anime) => (anime.RelatedAnime ?? [])
+        .Where(related => related.Anime != null)
+        .Select(related => new EntryRelation(ToRelationKind(related.RelationType), new EntryRef(name, related.Anime!.Id, related.Anime.AlternativeId),
+            related.Anime.Title ?? related.Anime.AlternativeTitles?.En ?? related.Anime.AlternativeTitles?.Synonyms?.FirstOrDefault(),
+            related.Anime.MainPicture?.Medium ?? related.Anime.MainPicture?.Large,
+            RelationMalId(name, related.Anime)))
+        .ToArray();
+
+    private static int? RelationMalId(ApiName name, Anime related) => name switch {
+        ApiName.Mal or ApiName.Shikimori or ApiName.Annict when related.Id > 0 => related.Id,
+        ApiName.AniList when related.MalId > 0 => related.MalId,
+        _ => null
+    };
 
     public async Task<EntryRef?> FindByCrossIds(ResolvedIds ids, string title, MediaKind kind, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
@@ -72,7 +101,19 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         }
     }
 
+    public async Task<ScoreFormat?> ReadScoreFormat(CancellationToken cancellationToken) {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Capabilities.SupportsScore)
+            return null;
+        if (ScoreScale.FixedFormat(name) is { } format)
+            return format;
+        if (client is not IScoreFormatSource source)
+            return null;
+        return await ReadingValue(source.GetScoreFormat, cancellationToken);
+    }
+
     public async Task<WriteReceipt?> Apply(EntryState current, EntryChange change, CancellationToken cancellationToken) {
+        CheckScoreChange(change);
         using var calls = TrackerCallScope.Begin();
         WriteReceipt? receipt;
         try {
@@ -105,6 +146,37 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         if (calls.Failure is { } failure && failure != TrackerFailureKind.NotFound)
             throw new TrackerFailureException(failure);
         return result;
+    }
+
+    /// <summary><see cref="Reading{T}"/> for a value result.</summary>
+    private static async Task<T?> ReadingValue<T>(Func<Task<T?>> read, CancellationToken cancellationToken) where T : struct {
+        using var calls = TrackerCallScope.Begin();
+        T? result;
+        try {
+            result = await read();
+        } catch (Exception error) when (calls.Failure is not null && !cancellationToken.IsCancellationRequested) {
+            if (calls.Failure == TrackerFailureKind.NotFound)
+                return null;
+            throw new TrackerFailureException(calls.Failure.Value, error);
+        }
+
+        if (calls.Failure is { } failure && failure != TrackerFailureKind.NotFound)
+            throw new TrackerFailureException(failure);
+        return result;
+    }
+
+    /// <summary>A score change is checked before any request, so a rejected one sends nothing.</summary>
+    private void CheckScoreChange(EntryChange change) {
+        if (change.Score == null && !change.ClearScore)
+            return;
+        if (change.Score != null && change.ClearScore)
+            throw new ArgumentException("A change cannot both set and clear the score", nameof(change));
+        if (!Capabilities.SupportsScore)
+            throw new ArgumentException($"{name} has no list score", nameof(change));
+        if (change.Rewatch != RewatchTransition.None)
+            throw new ArgumentException("A score change cannot be part of a rewatch", nameof(change));
+        if (change.Score is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(change), change.Score, "A score is 1–100");
     }
 
     private async Task<WriteReceipt?> ApplyCalls(EntryState current, EntryChange change, CancellationToken cancellationToken) {
@@ -154,19 +226,34 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
             default:
                 // Completing an entry already on the list clears any rewatch flag the provider kept, as the sync always has.
                 bool? cleared = change.Status == TrackerStatus.Completed && current.List != null && Capabilities.TracksProgress ? false : null;
-                return await Write(current, progress, ToClientStatus(change.Status), cleared, null, change, cancellationToken);
+                return await Write(current, progress, ToClientStatus(change.Status), cleared, null, change, cancellationToken, withScore: true);
         }
     }
 
+    /// <param name="withScore">Send the change's score or clear with this call; only a plain change carries one (see <see cref="CheckScoreChange"/>).</param>
     private async Task<WriteReceipt?> Write(EntryState current, int progress, Status status, bool? rewatching, int? rewatchCount,
-        EntryChange change, CancellationToken cancellationToken) {
+        EntryChange change, CancellationToken cancellationToken, bool withScore = false) {
         cancellationToken.ThrowIfCancellationRequested();
         EntryRef entry = current.Entry;
         bool? isShow = entry.Lookup == null ? null : entry.Lookup.Kind == MediaKind.Series;
+        int? scoreRaw = withScore ? change.Score : null;
+        bool clearScore = withScore && change.ClearScore;
         UpdateAnimeStatusResponse? response = await client.UpdateAnime(entry.Id, progress, status, rewatching, rewatchCount,
-            change.StartDate, change.EndDate, entry.AlternativeId, entry.Lookup == null ? null : ToClientIds(entry.Lookup.Ids), isShow);
-        return response == null ? null : ToReceipt(response);
+            change.StartDate, change.EndDate, entry.AlternativeId, entry.Lookup == null ? null : ToClientIds(entry.Lookup.Ids), isShow,
+            scoreRaw, clearScore);
+        if (response == null)
+            return null;
+        WriteReceipt receipt = ToReceipt(response);
+        // A tracker with a fixed scale stores the score on its own step (MAL saves 85 as 9), so that is what it confirms.
+        int? expected = clearScore ? 0 : OnTrackerStep(scoreRaw);
+        if (expected == null)
+            return receipt;
+        int? acknowledged = response.AcknowledgedScoreRaw;
+        return receipt with { Score = acknowledged is > 0 ? acknowledged : null, Complete = receipt.Complete && acknowledged == expected };
     }
+
+    private int? OnTrackerStep(int? raw) =>
+        ScoreScale.FixedFormat(name) is { } format ? ScoreScale.ToRaw(ScoreScale.ToDisplay(raw, format), format) : raw;
 
     private WriteReceipt ToReceipt(UpdateAnimeStatusResponse response) {
         int? progress = response.UsesAcknowledgementFields ? response.AcknowledgedProgress : response.NumEpisodesWatched;
@@ -189,7 +276,7 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
             return null;
         bool rewatching = status.IsRewatching || status.Status == Status.Rewatching;
         return new ListState(rewatching ? TrackerStatus.Completed : ToTrackerStatus(status.Status), status.NumEpisodesWatched,
-            rewatching, Capabilities.ReportsRewatchCount ? status.RewatchCount : null);
+            rewatching, Capabilities.ReportsRewatchCount ? status.RewatchCount : null, Capabilities.SupportsScore ? status.ScoreRaw : null);
     }
 
     private static EntryTitles Titles(Anime anime) => new(anime.Title, anime.AlternativeTitles?.En, anime.AlternativeTitles?.Ja,

@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using jellyfin_anidoki.Models.Mal;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Planning;
 using jellyfin_anidoki.Resolution;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
 using Microsoft.Extensions.Logging;
 
 namespace jellyfin_anidoki.Execution;
@@ -191,9 +191,11 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
         }
     }
 
-    // Titles and ReadAt are left out: a re-read always has a new ReadAt, and titles do not affect a plan.
+    // Titles, ReadAt and the score are left out: a re-read always has a new ReadAt, and titles and scores do not affect a plan.
     private static bool SameEntry(EntryState first, EntryState second) =>
-        first.TotalEpisodes == second.TotalEpisodes && first.List == second.List;
+        first.TotalEpisodes == second.TotalEpisodes && WithoutScore(first.List) == WithoutScore(second.List);
+
+    private static ListState? WithoutScore(ListState? list) => list is null ? null : list with { Score = null };
 
     private PlanDecision Decide(ResolvedTarget target, EntryState state) =>
         Planner.Plan(new PlanInput(target.TargetEpisode, state, rules, policy, tracker.Capabilities, _quirks, clock.GetUtcNow().LocalDateTime));
@@ -283,7 +285,7 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
             failure.Kind != TrackerFailureKind.NotFound);
     }
 
-    private static (OutcomeKind Kind, string Step) FailureKindOutcome(TrackerFailureKind failure) => failure switch {
+    internal static (OutcomeKind Kind, string Step) FailureKindOutcome(TrackerFailureKind failure) => failure switch {
         TrackerFailureKind.NotFound => (OutcomeKind.Unresolved, "resolve"),
         TrackerFailureKind.Unauthorized => (OutcomeKind.Failed, "unauthorized"),
         TrackerFailureKind.RateLimited => (OutcomeKind.Failed, "rate-limited"),

@@ -3,16 +3,22 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using jellyfin_anidoki.Configuration;
 using jellyfin_anidoki.Execution;
-using jellyfin_anidoki.Models.Mal;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Planning;
 using jellyfin_anidoki.Resolution;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
+using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Characterization;
 using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers;
+using jellyfin_anidoki_unit_tests.Trackers.AniList;
+using jellyfin_anidoki_unit_tests.Trackers.Annict;
+using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
+using jellyfin_anidoki_unit_tests.Trackers.Mal;
+using jellyfin_anidoki_unit_tests.Trackers.Shikimori;
+using jellyfin_anidoki_unit_tests.Trackers.Simkl;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using static jellyfin_anidoki_unit_tests.Trackers.TrackerTestSupport;
@@ -52,6 +58,8 @@ internal sealed class SpyTracker(ITrackerProvider inner) : ITrackerProvider {
 
     public Task<EntryRef?> FindByCrossIds(ResolvedIds ids, string title, MediaKind kind, CancellationToken cancellationToken) =>
         inner.FindByCrossIds(ids, title, kind, cancellationToken);
+
+    public Task<ScoreFormat?> ReadScoreFormat(CancellationToken cancellationToken) => inner.ReadScoreFormat(cancellationToken);
 
     public Task<WriteReceipt?> Apply(EntryState current, EntryChange change, CancellationToken cancellationToken) {
         Changes.Add(change);
@@ -821,5 +829,21 @@ public class ExecutorTests {
 
         Assert.That(tracker.ReadCount, Is.EqualTo(1));
         Assert.That(fake.Writes, Has.Count.EqualTo(1));
+    }
+
+
+    /// <summary>A rating does not change what is planned, so rating a show on the tracker's site is not a moved entry.</summary>
+    [Test]
+    public async Task ARatingChangedOnTheTrackerIsNotAMovedEntry() {
+        var (tracker, fake) = Seed(ApiName.AniList, Entry(500, 12, ListStatus(Status.Watching, 3)));
+        EntryState rated = StateAt(3) with { List = StateAt(3).List! with { Score = 80 } };
+        tracker.ScriptedReads.Enqueue(rated);
+        var (executor, recorded) = Recording(tracker);
+        var planned = await PlanOne(executor, PlayedFrom(StateAt(3), 5));
+
+        Assert.That(await executor.ApplyPlanned(planned, ApplyMode.Strict, CancellationToken.None), Is.True);
+
+        Assert.That(fake.Writes, Has.Count.EqualTo(1));
+        Assert.That(recorded.Single().Outcome.Kind, Is.EqualTo(OutcomeKind.Confirmed));
     }
 }

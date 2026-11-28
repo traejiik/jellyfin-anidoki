@@ -1,3 +1,28 @@
 # Whitespace-only reformat to the .editorconfig rules.
 # Use with: git config blame.ignoreRevsFile .git-blame-ignore-revs
 544af4465562bf65bcad5e5b4782c75447587bc2
+
+# Feature folders: each tracker's calls, client and models moved into Trackers/<Name>/.
+e3d72ed30dda97820468d649ca1c4d17a6ba3ab1
+# ApiName moved into its own file.
+0228d22e9ae4e4e506bacb62d26578de80259cb8
+# Tracker namespaces renamed after their folders.
+5fd5978fdb6a3f642fd1b614667158f53c078382
+
+# Feature folders: Api, Models and Configuration code split into Auth/ and Settings/.
+927f3fe48158eb69bcaeab6faa2d8605b65c750f
+# Auth and Settings namespaces renamed after their folders.
+7b93746cb08d8e93d8bdec87cbf28f8192dc6874
+
+# Feature folders: Helpers, Enums, Extensions, Interfaces, Tasks and root files sorted into AnimeIds/, Common/, Sync/, Playback/ and Logging/.
+04a467b725df783b36e8d44c86e6c611dbed65a5
+# Their namespaces renamed after their folders.
+1c118ce75d05ce1c355219ff8074d466e08d66bf
+
+# Feature folders: web assets moved from Configuration/ to Web/, resources renamed with them.
+6f59c0c9540748fb7c8df542a12b71c724d85040
+
+# Feature folders: tests moved to mirror the plugin layout.
+8fda89a1a119e6a17fc6cbbb1d02de2ad6793ca8
+# Test namespaces renamed after their folders.
+312a880f78c326ca805b38ae52a2aa203beb9aac

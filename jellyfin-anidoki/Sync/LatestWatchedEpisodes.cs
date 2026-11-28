@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using jellyfin_anidoki.Helpers;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -25,7 +24,7 @@ internal static class LatestWatchedEpisodes {
         return targets;
     }
 
-    private static List<Episode>? OfSeries(Series series, Guid userId, IUserManager userManager, ILogger logger) {
+    internal static List<Episode>? OfSeries(Series series, Guid userId, IUserManager userManager, ILogger logger) {
         var latestEpisodes = new List<Episode>();
 
         var seasons = series.Children.OfType<Season>().ToList();

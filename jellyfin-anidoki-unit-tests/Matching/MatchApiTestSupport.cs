@@ -5,13 +5,14 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
-using jellyfin_anidoki.Configuration;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Resolution;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Characterization;
 using jellyfin_anidoki_unit_tests.Operations;
+using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using MediaBrowser.Controller.Library;
 using Moq;
 
@@ -49,6 +50,8 @@ internal sealed class CatalogueFake(ApiName provider) : ITrackerProvider {
 
     public Task<EntryRef?> FindByCrossIds(ResolvedIds ids, string title, MediaKind kind, CancellationToken cancellationToken) =>
         Task.FromResult<EntryRef?>(null);
+
+    public Task<ScoreFormat?> ReadScoreFormat(CancellationToken cancellationToken) => Task.FromResult<ScoreFormat?>(null);
 
     public Task<WriteReceipt?> Apply(EntryState current, EntryChange change, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("The match API must never write to a tracker.");

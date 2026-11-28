@@ -6,11 +6,18 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Threading.Tasks;
-using jellyfin_anidoki.Api;
-using jellyfin_anidoki.Configuration;
-using jellyfin_anidoki.Helpers;
-using jellyfin_anidoki.Models;
 using Jellyfin.Database.Implementations.Enums;
+using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Settings;
+using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
+using jellyfin_anidoki_unit_tests.Trackers.AniList;
+using jellyfin_anidoki_unit_tests.Trackers.Annict;
+using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
+using jellyfin_anidoki_unit_tests.Trackers.Mal;
+using jellyfin_anidoki_unit_tests.Trackers.Shikimori;
+using jellyfin_anidoki_unit_tests.Trackers.Simkl;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -273,6 +280,9 @@ public partial class UserConfigurationTests {
     [TestCase("styles.css", "text/css")]
     [TestCase("common.js", "application/javascript")]
     [TestCase("config-state.js", "application/javascript")]
+    [TestCase("popup-state.js", "application/javascript")]
+    [TestCase("progress-popup.js", "application/javascript")]
+    [TestCase("progress-popup.css", "text/css")]
     [TestCase("user-settings.js", "application/javascript")]
     [TestCase("match-editor.js", "application/javascript")]
     [TestCase("match-editor-state.js", "application/javascript")]
@@ -291,7 +301,7 @@ public partial class UserConfigurationTests {
 
     [TestCase("Anidoki.css")]
     [TestCase("../CommonJs.js")]
-    [TestCase("jellyfin_anidoki.Configuration.ConfigPage.html")]
+    [TestCase("jellyfin_anidoki.Web.ConfigPage.html")]
     [TestCase("missing.js")]
     public async Task StaticAssetRouteRejectsNamesOutsideWhitelist(string asset) {
         Assert.That(await InvokeEndpoint("GetAsset", asset), Is.TypeOf<NotFoundResult>());

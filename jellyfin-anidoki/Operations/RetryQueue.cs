@@ -2,9 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using jellyfin_anidoki.Configuration;
 using jellyfin_anidoki.Notifications;
+using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
+using jellyfin_anidoki.Trackers;
 using Microsoft.Data.Sqlite;
 
 namespace jellyfin_anidoki.Operations;

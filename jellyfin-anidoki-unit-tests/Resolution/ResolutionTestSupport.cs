@@ -2,9 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using jellyfin_anidoki.Configuration;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki_unit_tests.Characterization;
+using jellyfin_anidoki_unit_tests.Trackers.Annict;
+using jellyfin_anidoki_unit_tests.Trackers.Shikimori;
 
 namespace jellyfin_anidoki_unit_tests.Resolution;
 
@@ -23,6 +24,8 @@ internal sealed class ReadOnlyTracker(ITrackerProvider inner) : ITrackerProvider
 
     public Task<EntryRef?> FindByCrossIds(ResolvedIds ids, string title, MediaKind kind, CancellationToken cancellationToken) =>
         inner.FindByCrossIds(ids, title, kind, cancellationToken);
+
+    public Task<ScoreFormat?> ReadScoreFormat(CancellationToken cancellationToken) => inner.ReadScoreFormat(cancellationToken);
 
     public Task<WriteReceipt?> Apply(EntryState current, EntryChange change, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("Resolution must never write.");

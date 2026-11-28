@@ -4,17 +4,19 @@ using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
 using jellyfin_anidoki;
-using jellyfin_anidoki.Configuration;
-using jellyfin_anidoki.Enums;
-using jellyfin_anidoki.Helpers;
-using jellyfin_anidoki.Interfaces;
-using jellyfin_anidoki.Api;
-using jellyfin_anidoki.Models;
-using jellyfin_anidoki.Models.Mal;
+using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Common;
 using jellyfin_anidoki.Operations;
+using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
+using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Characterization;
 using Jellyfin.Database.Implementations.Entities;
+using jellyfin_anidoki_unit_tests.Trackers.AniList;
+using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
+using jellyfin_anidoki_unit_tests.Trackers.Mal;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Configuration;
@@ -221,8 +223,9 @@ public class ManualSyncTests {
 
         public Task<UpdateAnimeStatusResponse?> UpdateAnime(int animeId, int numberOfWatchedEpisodes, Status status, bool? isRewatching = null,
             int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, string? alternativeId = null,
-            ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null) =>
-            inner.UpdateAnime(animeId, numberOfWatchedEpisodes, status, isRewatching, numberOfTimesRewatched, startDate, endDate, alternativeId, ids, isShow);
+            ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null, bool clearScore = false) =>
+            inner.UpdateAnime(animeId, numberOfWatchedEpisodes, status, isRewatching, numberOfTimesRewatched, startDate, endDate, alternativeId, ids, isShow,
+                scoreRaw, clearScore);
     }
 
     // Cancelling while an item is syncing ends the run as cancelled; the item's error handler must not swallow it.

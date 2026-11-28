@@ -1,6 +1,10 @@
 using System;
 using System.IO;
 using System.Net.Http;
+using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Playback;
+using jellyfin_anidoki.Settings;
 using MediaBrowser.Common.Configuration;
 using Microsoft.AspNetCore.Mvc;
 using MediaBrowser.Controller;
@@ -23,12 +27,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<Notifications.Discord.DiscordNotificationDispatcher>());
         serviceCollection.AddSingleton(TimeProvider.System);
         // The ID lookups read the plugin settings on every use, so a changed ARM server or save location applies at once.
-        serviceCollection.AddSingleton(provider => new Helpers.ArmClient(provider.GetRequiredService<IHttpClientFactory>(),
-            provider.GetRequiredService<ILogger<Helpers.ArmClient>>(), () => Plugin.Instance?.PluginConfiguration));
-        serviceCollection.AddSingleton(provider => new Helpers.AnimeListSource(provider.GetRequiredService<IHttpClientFactory>(),
-            provider.GetRequiredService<IApplicationPaths>(), provider.GetRequiredService<ILogger<Helpers.AnimeListSource>>(),
+        serviceCollection.AddSingleton(provider => new AnimeIds.ArmClient(provider.GetRequiredService<IHttpClientFactory>(),
+            provider.GetRequiredService<ILogger<AnimeIds.ArmClient>>(), () => Plugin.Instance?.PluginConfiguration));
+        serviceCollection.AddSingleton(provider => new AnimeIds.AnimeListSource(provider.GetRequiredService<IHttpClientFactory>(),
+            provider.GetRequiredService<IApplicationPaths>(), provider.GetRequiredService<ILogger<AnimeIds.AnimeListSource>>(),
             () => Plugin.Instance?.PluginConfiguration));
-        serviceCollection.AddSingleton(provider => provider.GetRequiredService<Helpers.AnimeListSource>().Index);
+        serviceCollection.AddSingleton(provider => provider.GetRequiredService<AnimeIds.AnimeListSource>().Index);
         serviceCollection.AddSingleton(provider => new Operations.OperationStore(
             Storage.AniDokiDatabase.ForDataPath(provider.GetRequiredService<IApplicationPaths>().DataPath), provider.GetRequiredService<TimeProvider>()));
         // D6: the season key and the rate-limit window come from Jellyfin's library and the trackers' shared limiter.
@@ -37,14 +41,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
             var cache = provider.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
             return new Operations.RetryQueue(Storage.AniDokiDatabase.ForDataPath(provider.GetRequiredService<IApplicationPaths>().DataPath),
                 provider.GetRequiredService<TimeProvider>(), item => Playback.RetryWorker.SeriesKey(library, item),
-                tracker => Helpers.MemoryCacheHelper.RateLimitedUntil(tracker, cache));
+                tracker => Auth.MemoryCacheHelper.RateLimitedUntil(tracker, cache));
         });
         serviceCollection.AddSingleton(provider => new Operations.AccountAttention(
             Storage.AniDokiDatabase.ForDataPath(provider.GetRequiredService<IApplicationPaths>().DataPath)));
         serviceCollection.AddSingleton(provider => new Operations.HistoryReader(
             Storage.AniDokiDatabase.ForDataPath(provider.GetRequiredService<IApplicationPaths>().DataPath), provider.GetRequiredService<TimeProvider>()));
         // D9: before anything syncs, so the first start of 2.0.0 scans the libraries the users had picked.
-        serviceCollection.AddHostedService<Configuration.AnimeLibrarySeeding>();
+        serviceCollection.AddHostedService<Settings.AnimeLibrarySeeding>();
         serviceCollection.AddSingleton<Operations.OperationRunner>();
         // Registered before the triggers so leftovers from the previous run are marked before new work is queued.
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<Operations.OperationRunner>());
@@ -67,6 +71,20 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
         serviceCollection.AddSingleton<Matching.IAutomaticMatches, Matching.AutomaticMatches>();
         serviceCollection.AddSingleton<Matching.IMatchProblems, Matching.RecentMatchProblems>();
         serviceCollection.AddSingleton<Matching.MatchService>();
+        serviceCollection.AddSingleton<Progress.ISeriesItems, Progress.JellyfinSeriesItems>();
+        serviceCollection.AddSingleton<Progress.ScoreFormatCache>();
+        serviceCollection.AddSingleton<Progress.SeriesProgressReader>();
+        serviceCollection.AddSingleton<Progress.ProgressSources>();
+        serviceCollection.AddSingleton<Progress.AniListAiring>();
+        serviceCollection.AddSingleton<Progress.AniListPublicRelations>();
+        serviceCollection.AddSingleton<Progress.SeriesDetails>();
+        serviceCollection.AddSingleton<Progress.RelatedMerger>();
+        serviceCollection.AddSingleton<Progress.TrackerLibraryCache>();
+        serviceCollection.AddSingleton<Progress.LibraryProgress>();
+        serviceCollection.AddSingleton<Progress.EntryEditor>();
+        serviceCollection.AddSingleton<Progress.IPlayedEpisodes, Progress.JellyfinPlayedEpisodes>();
+        serviceCollection.AddSingleton<Progress.SeriesInbound>();
+        serviceCollection.AddSingleton<Progress.SeriesOutbound>();
         serviceCollection.AddSingleton<ManualMarks.ManualMarkStore>();
         serviceCollection.AddSingleton<ManualMarks.ManualMarkQueue>();
         serviceCollection.AddSingleton(provider => {
