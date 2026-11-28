@@ -1513,7 +1513,33 @@ export function startProgressPopup(win = window, doc = document) {
             delete current.notes[row.key];
             refresh(current, focusKey);
         };
-        section.append(fieldsRow(info, model, edit), progressRow(info, model, edit), ...cardsFor(current, row, info), footer(current, row, info, model, edit));
+        // A shown number (episodes, a number rating) turns into a box when clicked. Enter or leaving the box keeps what was
+        // typed, Escape puts the number back. The box and its text survive re-renders while this pill stays open.
+        const typingKey = `${row.key}|${info.key}`;
+        if (current.typing && current.typing.key !== typingKey)
+            current.typing = null;
+        const typing = {
+            field: current.typing?.field ?? null,
+            text: current.typing?.text ?? null,
+            start: field => {
+                if (model.locked)
+                    return;
+                current.typing = { key: typingKey, field, text: null };
+                refresh(current, `${field}-edit`);
+            },
+            note: text => {
+                if (current.typing)
+                    current.typing.text = text;
+            },
+            stop: (change, focusKey) => {
+                current.typing = null;
+                if (change && !current.busy)
+                    edit(change, focusKey);
+                else
+                    refresh(current, focusKey);
+            }
+        };
+        section.append(fieldsRow(info, model, edit, typing), progressRow(info, model, edit), ...cardsFor(current, row, info), footer(current, row, info, model, edit));
         return section;
     }
 
@@ -1523,7 +1549,68 @@ export function startProgressPopup(win = window, doc = document) {
         return wrap;
     }
 
-    function fieldsRow(info, model, edit) {
+    // The number a stepper or a number rating shows, large, with its total muted after it. Clicked, the number becomes a box
+    // of the same size; commit(text) returns the draft change for what was typed, or null to leave the value as it was.
+    // Both size to their text (CSS --doki-number-chars), so the box only widens for a longer value than the one shown.
+    const fitNumber = (element, text) => element.style.setProperty('--doki-number-chars', String(Math.max(1, text.length)));
+    function typedNumber(typing, field, { shown, value, label, total, disabled, min, max, step, commit }) {
+        const wrap = node('span', 'doki-step-value');
+        wrap.setAttribute('aria-live', 'polite');
+        const after = node('span', 'doki-step-total', ` / ${total}`);
+        if (typing.field !== field) {
+            const show = button('doki-number', null, `${label}: ${shown} of ${total}, type a value`);
+            show.dataset.focusKey = field;
+            show.disabled = disabled;
+            show.append(node('strong', '', shown));
+            fitNumber(show, shown);
+            show.addEventListener('click', () => typing.start(field), { signal });
+            wrap.append(show, after);
+            return wrap;
+        }
+        const input = node('input', 'doki-number-input');
+        input.type = 'number';
+        input.dataset.focusKey = `${field}-edit`;
+        input.setAttribute('aria-label', `${label} out of ${total}`);
+        input.inputMode = step < 1 ? 'decimal' : 'numeric';
+        input.min = String(min);
+        if (max !== null)
+            input.max = String(max);
+        input.step = String(step);
+        input.value = typing.text ?? (value === null ? '' : String(value));
+        fitNumber(input, input.value);
+        const fresh = typing.text === null;
+        let done = false;
+        const finish = (save, focusKey) => {
+            if (done)
+                return;
+            done = true;
+            typing.stop(save ? commit(input.value.trim()) : null, focusKey);
+        };
+        input.addEventListener('focus', () => {
+            if (fresh)
+                input.select?.();
+        }, { signal });
+        input.addEventListener('input', () => {
+            fitNumber(input, input.value);
+            typing.note(input.value);
+        }, { signal });
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                finish(true, field);
+            } else if (event.key === 'Escape') {
+                // Escape closes only the box, not the popup level behind it.
+                event.preventDefault();
+                event.stopPropagation();
+                finish(false, field);
+            }
+        }, { signal });
+        input.addEventListener('blur', () => finish(true), { signal });
+        wrap.append(input, after);
+        return wrap;
+    }
+
+    function fieldsRow(info, model, edit, typing) {
         const row = node('div', 'doki-editor-row doki-editor-fields'), disabled = model.locked;
         const select = node('select', 'doki-select');
         select.dataset.focusKey = 'status';
@@ -1555,40 +1642,38 @@ export function startProgressPopup(win = window, doc = document) {
             plus.disabled = disabled || (progress.max !== null && progress.value >= progress.max);
             minus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value - 1), progress.value - 1 > 0 ? 'minus' : 'plus'), { signal });
             plus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value + 1), progress.max !== null && progress.value + 1 >= progress.max ? 'minus' : 'plus'), { signal });
-            const count = node('span', 'doki-step-value');
-            count.setAttribute('aria-live', 'polite');
-            count.append(node('strong', '', `${progress.value}`), node('span', 'doki-step-total', ` / ${progress.max ?? '?'}`));
+            const count = typedNumber(typing, 'progress', {
+                shown: `${progress.value}`, value: progress.value, label: 'Episodes watched', total: progress.max ?? '?', disabled,
+                min: 0, max: progress.max, step: 1,
+                commit: text => {
+                    const typed = text === '' ? NaN : Number(text);
+                    return Number.isFinite(typed) && Math.round(typed) !== progress.value
+                        ? drafts => setProgress(info.targets, drafts, typed) : null;
+                }
+            });
             stepper.append(minus, count, plus);
             row.append(field('Episodes watched', stepper));
         }
         const rating = model.fields.rating;
         if (rating)
-            row.append(field('Rating', ratingControl(info, rating, disabled, edit)));
+            row.append(field('Rating', ratingControl(info, rating, disabled, edit, typing)));
         return row;
     }
 
-    function ratingControl(info, rating, disabled, edit) {
+    function ratingControl(info, rating, disabled, edit, typing) {
         if (rating.kind === 'number') {
-            const wrap = node('span', 'doki-rating-number');
-            const input = node('input', 'doki-input');
-            input.type = 'number';
-            input.dataset.focusKey = 'rating';
-            input.setAttribute('aria-label', `Rating out of ${rating.max}`);
-            input.min = String(rating.min);
-            input.max = String(rating.max);
-            input.step = String(rating.step);
-            input.inputMode = 'decimal';
-            input.value = rating.value === 'Mixed' || rating.value === null ? '' : String(rating.value);
-            input.placeholder = rating.value === 'Mixed' ? 'Mixed' : '–';
-            input.disabled = disabled;
-            input.addEventListener('change', () => {
-                const text = input.value.trim(), parsed = text === '' ? null : Number(text);
-                if (parsed !== null && !Number.isFinite(parsed))
-                    return;
-                edit(drafts => setScore(info.targets, drafts, parsed), 'rating');
-            }, { signal });
-            wrap.append(input, node('span', 'doki-rating-scale', `/ ${rating.max}`));
-            return wrap;
+            const value = rating.value === 'Mixed' ? null : rating.value;
+            // An emptied box clears the rating; a value off the tracker's scale is refused by setScore and changes nothing.
+            return typedNumber(typing, 'rating', {
+                shown: rating.value === 'Mixed' ? 'Mixed' : rating.value === null ? '–' : `${rating.value}`, value,
+                label: 'Rating', total: rating.max, disabled, min: rating.min, max: rating.max, step: rating.step,
+                commit: text => {
+                    if (text === '')
+                        return value === null ? null : drafts => setScore(info.targets, drafts, null);
+                    const typed = Number(text);
+                    return Number.isFinite(typed) && typed !== value ? drafts => setScore(info.targets, drafts, typed) : null;
+                }
+            });
         }
         const group = node('span', `doki-rating-choices is-${rating.kind}`);
         group.setAttribute('role', 'group');

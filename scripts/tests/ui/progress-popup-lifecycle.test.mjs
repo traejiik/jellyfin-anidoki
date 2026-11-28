@@ -562,23 +562,115 @@ test('a click right after typing a rating reaches its button and keeps the ratin
     const popup = await openPopup(env);
     pill(env.doc, 'AniList').click();
     await flush();
-    const rating = env.doc.querySelector('[data-focus-key="rating"]');
-    rating.focus();
+    env.doc.querySelector('[data-focus-key="rating"]').click();
+    await flush();
+    const rating = env.doc.querySelector('[data-focus-key="rating-edit"]');
+    assert.equal(env.doc.activeElement, rating, 'the box takes focus');
     rating.value = '8';
+    rating.dispatchEvent(new Event('input'));
     // The browser's order: the pointer goes down on +, the rating commits as it loses focus, then the pointer comes up.
     const plus = env.doc.querySelector('[data-focus-key="plus"]');
     // As in Safari, the pressed button does not take focus.
     env.doc.dispatchEvent(new Event('pointerdown'));
     rating.blur();
-    rating.dispatchEvent(new Event('change'));
+    rating.dispatchEvent(new Event('blur'));
     env.doc.dispatchEvent(new Event('pointerup'));
     // A button replaced while the pointer was down never receives the click.
     assert.ok(env.doc.body.contains(plus), 'the button under the pointer stays in place');
     plus.click();
     await env.win.advance(0);
     assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '4/26');
-    assert.equal(env.doc.querySelector('[data-focus-key="rating"]').value, '8');
+    assert.equal(env.doc.querySelector('[data-focus-key="rating"] strong').textContent, '8');
+    assert.equal(env.doc.querySelector('[data-focus-key="rating-edit"]'), null, 'the box closes once it commits');
     assert.equal(env.doc.activeElement, env.doc.querySelector('[data-focus-key="plus"]'), 'focus stays on the clicked button');
+    popup.dispose();
+});
+
+test('clicking the episode count types a value: Enter keeps it and Escape puts the number back', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const count = env.doc.querySelector('[data-focus-key="progress"]');
+    assert.equal(count.querySelector('strong').textContent, '3');
+    assert.equal(count.getAttribute('aria-label'), 'Episodes watched: 3 of 26, type a value');
+    count.click();
+    await flush();
+    let box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+    assert.equal(box.value, '3');
+    assert.equal(env.doc.activeElement, box);
+    box.value = '12';
+    keydown(box, 'Enter');
+    await flush();
+    assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '12/26');
+    assert.equal(env.doc.activeElement, env.doc.querySelector('[data-focus-key="progress"]'), 'focus returns to the number');
+    env.doc.querySelector('[data-focus-key="progress"]').click();
+    await flush();
+    box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+    box.value = '20';
+    const escape = keydown(box, 'Escape');
+    await flush();
+    assert.equal(escape.defaultPrevented, true);
+    assert.ok(dialog(env.doc), 'Escape closes the box, not the popup');
+    assert.equal(env.doc.querySelector('[data-focus-key="progress"] strong').textContent, '12');
+    popup.dispose();
+});
+
+test('the number and its box are sized alike and the box widens only for a longer value', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const count = env.doc.querySelector('[data-focus-key="progress"]');
+    assert.equal(count.style['--doki-number-chars'], '1');
+    count.click();
+    await flush();
+    const box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+    assert.equal(box.style['--doki-number-chars'], '1', 'the box opens at the number\'s width');
+    box.value = '1083';
+    box.dispatchEvent(new Event('input'));
+    assert.equal(box.style['--doki-number-chars'], '4');
+    box.value = '';
+    box.dispatchEvent(new Event('input'));
+    assert.equal(box.style['--doki-number-chars'], '1', 'an emptied box keeps the narrowest width');
+    popup.dispose();
+});
+
+test('a typed episode count past the total is clamped and junk changes nothing', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    for (const [typed, shown] of [['', '3'], ['abc', '3'], ['40', '26']]) {
+        env.doc.querySelector('[data-focus-key="progress"]').click();
+        await flush();
+        const box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+        box.value = typed;
+        keydown(box, 'Enter');
+        await flush();
+        assert.equal(env.doc.querySelector('[data-focus-key="progress"] strong').textContent, shown, `typed ${JSON.stringify(typed)}`);
+    }
+    popup.dispose();
+});
+
+test('a typed rating sets the score, an emptied box clears it and an off-scale value changes nothing', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const type = async text => {
+        env.doc.querySelector('[data-focus-key="rating"]').click();
+        await flush();
+        const box = env.doc.querySelector('[data-focus-key="rating-edit"]');
+        box.value = text;
+        keydown(box, 'Enter');
+        await flush();
+        return env.doc.querySelector('[data-focus-key="rating"] strong').textContent;
+    };
+    assert.equal(env.doc.querySelector('[data-focus-key="rating"] strong').textContent, '–');
+    assert.equal(await type('7.5'), '7.5');
+    assert.equal(await type('11'), '7.5');
+    assert.equal(await type(''), '–');
     popup.dispose();
 });
 

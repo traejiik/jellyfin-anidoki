@@ -225,26 +225,54 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-editor-fields { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; }
 .anidoki .doki-editor-field { display: grid; gap: 6px; min-width: 0; }
 .anidoki .doki-editor-field-label { color: var(--doki-muted); font-size: var(--doki-type-caption); }
-.anidoki .doki-select, .anidoki .doki-input {
-    min-height: 40px; padding: 6px 12px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); color: var(--doki-text);
+/* Status is a quiet box beside the numbers: no fill, a faint border that firms up on hover and turns accent on focus. Scoped
+   to the editor, since this sheet stays loaded on the settings pages once the popup has opened. */
+.anidoki .doki-editor-field .doki-select {
+    min-width: 170px; min-height: 40px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--doki-edge) 60%, transparent);
+    border-radius: var(--tjk-radius-md); background: transparent; color: var(--doki-text); cursor: pointer;
 }
-.anidoki .doki-select { min-width: 170px; }
-.anidoki .doki-input { width: 88px; }
+.anidoki .doki-editor-field .doki-select:not(:disabled):hover { border-color: var(--doki-edge); }
+.anidoki .doki-editor-field .doki-select:focus { border-color: var(--doki-accent); outline: none; }
+.anidoki .doki-editor-field .doki-select:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
+.anidoki .doki-editor-field .doki-select:disabled { opacity: .6; cursor: default; }
+.anidoki .doki-editor-field .doki-select option { background: var(--doki-solid-surface); color: var(--doki-text); }
 .anidoki .doki-stepper { display: flex; align-items: center; gap: 12px; }
+/* The − and + buttons are drawn like Status: no fill and a faint ring that firms up on hover, so the count between them
+   carries the weight. */
 .anidoki .doki-step {
-    display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--doki-edge); border-radius: 50%;
-    background: var(--doki-ground); color: var(--doki-text); cursor: pointer;
+    display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid color-mix(in srgb, var(--doki-edge) 60%, transparent);
+    border-radius: 50%; background: transparent; color: var(--doki-text); cursor: pointer;
 }
+.anidoki .doki-step:not(:disabled):hover { border-color: var(--doki-edge); background: var(--doki-ground); }
+.anidoki .doki-step:not(:disabled):active { background: var(--doki-pill); }
+.anidoki .doki-step:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
 .anidoki .doki-step::before, .anidoki .doki-rating-choice::before, .anidoki .doki-sync-icon {
     content: ''; width: 16px; height: 16px; background: currentColor;
     -webkit-mask: var(--doki-icon) center / contain no-repeat; mask: var(--doki-icon) center / contain no-repeat;
 }
 .anidoki .doki-step:disabled { opacity: .4; cursor: default; }
-.anidoki .doki-step-value { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.anidoki .doki-step-value { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .anidoki .doki-step-value strong { font-size: var(--doki-type-title); }
-.anidoki .doki-step-total, .anidoki .doki-rating-scale { color: var(--doki-muted); }
-.anidoki .doki-rating-number { display: inline-flex; align-items: center; gap: 8px; }
-.anidoki .doki-rating-scale { white-space: nowrap; }
+.anidoki .doki-step-total { color: var(--doki-muted); }
+/* The episode count and a number rating read as values, not form boxes. The number is a quiet button; clicked, it becomes a
+   box with the same type, padding and width, so nothing moves. Both are as wide as their text (--doki-number-chars, kept
+   current while typing), so a longer value like 1083 widens the box. The negative start margin (padding plus border) puts
+   the digits, not the box, where the text would sit: level with the Rating label, and as far from − as the total is
+   from +; the hover and edit box spill into the gap instead. Arrow keys still step the box; spin buttons would only crowd it. */
+.anidoki :is(.doki-number, .doki-number-input) {
+    box-sizing: border-box; width: calc(var(--doki-number-chars, 1) * 1ch + 14px); height: 36px; margin: 0; margin-inline-start: -7px; padding: 0 6px;
+    border: 1px solid transparent; border-radius: var(--tjk-radius-sm); background: transparent; color: var(--doki-text);
+    font: inherit; font-size: var(--doki-type-title); font-weight: 700; line-height: 1; text-align: center; font-variant-numeric: tabular-nums;
+}
+.anidoki .doki-number { cursor: text; }
+.anidoki .doki-number:not(:disabled):hover, .anidoki .doki-number-input { border-color: var(--doki-edge); background: var(--doki-ground); }
+.anidoki .doki-number:disabled { cursor: default; }
+.anidoki .doki-number-input { -moz-appearance: textfield; appearance: textfield; }
+.anidoki .doki-number-input::-webkit-inner-spin-button,
+.anidoki .doki-number-input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+/* A text box always matches :focus-visible; its accent border is the focus mark, so it gets no second ring. */
+.anidoki .doki-number-input:focus { border-color: var(--doki-accent); outline: none; }
+.anidoki .doki-number:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
 .anidoki .doki-rating-choices { display: inline-flex; gap: 4px; }
 .anidoki .doki-rating-choice {
     display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--tjk-radius-md);
