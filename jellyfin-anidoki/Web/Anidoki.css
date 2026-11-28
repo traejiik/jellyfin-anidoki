@@ -172,9 +172,13 @@
 .anidoki .doki-actions > .doki-input { flex: 1 1 240px; width: auto; }
 .anidoki .doki-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 9px 16px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); color: var(--doki-text); text-decoration: none; cursor: pointer; }
 .anidoki .doki-button:hover { border-color: var(--doki-accent); }
+/* Pressed: a step darker than rest, so a tap shows before the action answers. */
+.anidoki .doki-button:active:not(:disabled) { background: var(--doki-pill); }
 .anidoki .doki-button-danger { background: color-mix(in srgb, var(--tjk-error) 18%, transparent); border-color: color-mix(in srgb, var(--tjk-error) 70%, transparent); color: var(--doki-text); font-weight: 700; }
 .anidoki .doki-button[aria-expanded="true"] { background: var(--doki-pill); border-color: var(--doki-text); }
 .anidoki .doki-button-primary { background: var(--doki-action); border-color: var(--doki-accent); color: var(--doki-on-accent); font-weight: 700; }
+.anidoki .doki-button.doki-button-primary:active:not(:disabled) { background: color-mix(in srgb, var(--doki-action) 85%, #000); }
+.anidoki .doki-button.doki-button-danger:active:not(:disabled) { background: color-mix(in srgb, var(--tjk-error) 28%, transparent); }
 .anidoki .doki-button:disabled, .anidoki input:disabled { opacity: .55; cursor: default; }
 .anidoki .doki-chip { border-radius: var(--tjk-radius-pill); padding: 8px 13px; background: var(--doki-pill); }
 .anidoki .doki-badge { display: inline-flex; align-items: center; border-radius: var(--tjk-radius-pill); padding: 4px 10px; font-size: var(--doki-type-caption); color: var(--doki-muted); background: var(--doki-pill); border: 1px solid var(--doki-edge); }
