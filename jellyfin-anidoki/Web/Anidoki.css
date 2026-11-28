@@ -263,8 +263,7 @@
     .anidoki .doki-confirm-inline .doki-actions { flex-direction: column-reverse; align-items: stretch; }
     .anidoki .doki-confirm-inline .doki-button { width: 100%; }
 }
-.anidoki .doki-filter-choice { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-width: 0; min-height: 52px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); font-size: .925rem; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
-.anidoki .doki-filter-choice { min-height: 44px; padding: 8px 16px; border-radius: var(--tjk-radius-md); }
+.anidoki .doki-filter-choice { display: flex; align-items: center; gap: 12px; padding: 8px 16px; min-width: 0; min-height: 44px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); font-size: var(--doki-type-body); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .anidoki .doki-filter-choice:has(input:checked) { border-color: var(--doki-accent); background: color-mix(in srgb, var(--doki-accent) 14%, transparent); }
 .anidoki .doki-choice-checkbox { appearance: none; display: grid; place-content: center; flex: 0 0 20px; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--doki-edge); border-radius: var(--tjk-radius-sm); background: var(--doki-ground); cursor: pointer; }
 .anidoki .doki-choice-checkbox:checked { border-color: var(--doki-accent); background: var(--doki-accent); }
