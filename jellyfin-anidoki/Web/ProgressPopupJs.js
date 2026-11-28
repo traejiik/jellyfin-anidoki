@@ -1190,23 +1190,26 @@ export function startProgressPopup(win = window, doc = document) {
             const range = tracker.matchRanges.find(item => item.sourceStart <= row.firstEpisode && item.sourceEnd >= row.firstEpisode);
             return range ? [{ ...target, entry: range.entry }] : [];
         }) : [];
-        const preferred = targets.find(target => target.provider === current.openProvider) ?? targets[0];
         const aniList = targets.find(target => target.provider === 'AniList');
         const path = `AniDoki/user/progress/series/${encodeURIComponent(current.view.id)}`;
         const sourceKey = row?.sourceKey;
-        const related = preferred ? { provider: preferred.provider, sourceKey, entryId: preferred.entry.id } : null;
+        // Related merges every tracker's relations in view order, so opening a tracker does not change the read. With no
+        // entries the server reads AniList's relations instead.
+        const related = new URLSearchParams(sourceKey ? { sourceKey } : {});
+        for (const target of targets.filter((target, index) => targets.findIndex(other => other.provider === target.provider) === index))
+            related.append('entry', `${target.provider}:${target.entry.id}`);
         const firstPart = row && current.rows.find(item => item.sourceKey === sourceKey) === row;
         const airing = row && (aniList || firstPart) ? { sourceKey, ...(aniList && { aniListEntryId: aniList.entry.id }) } : null;
-        readSeriesDetail(current, 'related', related && `${path}/related?${new URLSearchParams(related)}`, 'relations', renderRelated, related?.provider);
+        readSeriesDetail(current, 'related', row && `${path}/related?${related}`, 'relations', renderRelated);
         readSeriesDetail(current, 'airing', airing && `${path}/airing?${new URLSearchParams(airing)}`, 'airing', renderDetails);
     }
 
-    async function readSeriesDetail(current, kind, path, field, renderDetail, provider) {
+    async function readSeriesDetail(current, kind, path, field, renderDetail) {
         const previous = current.detailReads[kind];
         if ((previous?.path ?? null) === (path ?? null) && previous?.view === current.view)
             return;
         const cached = path && cachedEntry(current.cache, path)?.result;
-        const read = { view: current.view, path, provider, data: cached?.data?.[field] ?? null };
+        const read = { view: current.view, path, data: cached?.data?.[field] ?? null };
         current.detailReads[kind] = read;
         renderDetail(current);
         if (!path || cached)
@@ -1237,7 +1240,7 @@ export function startProgressPopup(win = window, doc = document) {
         }
         const list = node('ul', 'doki-popup-relations');
         for (const relation of relations) {
-            const provider = current.detailReads.related.provider;
+            const provider = relation.provider;
             const href = relation.entryId ? entryUrl(provider, { id: relation.entryId }) : null;
             const item = node('li', 'doki-popup-relation');
             const card = node(href ? 'a' : 'div', 'doki-popup-relation-card');
