@@ -285,12 +285,12 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 
 /* --- Cards: changed on the tracker, could not save --- */
 .anidoki .doki-card {
-    display: grid; gap: 6px; margin-left: 52px; padding: 12px 14px; border: 1px solid var(--doki-edge); border-left: 3px solid var(--tjk-warning);
+    display: grid; gap: 6px; margin-left: 52px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--tjk-warning) 45%, transparent);
     border-radius: var(--tjk-radius-md); background: color-mix(in srgb, var(--tjk-warning) 8%, transparent);
 }
-.anidoki .doki-card.is-failed { border-left-color: var(--tjk-error); background: color-mix(in srgb, var(--tjk-error) 8%, transparent); }
-.anidoki .doki-card.is-unconfirmed { border-left-color: var(--doki-muted); background: var(--doki-surface); }
-.anidoki .doki-card-body { color: var(--doki-muted); font-size: .875rem; }
+.anidoki .doki-card.is-failed { border-color: color-mix(in srgb, var(--tjk-error) 45%, transparent); background: color-mix(in srgb, var(--tjk-error) 8%, transparent); }
+.anidoki .doki-card.is-unconfirmed { border-color: var(--doki-edge); background: var(--doki-surface); }
+.anidoki .doki-card-body { color: var(--doki-muted); font-size: var(--doki-type-small); }
 .anidoki .doki-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .anidoki .doki-card-action { min-height: 36px; padding: 6px 14px; }
 
