@@ -325,7 +325,6 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 /* --- Footer: notes and the two sync buttons --- */
 .anidoki .doki-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-left: 0; padding: 12px 0 0 9px; border-top: 1px solid var(--doki-edge); }
 .anidoki .doki-editor-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
-.anidoki .doki-editor-warning { color: color-mix(in srgb, var(--tjk-warning) 80%, var(--doki-text)); font-size: var(--doki-type-small); }
 .anidoki .doki-editor-status { color: var(--doki-muted); font-size: var(--doki-type-small); }
 .anidoki .doki-editor-status:empty { display: none; }
 .anidoki .doki-mark-complete { min-height: 36px; padding: 6px 14px; }

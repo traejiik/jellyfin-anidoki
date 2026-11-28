@@ -574,6 +574,27 @@ test('the recommended sync is the primary button and a disabled one is a plain d
     popup.dispose();
 });
 
+test('lowering a tracker shows the caution banner above the fields, and raising it again removes it', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const banner = () => env.doc.querySelector('.doki-pill-open .doki-pill-note');
+    assert.equal(banner(), null);
+    env.doc.querySelector('[data-focus-key="minus"]').click();
+    await flush();
+    assert.equal(banner().textContent, 'Lowers AniList from 3 to 2');
+    assert.equal(banner().dataset.icon, 'triangle');
+    const open = env.doc.querySelector('.doki-pill-open');
+    const children = [...open.children];
+    assert.ok(children.indexOf(banner()) < children.indexOf(open.querySelector('.doki-editor-fields')), 'the banner comes before Status');
+    assert.equal(open.querySelector('.doki-editor-notes').textContent.includes('Lowers'), false, 'the footer no longer repeats it');
+    env.doc.querySelector('[data-focus-key="plus"]').click();
+    await flush();
+    assert.equal(banner(), null);
+    popup.dispose();
+});
+
 test('a click right after typing a rating reaches its button and keeps the rating', async () => {
     const env = setup();
     const popup = await openPopup(env);

@@ -1500,8 +1500,10 @@ export function startProgressPopup(win = window, doc = document) {
             refresh(current, `pill:${info.key}`);
         }, { signal });
         section.append(head);
-        if (model.readOnlyReason) {
-            const warning = node('div', 'doki-banner doki-pill-note', model.readOnlyReason);
+        // Cautions sit in one banner style above the fields: a rewatch that must be changed on the tracker, and an edit that
+        // would lower a tracker's progress.
+        for (const caution of [model.readOnlyReason, model.lowerNote].filter(Boolean)) {
+            const warning = node('div', 'doki-banner doki-pill-note', caution);
             warning.dataset.icon = 'triangle';
             section.append(warning);
         }
@@ -1778,8 +1780,6 @@ export function startProgressPopup(win = window, doc = document) {
     function footer(current, row, info, model, edit) {
         const wrap = node('div', 'doki-editor-row doki-editor-footer');
         const notes = node('div', 'doki-editor-notes');
-        if (model.lowerNote)
-            notes.append(node('p', 'doki-editor-warning', model.lowerNote));
         if (model.suggestComplete && !model.locked) {
             const complete = button('doki-button doki-mark-complete', 'Mark Completed');
             complete.dataset.focusKey = 'complete';
