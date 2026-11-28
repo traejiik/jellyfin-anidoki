@@ -23,6 +23,7 @@ public sealed record RelatedLibraryItem(
     [property: JsonPropertyName("itemId")] Guid ItemId,
     [property: JsonPropertyName("season")] int? Season);
 public sealed record RelatedEntry(
+    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
     [property: JsonPropertyName("kind"), JsonConverter(typeof(JsonStringEnumConverter))] RelationKind Kind,
     [property: JsonPropertyName("entryId")] int EntryId,
     [property: JsonPropertyName("alternativeId")] string? AlternativeId,
@@ -82,7 +83,7 @@ public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, S
                 }
             }
             return new RelatedView(related.Select((relation, index) =>
-                new RelatedEntry(relation.Kind, relation.Entry.Id, relation.Entry.AlternativeId, relation.Title, hits[index],
+                new RelatedEntry(provider, relation.Kind, relation.Entry.Id, relation.Entry.AlternativeId, relation.Title, hits[index],
                     Uri.TryCreate(relation.CoverUrl, UriKind.Absolute, out Uri? cover) && cover.Scheme == Uri.UriSchemeHttps
                         ? cover.AbsoluteUri : null)).ToList());
         } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
