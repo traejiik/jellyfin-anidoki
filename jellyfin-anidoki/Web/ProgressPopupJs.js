@@ -3,7 +3,8 @@ import { providerName } from './outcome-lines.js';
 import { createPopupLibrary } from './popup-library.js';
 import {
     buildRows, defaultRow, rowTargets, editableTargets, savedState, pillSummary, allSummary, seasonName, airedLabel, seriesStatusLabel, entryUrl, faceNames, editorModel,
-    setProgress, setStatus, setScore, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty
+    setProgress, setStatus, setScore, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
+    syncTone, listed
 } from './popup-state.js';
 
 // The progress popup (Phase 6, item 6.4): an item-page button, a dialog over the page and the series level.
@@ -1503,11 +1504,9 @@ export function startProgressPopup(win = window, doc = document) {
             refresh(current, `pill:${info.key}`);
         }, { signal });
         section.append(head);
-        if (model.readOnlyReason) {
-            const warning = node('div', 'doki-banner doki-pill-note', model.readOnlyReason);
-            warning.dataset.icon = 'triangle';
-            section.append(warning);
-        }
+        const notes = pillNotes(current, row, info, model);
+        if (notes)
+            section.append(notes);
         // Safari does not focus a clicked button, so each control names the focus key to restore after the re-render.
         const edit = (change, focusKey) => {
             if (current.busy)
@@ -1516,7 +1515,33 @@ export function startProgressPopup(win = window, doc = document) {
             delete current.notes[row.key];
             refresh(current, focusKey);
         };
-        section.append(fieldsRow(info, model, edit), progressRow(info, model, edit), ...cardsFor(current, row, info), footer(current, row, info, model, edit));
+        // A shown number (episodes, a number rating) turns into a box when clicked. Enter or leaving the box keeps what was
+        // typed, Escape puts the number back. The box and its text survive re-renders while this pill stays open.
+        const typingKey = `${row.key}|${info.key}`;
+        if (current.typing && current.typing.key !== typingKey)
+            current.typing = null;
+        const typing = {
+            field: current.typing?.field ?? null,
+            text: current.typing?.text ?? null,
+            start: field => {
+                if (model.locked)
+                    return;
+                current.typing = { key: typingKey, field, text: null };
+                refresh(current, `${field}-edit`);
+            },
+            note: text => {
+                if (current.typing)
+                    current.typing.text = text;
+            },
+            stop: (change, focusKey) => {
+                current.typing = null;
+                if (change && !current.busy)
+                    edit(change, focusKey);
+                else
+                    refresh(current, focusKey);
+            }
+        };
+        section.append(fieldsRow(info, model, edit, typing), progressRow(info, model, edit), footer(current, row, info, model, edit));
         return section;
     }
 
@@ -1526,7 +1551,68 @@ export function startProgressPopup(win = window, doc = document) {
         return wrap;
     }
 
-    function fieldsRow(info, model, edit) {
+    // The number a stepper or a number rating shows, large, with its total muted after it. Clicked, the number becomes a box
+    // of the same size; commit(text) returns the draft change for what was typed, or null to leave the value as it was.
+    // Both size to their text (CSS --doki-number-chars), so the box only widens for a longer value than the one shown.
+    const fitNumber = (element, text) => element.style.setProperty('--doki-number-chars', String(Math.max(1, text.length)));
+    function typedNumber(typing, field, { shown, value, label, total, disabled, min, max, step, commit }) {
+        const wrap = node('span', 'doki-step-value');
+        wrap.setAttribute('aria-live', 'polite');
+        const after = node('span', 'doki-step-total', ` / ${total}`);
+        if (typing.field !== field) {
+            const show = button('doki-number', null, `${label}: ${shown} of ${total}, type a value`);
+            show.dataset.focusKey = field;
+            show.disabled = disabled;
+            show.append(node('strong', '', shown));
+            fitNumber(show, shown);
+            show.addEventListener('click', () => typing.start(field), { signal });
+            wrap.append(show, after);
+            return wrap;
+        }
+        const input = node('input', 'doki-number-input');
+        input.type = 'number';
+        input.dataset.focusKey = `${field}-edit`;
+        input.setAttribute('aria-label', `${label} out of ${total}`);
+        input.inputMode = step < 1 ? 'decimal' : 'numeric';
+        input.min = String(min);
+        if (max !== null)
+            input.max = String(max);
+        input.step = String(step);
+        input.value = typing.text ?? (value === null ? '' : String(value));
+        fitNumber(input, input.value);
+        const fresh = typing.text === null;
+        let done = false;
+        const finish = (save, focusKey) => {
+            if (done)
+                return;
+            done = true;
+            typing.stop(save ? commit(input.value.trim()) : null, focusKey);
+        };
+        input.addEventListener('focus', () => {
+            if (fresh)
+                input.select?.();
+        }, { signal });
+        input.addEventListener('input', () => {
+            fitNumber(input, input.value);
+            typing.note(input.value);
+        }, { signal });
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                finish(true, field);
+            } else if (event.key === 'Escape') {
+                // Escape closes only the box, not the popup level behind it.
+                event.preventDefault();
+                event.stopPropagation();
+                finish(false, field);
+            }
+        }, { signal });
+        input.addEventListener('blur', () => finish(true), { signal });
+        wrap.append(input, after);
+        return wrap;
+    }
+
+    function fieldsRow(info, model, edit, typing) {
         const row = node('div', 'doki-editor-row doki-editor-fields'), disabled = model.locked;
         const select = node('select', 'doki-select');
         select.dataset.focusKey = 'status';
@@ -1558,40 +1644,38 @@ export function startProgressPopup(win = window, doc = document) {
             plus.disabled = disabled || (progress.max !== null && progress.value >= progress.max);
             minus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value - 1), progress.value - 1 > 0 ? 'minus' : 'plus'), { signal });
             plus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value + 1), progress.max !== null && progress.value + 1 >= progress.max ? 'minus' : 'plus'), { signal });
-            const count = node('span', 'doki-step-value');
-            count.setAttribute('aria-live', 'polite');
-            count.append(node('strong', '', `${progress.value}`), node('span', 'doki-step-total', ` / ${progress.max ?? '?'}`));
+            const count = typedNumber(typing, 'progress', {
+                shown: `${progress.value}`, value: progress.value, label: 'Episodes watched', total: progress.max ?? '?', disabled,
+                min: 0, max: progress.max, step: 1,
+                commit: text => {
+                    const typed = text === '' ? NaN : Number(text);
+                    return Number.isFinite(typed) && Math.round(typed) !== progress.value
+                        ? drafts => setProgress(info.targets, drafts, typed) : null;
+                }
+            });
             stepper.append(minus, count, plus);
             row.append(field('Episodes watched', stepper));
         }
         const rating = model.fields.rating;
         if (rating)
-            row.append(field('Rating', ratingControl(info, rating, disabled, edit)));
+            row.append(field('Rating', ratingControl(info, rating, disabled, edit, typing)));
         return row;
     }
 
-    function ratingControl(info, rating, disabled, edit) {
+    function ratingControl(info, rating, disabled, edit, typing) {
         if (rating.kind === 'number') {
-            const wrap = node('span', 'doki-rating-number');
-            const input = node('input', 'doki-input');
-            input.type = 'number';
-            input.dataset.focusKey = 'rating';
-            input.setAttribute('aria-label', `Rating out of ${rating.max}`);
-            input.min = String(rating.min);
-            input.max = String(rating.max);
-            input.step = String(rating.step);
-            input.inputMode = 'decimal';
-            input.value = rating.value === 'Mixed' || rating.value === null ? '' : String(rating.value);
-            input.placeholder = rating.value === 'Mixed' ? 'Mixed' : '–';
-            input.disabled = disabled;
-            input.addEventListener('change', () => {
-                const text = input.value.trim(), parsed = text === '' ? null : Number(text);
-                if (parsed !== null && !Number.isFinite(parsed))
-                    return;
-                edit(drafts => setScore(info.targets, drafts, parsed), 'rating');
-            }, { signal });
-            wrap.append(input, node('span', 'doki-rating-scale', `/ ${rating.max}`));
-            return wrap;
+            const value = rating.value === 'Mixed' ? null : rating.value;
+            // An emptied box clears the rating; a value off the tracker's scale is refused by setScore and changes nothing.
+            return typedNumber(typing, 'rating', {
+                shown: rating.value === 'Mixed' ? 'Mixed' : rating.value === null ? '–' : `${rating.value}`, value,
+                label: 'Rating', total: rating.max, disabled, min: rating.min, max: rating.max, step: rating.step,
+                commit: text => {
+                    if (text === '')
+                        return value === null ? null : drafts => setScore(info.targets, drafts, null);
+                    const typed = Number(text);
+                    return Number.isFinite(typed) && typed !== value ? drafts => setScore(info.targets, drafts, typed) : null;
+                }
+            });
         }
         const group = node('span', `doki-rating-choices is-${rating.kind}`);
         group.setAttribute('role', 'group');
@@ -1645,12 +1729,27 @@ export function startProgressPopup(win = window, doc = document) {
         return row;
     }
 
+    // One banner, in one of four tones: caution (triangle), success (tick), error (cross), or a sync in progress (spinner).
+    const toneIcons = { caution: 'triangle', success: 'check', error: 'cross' };
+    function banner(tone, key, ...content) {
+        const element = node('div', 'doki-banner doki-pill-note');
+        element.dataset.tone = tone;
+        element.dataset.key = `${tone}:${key}`;
+        if (toneIcons[tone])
+            element.dataset.icon = toneIcons[tone];
+        element.setAttribute('role', tone === 'error' ? 'alert' : 'status');
+        if (content.length === 1 && typeof content[0] === 'string')
+            element.textContent = content[0];
+        else
+            element.append(...content.map(item => typeof item === 'string' ? node('span', '', item) : item));
+        return element;
+    }
+
     function cardsFor(current, row, info) {
         const providers = new Set(info.targets.map(target => target.provider));
         return (current.cards[row.key] ?? []).filter(card => providers.has(card.provider)).map(card => {
-            const element = node('div', `doki-card is-${card.kind}`);
-            element.setAttribute('role', card.kind === 'failed' ? 'alert' : 'status');
-            element.append(node('strong', 'doki-card-heading', card.heading), node('span', 'doki-card-body', card.body));
+            const text = node('div', 'doki-pill-note-text');
+            text.append(node('strong', 'doki-card-heading', card.heading), node('span', 'doki-card-body', card.body));
             if (card.actions.length) {
                 const actions = node('span', 'doki-card-actions');
                 for (const action of card.actions) {
@@ -1660,21 +1759,50 @@ export function startProgressPopup(win = window, doc = document) {
                     control.addEventListener('click', () => cardAction(current, row, card, action.id), { signal });
                     actions.append(control);
                 }
-                element.append(actions);
+                text.append(actions);
             }
+            const element = banner(card.kind === 'failed' ? 'error' : 'caution', `${card.provider}:${card.heading}`, text);
+            element.classList.add('doki-card');
             return element;
         });
     }
 
+    /**
+     * Everything the open tracker needs to say, in one place above the fields: the sync running or how it ended, cards from
+     * its results, then cautions about the edit. The trackers-differ line stays in the head. A banner rises in only when it
+     * is new, so an edit that leaves it in place does not replay it.
+     */
+    function pillNotes(current, row, info, model) {
+        const notes = [];
+        if (current.busy) {
+            const spinner = node('span', 'doki-popup-sync-spinner');
+            spinner.setAttribute('aria-hidden', 'true');
+            notes.push(banner('progress', 'syncing', spinner, node('span', '', 'Syncing…')));
+        } else
+            notes.push(...(current.notes[row.key] ?? []).map(note => banner(note.tone, note.text, note.text)));
+        notes.push(...cardsFor(current, row, info));
+        notes.push(...[model.readOnlyReason, model.lowerNote].filter(Boolean).map(text => banner('caution', text, text)));
+        const shown = new Set(notes.map(note => note.dataset.key));
+        for (const note of notes)
+            note.classList.toggle('is-new', !current.shownNotes?.has(note.dataset.key));
+        current.shownNotes = shown;
+        if (!notes.length)
+            return null;
+        const area = node('div', 'doki-pill-notes');
+        area.append(...notes);
+        return area;
+    }
+
     function syncButton(current, className, label, state, icon, onClick) {
         const wrap = node('span', 'doki-sync-wrap');
-        const control = button(`doki-sync ${className}`);
+        const reason = current.busy ? 'Syncing…' : state.enabled ? '' : state.reason;
+        // The plugin's own buttons: the recommended action is primary, the other the usual button, a disabled one dimmed.
+        const control = button(`doki-button doki-sync ${className}${!reason && state.recommended ? ' doki-button-primary' : ''}`);
         control.dataset.focusKey = className;
         const glyph = node('span', 'doki-sync-icon');
         glyph.dataset.icon = icon;
         glyph.setAttribute('aria-hidden', 'true');
         control.append(glyph, node('span', '', label));
-        const reason = current.busy ? 'Syncing…' : state.enabled ? '' : state.reason;
         if (reason) {
             // Disabled buttons stay focusable and say why on hover and focus.
             control.setAttribute('aria-disabled', 'true');
@@ -1695,24 +1823,12 @@ export function startProgressPopup(win = window, doc = document) {
     function footer(current, row, info, model, edit) {
         const wrap = node('div', 'doki-editor-row doki-editor-footer');
         const notes = node('div', 'doki-editor-notes');
-        if (model.lowerNote)
-            notes.append(node('p', 'doki-editor-warning', model.lowerNote));
         if (model.suggestComplete && !model.locked) {
             const complete = button('doki-button doki-mark-complete', 'Mark Completed');
             complete.dataset.focusKey = 'complete';
             complete.addEventListener('click', () => edit(drafts => markCompleted(info.targets, drafts), 'status'), { signal });
             notes.append(complete);
         }
-        const status = node('p', 'doki-editor-status');
-        status.setAttribute('role', 'status');
-        if (current.busy) {
-            const icon = node('span', 'doki-popup-sync-spinner');
-            icon.setAttribute('aria-hidden', 'true');
-            status.append(icon, node('span', '', 'Syncing…'));
-        } else {
-            status.textContent = current.notes[row.key] ?? '';
-        }
-        notes.append(status);
         const buttons = syncButtons(info.targets, rowDrafts(current, row), { all: info.key === 'all' });
         const actions = node('div', 'doki-sync-actions');
         actions.append(syncButton(current, 'doki-sync-up', buttons.up.label, buttons.up, 'up', () => syncUp(current, row, info.targets)),
@@ -1802,6 +1918,15 @@ export function startProgressPopup(win = window, doc = document) {
         return poll(current, `AniDoki/user/operations/${started.data.operationId}`, finished);
     }
 
+    const stillRunning = what => ({ tone: 'caution', text: `${what}. Check History in AniDōki settings` });
+    // Null when the sync to target went through; otherwise the banner that says it did not, or not fully.
+    function operationNote(operation, target) {
+        const tone = syncTone(operation.state);
+        return tone === 'success' ? null : tone === 'caution'
+            ? { tone, text: `${target} may not have taken every change. Check History in AniDōki settings` }
+            : { tone, text: `Couldn't sync to ${target}. Check History in AniDōki settings` };
+    }
+
     function failureNote(failure) {
         if (typeof failure?.data === 'string' && failure.data)
             return failure.data;
@@ -1818,7 +1943,8 @@ export function startProgressPopup(win = window, doc = document) {
         delete current.notes[row.key];
         current.cards[row.key] = (current.cards[row.key] ?? []).filter(card => !byProvider[card.provider]);
         refresh(current);
-        let results = [], note = null, settled = true;
+        let results = [], settled = true;
+        const notes = [], synced = [];
         try {
             if (plan.edit) {
                 const started = await request('AniDoki/user/progress/edit', { method: 'POST', body: plan.edit, abort: current.controller.signal });
@@ -1829,21 +1955,30 @@ export function startProgressPopup(win = window, doc = document) {
                     results = outcome.results;
                 else {
                     settled = false;
-                    note = 'Still saving. Check History in AniDōki settings';
+                    notes.push(stillRunning('Still saving'));
                 }
             }
-            for (const provider of note ? [] : plan.syncs) {
-                if (!await runSync(current, 'sync-to-trackers', provider)) {
+            for (const provider of notes.length ? [] : plan.syncs) {
+                const operation = await runSync(current, 'sync-to-trackers', provider);
+                if (!operation) {
                     settled = false;
-                    note = 'Still syncing. Check History in AniDōki settings';
+                    notes.push(stillRunning('Still syncing'));
                     break;
                 }
+                const note = operationNote(operation, providerName(provider));
+                if (note)
+                    notes.push(note);
+                else
+                    synced.push(provider);
             }
         } catch (failure) {
             settled = false;
-            note = failureNote(failure);
+            notes.push({ tone: 'error', text: failureNote(failure) });
         }
-        await settle(current, row, results, byProvider, note, settled);
+        synced.push(...results.filter(item => item.result === 'Saved').map(item => item.provider));
+        if (synced.length)
+            notes.unshift({ tone: 'success', text: `Synced to ${listed([...new Set(synced)].map(providerName))}` });
+        await settle(current, row, results, byProvider, notes, settled);
     }
 
     async function syncDown(current, row, targets) {
@@ -1854,17 +1989,20 @@ export function startProgressPopup(win = window, doc = document) {
         beginWrite(current);
         delete current.notes[row.key];
         refresh(current);
-        let note = null, settled = true;
+        let settled = true;
+        const notes = [];
         try {
-            if (!await runSync(current, 'sync-to-jellyfin', provider)) {
+            const operation = await runSync(current, 'sync-to-jellyfin', provider);
+            if (!operation) {
                 settled = false;
-                note = 'Still syncing. Check History in AniDōki settings';
-            }
+                notes.push(stillRunning('Still syncing'));
+            } else
+                notes.push(operationNote(operation, 'Jellyfin') ?? { tone: 'success', text: 'Synced to Jellyfin' });
         } catch (failure) {
             settled = false;
-            note = failureNote(failure);
+            notes.push({ tone: 'error', text: failureNote(failure) });
         }
-        await settle(current, row, [], {}, note, settled);
+        await settle(current, row, [], {}, notes, settled);
     }
 
     function resultNote(item) {
@@ -1880,7 +2018,7 @@ export function startProgressPopup(win = window, doc = document) {
     }
 
     /** After a save or sync: read the view again, apply the edit results to the drafts, and show what needs the user. */
-    async function settle(current, row, results, byProvider, note, settled) {
+    async function settle(current, row, results, byProvider, notes, settled) {
         if (current !== popup || current.closing || current.removed)
             return;
         endWrite(current, settled);
@@ -1888,12 +2026,13 @@ export function startProgressPopup(win = window, doc = document) {
         const before = rowDrafts(current, row);
         // A result with no draft behind it (a movie raised to Jellyfin's count) has no card to explain it, so it gets a note.
         const unexplained = results.find(item => !before[item.provider] && ['Stale', 'Failed', 'NotFound'].includes(item.result));
-        note ??= unexplained ? resultNote(unexplained) : null;
+        if (unexplained && !notes.some(note => note.tone !== 'success'))
+            notes.push({ tone: 'error', text: resultNote(unexplained) });
         const applied = applyEditResults(before, results, byProvider);
         setRowDrafts(current, row, applied.drafts);
         current.cards[row.key] = [...(current.cards[row.key] ?? []), ...applied.cards];
-        if (note)
-            current.notes[row.key] = note;
+        if (notes.length)
+            current.notes[row.key] = notes;
         try {
             const fresh = await readPopupData(current, seriesPath(current));
             if (fresh.ok && fresh.data && current === popup && !current.removed)

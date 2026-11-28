@@ -435,7 +435,7 @@ test('sync to tracker saves the draft then reloads', async () => {
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, false);
     env.doc.querySelector('.doki-sync-up').click();
     await flush();
-    assert.ok(env.doc.querySelector('.doki-editor-status .doki-popup-sync-spinner'));
+    assert.ok(env.doc.querySelector('.doki-pill-note[data-tone="progress"] .doki-popup-sync-spinner'), 'Syncing… shows in the banner area');
     const [post] = posts(env, 'progress/edit');
     assert.deepEqual(post.body, { itemId: seriesId, edits: [{ provider: 'AniList', entryId: 1, alternativeId: null, shown: { status: 'Watching', progress: 3, score: null },
         status: 'Watching', progress: 4, score: null, clearScore: false }] });
@@ -451,6 +451,10 @@ test('sync to tracker saves the draft then reloads', async () => {
     assert.equal(gets(env, 'progress/series/').length, 2, 'the view is read again once');
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, true);
     assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '4/26');
+    const done = env.doc.querySelector('.doki-pill-note[data-tone="success"]');
+    assert.equal(done.textContent, 'Synced to AniList');
+    assert.equal(done.dataset.icon, 'check');
+    assert.equal(env.doc.querySelector('.doki-pill-note[data-tone="progress"]'), null, 'the spinner gives way to the result');
     popup.close({ replace: true });
     popup.open(seriesId);
     assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '4/26');
@@ -476,6 +480,45 @@ test('a raise for a clean tracker waits for each sync', async () => {
     await env.win.advance(1000);
     assert.deepEqual(posts(env, 'sync-to-trackers').map(request => request.body.provider), ['AniList', 'Kitsu']);
     assert.deepEqual(posts(env, 'sync-to-trackers')[0].body, { itemId: seriesId, provider: 'AniList' });
+    popup.dispose();
+});
+
+test('a sync that fails or only partly succeeds says so instead of passing as done', async () => {
+    for (const [state, tone, text] of [
+        ['Failed', 'error', "Couldn't sync to AniList. Check History in AniDōki settings"],
+        ['Partial', 'caution', 'AniList may not have taken every change. Check History in AniDōki settings'],
+        ['NoChange', 'success', 'Synced to AniList']
+    ]) {
+        const env = setup({ routes: {
+            'user/operations/': ({ url }) => ({ body: { operationId: url.split('/').pop(), state } }),
+            'sync-to-trackers': () => ({ status: 202, body: { operationId: 'op' } }),
+            'progress/series/': () => ({ body: seriesView({ seasons: [{ ...seriesView().seasons[0], trackers: [{ ...seriesView().seasons[0].trackers[0], entries: [entryOf(1, { jellyfinProgress: 5 })] }] }] }) })
+        } });
+        const popup = await openPopup(env);
+        pill(env.doc, 'AniList').click();
+        await flush();
+        env.doc.querySelector('.doki-sync-up').click();
+        await env.win.advance(2000);
+        const notes = [...env.doc.querySelectorAll('.doki-pill-note')];
+        assert.deepEqual(notes.map(note => [note.dataset.tone, note.textContent]), [[tone, text]], state);
+        popup.dispose();
+    }
+});
+
+test('a banner rises in when it first appears and not again while it stays', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    env.doc.querySelector('[data-focus-key="minus"]').click();
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-pill-note').classList.contains('is-new'), true);
+    env.doc.querySelector('[data-focus-key="rating"]').click();
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-pill-note').classList.contains('is-new'), false, 'an unrelated re-render keeps it still');
+    env.doc.querySelector('[data-focus-key="minus"]').click();
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-pill-note').classList.contains('is-new'), true, 'new words rise in again');
     popup.dispose();
 });
 
@@ -512,6 +555,8 @@ test('a stale result shows the card and keeps the draft', async () => {
     await env.win.advance(2000);
     const card = env.doc.querySelector('.doki-card');
     assert.equal(card.querySelector('.doki-card-heading').textContent, 'AniList changed while this was open');
+    assert.equal(card.dataset.tone, 'caution', 'a stale result is a caution banner');
+    assert.ok(env.doc.querySelector('.doki-pill-notes .doki-card'), 'it sits in the banner area above the fields');
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, false);
     card.querySelector('[data-action=load]').click();
     await flush();
@@ -533,7 +578,7 @@ test('polling gives up after a minute', async () => {
     env.doc.querySelector('.doki-sync-up').click();
     await env.win.advance(61000);
     assert.equal(gets(env, 'progress/edit/op-1').length, 60);
-    assert.equal(env.doc.querySelector('.doki-editor-status').textContent, 'Still saving. Check History in AniDōki settings');
+    assert.equal(env.doc.querySelector('.doki-pill-note[data-tone="caution"]').textContent, 'Still saving. Check History in AniDōki settings');
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, false);
     popup.dispose();
 });
@@ -557,28 +602,158 @@ test('the expanded pill shows the editor and sync buttons with reasons', async (
     popup.dispose();
 });
 
+test('the recommended sync is the primary button and a disabled one is a plain dimmed button', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const classes = key => env.doc.querySelector(`[data-focus-key="${key}"]`).className;
+    assert.match(classes('doki-sync-up'), /\bdoki-button\b/);
+    assert.doesNotMatch(classes('doki-sync-up'), /doki-button-primary/, 'nothing to sync, nothing recommended');
+    env.doc.querySelector('[data-focus-key="plus"]').click();
+    await flush();
+    assert.match(classes('doki-sync-up'), /doki-button-primary/);
+    assert.equal(env.doc.querySelector('[data-focus-key="doki-sync-up"]').getAttribute('aria-disabled'), null);
+    assert.doesNotMatch(classes('doki-sync-down'), /doki-button-primary/);
+    assert.equal(env.doc.querySelector('[data-focus-key="doki-sync-down"]').getAttribute('aria-disabled'), 'true');
+    popup.dispose();
+});
+
+test('lowering a tracker shows the caution banner above the fields, and raising it again removes it', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const banner = () => env.doc.querySelector('.doki-pill-open .doki-pill-note');
+    assert.equal(banner(), null);
+    env.doc.querySelector('[data-focus-key="minus"]').click();
+    await flush();
+    assert.equal(banner().textContent, 'Lowers AniList from 3 to 2');
+    assert.equal(banner().dataset.icon, 'triangle');
+    const open = env.doc.querySelector('.doki-pill-open');
+    const children = [...open.children];
+    assert.ok(children.indexOf(banner()) < children.indexOf(open.querySelector('.doki-editor-fields')), 'the banner comes before Status');
+    assert.equal(open.querySelector('.doki-editor-notes').textContent.includes('Lowers'), false, 'the footer no longer repeats it');
+    env.doc.querySelector('[data-focus-key="plus"]').click();
+    await flush();
+    assert.equal(banner(), null);
+    popup.dispose();
+});
+
 test('a click right after typing a rating reaches its button and keeps the rating', async () => {
     const env = setup();
     const popup = await openPopup(env);
     pill(env.doc, 'AniList').click();
     await flush();
-    const rating = env.doc.querySelector('[data-focus-key="rating"]');
-    rating.focus();
+    env.doc.querySelector('[data-focus-key="rating"]').click();
+    await flush();
+    const rating = env.doc.querySelector('[data-focus-key="rating-edit"]');
+    assert.equal(env.doc.activeElement, rating, 'the box takes focus');
     rating.value = '8';
+    rating.dispatchEvent(new Event('input'));
     // The browser's order: the pointer goes down on +, the rating commits as it loses focus, then the pointer comes up.
     const plus = env.doc.querySelector('[data-focus-key="plus"]');
     // As in Safari, the pressed button does not take focus.
     env.doc.dispatchEvent(new Event('pointerdown'));
     rating.blur();
-    rating.dispatchEvent(new Event('change'));
+    rating.dispatchEvent(new Event('blur'));
     env.doc.dispatchEvent(new Event('pointerup'));
     // A button replaced while the pointer was down never receives the click.
     assert.ok(env.doc.body.contains(plus), 'the button under the pointer stays in place');
     plus.click();
     await env.win.advance(0);
     assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '4/26');
-    assert.equal(env.doc.querySelector('[data-focus-key="rating"]').value, '8');
+    assert.equal(env.doc.querySelector('[data-focus-key="rating"] strong').textContent, '8');
+    assert.equal(env.doc.querySelector('[data-focus-key="rating-edit"]'), null, 'the box closes once it commits');
     assert.equal(env.doc.activeElement, env.doc.querySelector('[data-focus-key="plus"]'), 'focus stays on the clicked button');
+    popup.dispose();
+});
+
+test('clicking the episode count types a value: Enter keeps it and Escape puts the number back', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const count = env.doc.querySelector('[data-focus-key="progress"]');
+    assert.equal(count.querySelector('strong').textContent, '3');
+    assert.equal(count.getAttribute('aria-label'), 'Episodes watched: 3 of 26, type a value');
+    count.click();
+    await flush();
+    let box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+    assert.equal(box.value, '3');
+    assert.equal(env.doc.activeElement, box);
+    box.value = '12';
+    keydown(box, 'Enter');
+    await flush();
+    assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '12/26');
+    assert.equal(env.doc.activeElement, env.doc.querySelector('[data-focus-key="progress"]'), 'focus returns to the number');
+    env.doc.querySelector('[data-focus-key="progress"]').click();
+    await flush();
+    box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+    box.value = '20';
+    const escape = keydown(box, 'Escape');
+    await flush();
+    assert.equal(escape.defaultPrevented, true);
+    assert.ok(dialog(env.doc), 'Escape closes the box, not the popup');
+    assert.equal(env.doc.querySelector('[data-focus-key="progress"] strong').textContent, '12');
+    popup.dispose();
+});
+
+test('the number and its box are sized alike and the box widens only for a longer value', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const count = env.doc.querySelector('[data-focus-key="progress"]');
+    assert.equal(count.style['--doki-number-chars'], '1');
+    count.click();
+    await flush();
+    const box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+    assert.equal(box.style['--doki-number-chars'], '1', 'the box opens at the number\'s width');
+    box.value = '1083';
+    box.dispatchEvent(new Event('input'));
+    assert.equal(box.style['--doki-number-chars'], '4');
+    box.value = '';
+    box.dispatchEvent(new Event('input'));
+    assert.equal(box.style['--doki-number-chars'], '1', 'an emptied box keeps the narrowest width');
+    popup.dispose();
+});
+
+test('a typed episode count past the total is clamped and junk changes nothing', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    for (const [typed, shown] of [['', '3'], ['abc', '3'], ['40', '26']]) {
+        env.doc.querySelector('[data-focus-key="progress"]').click();
+        await flush();
+        const box = env.doc.querySelector('[data-focus-key="progress-edit"]');
+        box.value = typed;
+        keydown(box, 'Enter');
+        await flush();
+        assert.equal(env.doc.querySelector('[data-focus-key="progress"] strong').textContent, shown, `typed ${JSON.stringify(typed)}`);
+    }
+    popup.dispose();
+});
+
+test('a typed rating sets the score, an emptied box clears it and an off-scale value changes nothing', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    const type = async text => {
+        env.doc.querySelector('[data-focus-key="rating"]').click();
+        await flush();
+        const box = env.doc.querySelector('[data-focus-key="rating-edit"]');
+        box.value = text;
+        keydown(box, 'Enter');
+        await flush();
+        return env.doc.querySelector('[data-focus-key="rating"] strong').textContent;
+    };
+    assert.equal(env.doc.querySelector('[data-focus-key="rating"] strong').textContent, '–');
+    assert.equal(await type('7.5'), '7.5');
+    assert.equal(await type('11'), '7.5');
+    assert.equal(await type(''), '–');
     popup.dispose();
 });
 
@@ -723,7 +898,10 @@ test('a failed movie raise says so', async () => {
     await flush();
     env.doc.querySelector('.doki-sync-up').click();
     await env.win.advance(2000);
-    assert.equal(env.doc.querySelector('.doki-editor-status').textContent, "Couldn't reach AniList. Try again in a moment");
+    const error = env.doc.querySelector('.doki-pill-note[data-tone="error"]');
+    assert.equal(error.textContent, "Couldn't reach AniList. Try again in a moment");
+    assert.equal(error.dataset.icon, 'cross');
+    assert.equal(error.getAttribute('role'), 'alert');
     popup.dispose();
 });
 

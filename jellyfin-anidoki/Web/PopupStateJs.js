@@ -277,7 +277,7 @@ export const setScore = (targets, drafts, display, { toggle = false } = {}) => e
 // --- Editor model ------------------------------------------------------------------------------------------
 
 const same = values => values.every(value => value === values[0]);
-const listed = items => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+export const listed = items => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 function ratingField(targets, shown) {
     const formats = targets.map(target => target.account.supportsScore ? target.account.scoreFormat : null);
@@ -337,6 +337,13 @@ export function editorModel(targets, drafts, { all }) {
 
 // --- Sync buttons ------------------------------------------------------------------------------------------
 
+/**
+ * How a finished sync operation reads in the popup's banner: done (or nothing needed doing), done with something to check
+ * in History, or not done.
+ */
+export const syncTone = state => ['Succeeded', 'NoChange'].includes(state) ? 'success'
+    : ['Partial', 'Unconfirmed', 'Unresolved', 'Skipped'].includes(state) ? 'caution' : 'error';
+
 const jellyfinOf = target => target.entry.jellyfinProgress ?? 0;
 
 /** The two sync buttons: enabled, or disabled with the reason a tooltip gives (spec, Overview tab, item 4). */
@@ -349,13 +356,16 @@ export function syncButtons(targets, drafts, { all }) {
     const agree = targets.length > 0 && same(saved);
     const down = !dirty && agree && targets.every((target, index) => saved[index] > jellyfinOf(target));
     const upName = all ? 'Sync to all trackers' : `Sync to ${name}`;
+    // One enabled button is the recommended action, drawn as primary. Sync up wins: it carries the user's own edits, or
+    // Jellyfin is ahead of a tracker.
+    const up = dirty || behind;
     return {
         up: {
-            label: upName, enabled: dirty || behind,
-            reason: dirty || behind ? '' : ahead ? `${all ? 'Your trackers are' : `${name} is`} ahead of Jellyfin. Use Sync to Jellyfin` : 'Up to date'
+            label: upName, enabled: up, recommended: up,
+            reason: up ? '' : ahead ? `${all ? 'Your trackers are' : `${name} is`} ahead of Jellyfin. Use Sync to Jellyfin` : 'Up to date'
         },
         down: {
-            label: 'Sync to Jellyfin', enabled: down,
+            label: 'Sync to Jellyfin', enabled: down, recommended: down && !up,
             reason: down ? '' : dirty ? `Sync your changes to ${all ? 'your trackers' : name} first`
                 : !agree && targets.length > 0 ? 'Trackers differ. Open one tracker to sync from it'
                     : targets.every((target, index) => saved[index] === jellyfinOf(target)) ? 'Up to date' : `Jellyfin is ahead. Use ${upName}`

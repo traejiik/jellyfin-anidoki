@@ -46,13 +46,13 @@
 * { box-sizing: border-box; }
 html { background: var(--stock-ground); }
 [data-theme-pending] body { visibility: hidden; }
-body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--doki-ground); color: var(--doki-text); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--doki-ground); color: var(--doki-text); font-size: .875rem; line-height: 1.429; -webkit-font-smoothing: antialiased; }
 /* Themes overlay the web client from here (Netflin's bottom gradient would dim the button). */
 body::before, body::after { content: none; }
 .doki-cb-bar { flex: none; height: 64px; padding: 0 24px; display: flex; align-items: center; background: var(--doki-surface); border-bottom: 1px solid var(--doki-edge); }
 .doki-cb-banner { display: block; height: 34px; width: auto; }
 /* The banner's wordmark is white, so Light uses the icon with theme-coloured text. */
-.doki-cb-wordmark { display: none; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; }
+.doki-cb-wordmark { display: none; align-items: center; gap: 8px; font-size: 1.25rem; font-weight: 700; }
 .doki-cb-wordmark img { display: block; width: 28px; height: 28px; }
 [data-theme="light"] .doki-cb-banner { display: none; }
 [data-theme="light"] .doki-cb-wordmark { display: flex; }
@@ -75,8 +75,8 @@ body::before, body::after { content: none; }
 .doki-cb-success { --tone: var(--doki-success); }
 .doki-cb-warning { --tone: var(--doki-warning); }
 .doki-cb-error { --tone: var(--doki-error); }
-h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; }
-.doki-cb-lead { margin: 8px 0 0; max-width: 520px; font-size: 16px; line-height: 24px; color: var(--doki-muted); overflow-wrap: anywhere; }
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.333; font-weight: 700; }
+.doki-cb-lead { margin: 8px 0 0; max-width: 520px; font-size: 1rem; line-height: 1.5; color: var(--doki-muted); overflow-wrap: anywhere; }
 .doki-cb-facts { margin: 0; background: var(--doki-surface); border: 1px solid var(--doki-edge); border-radius: 14px; }
 .doki-cb-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 14px 20px; }
 .doki-cb-facts > div + div { border-top: 1px solid var(--doki-edge); }
@@ -86,19 +86,19 @@ h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; }
 .doki-cb-field { display: flex; flex-direction: column; gap: 8px; }
 .doki-cb-field label { font-weight: 700; }
 .doki-cb-copy { display: flex; flex-wrap: wrap; gap: 8px; }
-.doki-cb-copy input { flex: 1 1 180px; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--doki-edge); border-radius: 10px; background: var(--doki-surface); color: var(--doki-text); font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.doki-cb-copy input { flex: 1 1 180px; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--doki-edge); border-radius: 10px; background: var(--doki-surface); color: var(--doki-text); font: .8125rem ui-monospace, SFMono-Regular, Consolas, monospace; }
 .doki-cb-copy button { flex: none; min-width: 96px; height: 44px; padding: 0 12px; border: 1px solid var(--doki-edge); border-radius: 10px; background: var(--doki-surface); color: var(--doki-text); font: inherit; cursor: pointer; transition: transform 160ms ease-out, border-color 150ms ease; }
 .doki-cb-note { display: flex; flex-direction: column; gap: 8px; }
-.doki-cb-note h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 700; }
+.doki-cb-note h2 { margin: 0; font-size: .875rem; line-height: 1.429; font-weight: 700; }
 .doki-cb-note p { margin: 0; color: var(--doki-muted); }
 .doki-cb-note ul, .doki-cb-note ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--doki-muted); }
-.doki-cb-note details { font-size: 13px; line-height: 18px; color: var(--doki-muted); }
+.doki-cb-note details { font-size: .8125rem; line-height: 1.385; color: var(--doki-muted); }
 .doki-cb-note summary { cursor: pointer; color: var(--doki-text); }
-.doki-cb-note code { display: block; margin-top: 8px; font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.doki-cb-note code { display: block; margin-top: 8px; font: .75rem ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
 .doki-cb-actions { margin-top: 8px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .doki-cb-centred .doki-cb-actions { margin-top: 0; }
 .doki-cb-actions p { margin: 0; color: var(--doki-muted); }
-.doki-cb-centred .doki-cb-actions p { font-size: 16px; line-height: 24px; }
+.doki-cb-centred .doki-cb-actions p { font-size: 1rem; line-height: 1.5; }
 .doki-cb-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 20px; border: 1px solid var(--doki-accent); border-radius: 10px; background: var(--doki-action); color: #ffffff; font-weight: 700; text-decoration: none; transition: transform 160ms ease-out, background-color 150ms ease; }
 .doki-cb-primary:active, .doki-cb-copy button:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) {

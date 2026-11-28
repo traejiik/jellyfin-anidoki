@@ -46,11 +46,11 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     border-radius: var(--tjk-radius-pill); background: rgb(16 16 16 / .62); color: #fff; backdrop-filter: blur(8px);
 }
 .anidoki .doki-popup-crumb-row .doki-symbol { width: 20px; height: 20px; }
-.anidoki .doki-popup-crumbs { min-width: 0; font-size: .9375rem; }
+.anidoki .doki-popup-crumbs { min-width: 0; font-size: var(--doki-type-small); }
 .anidoki .doki-popup-crumb { display: block; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .anidoki .doki-popup-unsaved {
     display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: var(--tjk-radius-pill);
-    background: rgb(16 16 16 / .62); color: #fff; font-size: .8125rem; animation: doki-rise .26s ease both;
+    background: rgb(16 16 16 / .62); color: #fff; font-size: var(--doki-type-caption); animation: doki-rise .26s ease both;
 }
 .anidoki .doki-popup-unsaved::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--tjk-warning); }
 .anidoki .doki-popup-actions, .anidoki .doki-popup-open-on { display: flex; align-items: center; gap: 8px; }
@@ -91,22 +91,22 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-popup-main { display: flex; flex-direction: column; min-width: 0; }
 /* The title grows upward from its bottom edge, so a tall logo rises into the backdrop. */
 .anidoki .doki-popup-title { position: relative; flex: 0 0 132px; display: flex; align-items: flex-end; padding-bottom: 8px; }
-.anidoki .doki-popup-title h2 { font-size: 1.875rem; line-height: 1.15; letter-spacing: -.015em; }
+.anidoki .doki-popup-title h2 { font-size: var(--doki-type-display); line-height: 1.15; letter-spacing: -.015em; }
 .anidoki .doki-popup-title h2:focus { outline: none; }
 .anidoki .doki-popup-logo { display: block; width: min(380px, 100%); height: auto; max-height: 180px; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 2px 8px rgb(0 0 0 / .6)); }
-.anidoki .doki-popup-main .doki-popup-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 20px; margin: 0 0 14px; color: var(--doki-muted); font-size: .875rem; line-height: 1.4; }
-.anidoki .doki-popup-official { padding: 0 6px; border: 1px solid currentColor; border-radius: var(--tjk-radius-xs); font-size: .75rem; line-height: 1.5; }
+.anidoki .doki-popup-main .doki-popup-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 20px; margin: 0 0 14px; color: var(--doki-muted); font-size: var(--doki-type-small); line-height: 1.4; }
+.anidoki .doki-popup-official { padding: 0 6px; border: 1px solid currentColor; border-radius: var(--tjk-radius-xs); font-size: var(--doki-type-caption); line-height: 1.5; }
 
 /* --- Details and Seasons boxes --- */
 .anidoki :is(.doki-popup-details, .doki-popup-seasons) {
-    margin: 0; padding: 12px 14px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); font-size: .8125rem;
+    margin: 0; padding: 12px 14px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); font-size: var(--doki-type-caption);
 }
 .anidoki .doki-popup-details { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
 .anidoki .doki-popup-details dt { color: var(--doki-muted); }
 .anidoki .doki-popup-details dd { margin: 0; font-weight: 600; }
 .anidoki .doki-popup-details.doki-details-skeleton { grid-template-columns: 42px 64px; grid-auto-rows: 1.55em; align-items: center; }
 .anidoki .doki-details-skeleton .doki-skeleton-line:nth-child(2n) { width: 75%; }
-.anidoki .doki-popup-box-title { margin-bottom: 8px; font-size: .875rem; font-weight: 700; }
+.anidoki .doki-popup-box-title { margin-bottom: 8px; font-size: var(--doki-type-small); font-weight: 700; }
 .anidoki .doki-popup-seasons { display: flex; flex-direction: column; align-self: start; max-height: 100%; }
 .anidoki .doki-popup-seasons .doki-popup-season-list { max-height: 220px; overflow: auto; margin: 0 -8px; }
 .anidoki .doki-popup-season {
@@ -117,14 +117,14 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-popup-season.is-split { padding-left: 20px; }
 .anidoki .doki-popup-season-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anidoki .doki-popup-season-count { color: var(--doki-muted); font-variant-numeric: tabular-nums; }
-.anidoki .doki-popup-season-group { padding: 8px 8px 2px; color: var(--doki-muted); font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.anidoki .doki-popup-season-group { padding: 8px 8px 2px; color: var(--doki-muted); font-size: var(--doki-type-micro); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .anidoki .doki-popup-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--tjk-warning); }
 .anidoki .doki-popup-season-menu { display: none; position: relative; }
 
 /* --- Tabs and panels --- */
 .anidoki .doki-popup-tabs { flex: none; display: flex; gap: 4px; box-shadow: inset 0 -1px var(--doki-edge); }
 .anidoki .doki-popup-tab {
-    min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--doki-muted); font-size: .875rem; font-weight: 600; cursor: pointer;
+    min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--doki-muted); font-size: var(--doki-type-small); font-weight: 600; cursor: pointer;
 }
 .anidoki .doki-popup-tab[aria-selected="true"] { color: var(--doki-text); box-shadow: inset 0 -2px var(--doki-accent); }
 .anidoki .doki-popup-panel {
@@ -132,7 +132,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     padding: 16px 0 4px; animation: doki-rise .26s ease both;
 }
 .anidoki .doki-popup-panel:empty { display: none; }
-.anidoki .doki-popup-description { color: var(--doki-muted); font-size: .875rem; }
+.anidoki .doki-popup-description { max-width: var(--doki-measure); color: var(--doki-muted); font-size: var(--doki-type-body); }
 .anidoki .doki-popup-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 0; }
 .anidoki .doki-popup-status:has(> .doki-sr-only) { padding: 0; }
 .anidoki .doki-overview-skeleton { display: grid; gap: 14px; width: 100%; }
@@ -181,8 +181,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-pill-tile.is-all .doki-symbol { width: 18px; height: 18px; }
 .anidoki .doki-pill-dirty { position: absolute; top: 0; right: 0; box-shadow: 0 0 0 2px var(--doki-solid-surface); }
 .anidoki .doki-pill-text { display: grid; gap: 3px; min-width: 0; line-height: 1.2; }
-.anidoki .doki-pill-name { font-size: .875rem; }
-.anidoki .doki-pill-line { display: flex; align-items: center; gap: 8px; color: var(--doki-muted); font-size: .75rem; white-space: nowrap; }
+.anidoki .doki-pill-name { font-size: var(--doki-type-small); }
+.anidoki .doki-pill-line { display: flex; align-items: center; gap: 8px; color: var(--doki-muted); font-size: var(--doki-type-caption); white-space: nowrap; }
 .anidoki .doki-pill-count { font-variant-numeric: tabular-nums; }
 .anidoki .doki-status-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--doki-muted); }
 .anidoki .doki-status-dot[data-status="Watching"] { background: var(--tjk-success); }
@@ -212,39 +212,78 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     -webkit-mask: var(--doki-chevron) center / contain no-repeat; mask: var(--doki-chevron) center / contain no-repeat;
     --doki-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 15l6-6 6 6'/%3E%3C/svg%3E");
 }
-.anidoki .doki-pill-difference { margin-left: 14px; color: var(--doki-muted); font-size: .8125rem; line-height: 1.35; }
-.anidoki .doki-pill-open:has(> .doki-pill-note) { row-gap: 8px; }
-.anidoki .doki-pill-note {
-    margin-left: 44px; padding: 6px 10px; font-size: .8125rem;
-    border-color: color-mix(in srgb, var(--tjk-warning) 55%, transparent);
-    background: color-mix(in srgb, var(--tjk-warning) 10%, transparent);
+.anidoki .doki-pill-difference { margin-left: 14px; color: var(--doki-muted); font-size: var(--doki-type-caption); line-height: 1.35; }
+/* --- Banners: what the open tracker needs to say, above its fields. One tone each: caution (the theme's warning colour, a
+   triangle), success (green, a tick), error (red, a cross), or a sync in progress (muted, a spinner). The area sits on the
+   pill's own 14px rhythm, so the space above and below it matches the space between the other rows. --- */
+.anidoki .doki-pill-notes { display: grid; gap: 8px; margin-left: 44px; }
+.anidoki .doki-banner.doki-pill-note {
+    --doki-tone: var(--tjk-warning);
+    align-items: flex-start; gap: 10px; padding: 10px 14px; border-color: color-mix(in srgb, var(--doki-tone) 50%, transparent);
+    background: color-mix(in srgb, var(--doki-tone) 10%, transparent); color: var(--doki-text); font-size: var(--doki-type-small); line-height: 1.4;
 }
+.anidoki .doki-pill-note[data-tone="success"] { --doki-tone: var(--tjk-success); }
+.anidoki .doki-pill-note[data-tone="error"] { --doki-tone: var(--tjk-error); }
+.anidoki .doki-banner.doki-pill-note[data-tone="progress"] { --doki-tone: var(--doki-muted); align-items: center; border-color: var(--doki-edge); background: var(--doki-ground); }
+/* The icon sits on the first line's centre: (1.4em line - 16px icon) / 2. */
+.anidoki .doki-banner.doki-pill-note[data-icon]::before { margin-top: calc((1.4em - 16px) / 2); background: var(--doki-tone); }
+.anidoki .doki-pill-note > .doki-popup-sync-spinner { color: var(--doki-tone); }
+.anidoki .doki-pill-note-text { display: grid; gap: 4px; min-width: 0; }
+.anidoki .doki-card-heading { font-weight: 700; }
 .anidoki .doki-editor-row { margin-left: 44px; }
 
 /* --- Editor rows --- */
 .anidoki .doki-editor-fields { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; }
 .anidoki .doki-editor-field { display: grid; gap: 6px; min-width: 0; }
-.anidoki .doki-editor-field-label { color: var(--doki-muted); font-size: .8125rem; }
-.anidoki .doki-select, .anidoki .doki-input {
-    min-height: 40px; padding: 6px 12px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground); color: var(--doki-text);
+.anidoki .doki-editor-field-label { color: var(--doki-muted); font-size: var(--doki-type-caption); }
+/* Status is a quiet box beside the numbers: no fill, a faint border that firms up on hover and turns accent on focus. Scoped
+   to the editor, since this sheet stays loaded on the settings pages once the popup has opened. */
+.anidoki .doki-editor-field .doki-select {
+    min-width: 170px; min-height: 40px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--doki-edge) 60%, transparent);
+    border-radius: var(--tjk-radius-md); background: transparent; color: var(--doki-text); cursor: pointer;
 }
-.anidoki .doki-select { min-width: 170px; }
-.anidoki .doki-input { width: 88px; }
+.anidoki .doki-editor-field .doki-select:not(:disabled):hover { border-color: var(--doki-edge); }
+.anidoki .doki-editor-field .doki-select:focus { border-color: var(--doki-accent); outline: none; }
+.anidoki .doki-editor-field .doki-select:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
+.anidoki .doki-editor-field .doki-select:disabled { opacity: .6; cursor: default; }
+.anidoki .doki-editor-field .doki-select option { background: var(--doki-solid-surface); color: var(--doki-text); }
 .anidoki .doki-stepper { display: flex; align-items: center; gap: 12px; }
+/* The − and + buttons are drawn like Status: no fill and a faint ring that firms up on hover, so the count between them
+   carries the weight. */
 .anidoki .doki-step {
-    display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--doki-edge); border-radius: 50%;
-    background: var(--doki-ground); color: var(--doki-text); cursor: pointer;
+    display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid color-mix(in srgb, var(--doki-edge) 60%, transparent);
+    border-radius: 50%; background: transparent; color: var(--doki-text); cursor: pointer;
 }
+.anidoki .doki-step:not(:disabled):hover { border-color: var(--doki-edge); background: var(--doki-ground); }
+.anidoki .doki-step:not(:disabled):active { background: var(--doki-pill); }
+.anidoki .doki-step:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
 .anidoki .doki-step::before, .anidoki .doki-rating-choice::before, .anidoki .doki-sync-icon {
     content: ''; width: 16px; height: 16px; background: currentColor;
     -webkit-mask: var(--doki-icon) center / contain no-repeat; mask: var(--doki-icon) center / contain no-repeat;
 }
 .anidoki .doki-step:disabled { opacity: .4; cursor: default; }
-.anidoki .doki-step-value { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
-.anidoki .doki-step-value strong { font-size: 1.25rem; }
-.anidoki .doki-step-total, .anidoki .doki-rating-scale { color: var(--doki-muted); }
-.anidoki .doki-rating-number { display: inline-flex; align-items: center; gap: 8px; }
-.anidoki .doki-rating-scale { white-space: nowrap; }
+.anidoki .doki-step-value { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.anidoki .doki-step-value strong { font-size: var(--doki-type-title); }
+.anidoki .doki-step-total { color: var(--doki-muted); }
+/* The episode count and a number rating read as values, not form boxes. The number is a quiet button; clicked, it becomes a
+   box with the same type, padding and width, so nothing moves. Both are as wide as their text (--doki-number-chars, kept
+   current while typing), so a longer value like 1083 widens the box. The negative start margin (padding plus border) puts
+   the digits, not the box, where the text would sit: level with the Rating label, and as far from − as the total is
+   from +; the hover and edit box spill into the gap instead. Arrow keys still step the box; spin buttons would only crowd it. */
+.anidoki :is(.doki-number, .doki-number-input) {
+    box-sizing: border-box; width: calc(var(--doki-number-chars, 1) * 1ch + 14px); height: 36px; margin: 0; margin-inline-start: -7px; padding: 0 6px;
+    border: 1px solid transparent; border-radius: var(--tjk-radius-sm); background: transparent; color: var(--doki-text);
+    font: inherit; font-size: var(--doki-type-title); font-weight: 700; line-height: 1; text-align: center; font-variant-numeric: tabular-nums;
+}
+.anidoki .doki-number { cursor: text; }
+.anidoki .doki-number:not(:disabled):hover, .anidoki .doki-number-input { border-color: var(--doki-edge); background: var(--doki-ground); }
+.anidoki .doki-number:disabled { cursor: default; }
+.anidoki .doki-number-input { -moz-appearance: textfield; appearance: textfield; }
+.anidoki .doki-number-input::-webkit-inner-spin-button,
+.anidoki .doki-number-input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+/* A text box always matches :focus-visible; its accent border is the focus mark, so it gets no second ring. */
+.anidoki .doki-number-input:focus { border-color: var(--doki-accent); outline: none; }
+.anidoki .doki-number:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
 .anidoki .doki-rating-choices { display: inline-flex; gap: 4px; }
 .anidoki .doki-rating-choice {
     display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--tjk-radius-md);
@@ -278,44 +317,33 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-range::-moz-range-thumb { width: calc(2 * var(--doki-thumb-radius)); height: calc(2 * var(--doki-thumb-radius)); border: 0; border-radius: 50%; background: var(--doki-accent); }
 .anidoki .doki-range:disabled { cursor: default; opacity: 1; }
 .anidoki .doki-track-tick { position: absolute; inset-block: 1px; left: var(--doki-progress-position); width: 3px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); pointer-events: none; }
-.anidoki .doki-track-key { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--doki-muted); font-size: .8125rem; }
+.anidoki .doki-track-key { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--doki-muted); font-size: var(--doki-type-caption); }
 .anidoki .doki-track-key-item { display: inline-flex; align-items: center; gap: 8px; }
 .anidoki .doki-track-key-item.is-tracker::before { content: ''; width: 10px; height: 10px; border-radius: 2px; background: var(--doki-accent); }
 .anidoki .doki-track-key-item.is-jellyfin::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
 
-/* --- Cards: changed on the tracker, could not save --- */
-.anidoki .doki-card {
-    display: grid; gap: 6px; margin-left: 52px; padding: 12px 14px; border: 1px solid var(--doki-edge); border-left: 3px solid var(--tjk-warning);
-    border-radius: var(--tjk-radius-md); background: color-mix(in srgb, var(--tjk-warning) 8%, transparent);
-}
-.anidoki .doki-card.is-failed { border-left-color: var(--tjk-error); background: color-mix(in srgb, var(--tjk-error) 8%, transparent); }
-.anidoki .doki-card.is-unconfirmed { border-left-color: var(--doki-muted); background: var(--doki-surface); }
-.anidoki .doki-card-body { color: var(--doki-muted); font-size: .875rem; }
-.anidoki .doki-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+/* --- Cards: a tracker that changed while the popup was open, or could not save; a banner with the next step --- */
+.anidoki .doki-card-body { color: color-mix(in srgb, var(--doki-text) 78%, transparent); }
+.anidoki .doki-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .anidoki .doki-card-action { min-height: 36px; padding: 6px 14px; }
 
 /* --- Footer: notes and the two sync buttons --- */
 .anidoki .doki-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-left: 0; padding: 12px 0 0 9px; border-top: 1px solid var(--doki-edge); }
 .anidoki .doki-editor-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
-.anidoki .doki-editor-warning { color: color-mix(in srgb, var(--tjk-warning) 80%, var(--doki-text)); font-size: .875rem; }
-.anidoki .doki-editor-status { color: var(--doki-muted); font-size: .875rem; }
-.anidoki .doki-editor-status:empty { display: none; }
 .anidoki .doki-mark-complete { min-height: 36px; padding: 6px 14px; }
 .anidoki .doki-sync-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
 .anidoki .doki-sync-wrap { position: relative; }
-/* The editor board uses outlined rectangular buttons for both sync directions. */
-.anidoki .doki-sync {
-    display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--doki-edge);
-    border-radius: var(--tjk-radius-md); background: var(--doki-solid-surface); color: var(--doki-text);
-    font-size: .8125rem; font-weight: 700; white-space: nowrap; cursor: pointer;
+/* The sync buttons are the plugin's .doki-button: the recommended one primary, the other plain. A disabled one stays
+   focusable (aria-disabled, so its reason shows) and is drawn like a disabled button, with no hover or press. */
+.anidoki .doki-sync { white-space: nowrap; }
+.anidoki .doki-button.doki-sync[aria-disabled="true"] {
+    border-color: var(--doki-edge); background: var(--doki-ground); color: var(--doki-text); opacity: .55; cursor: default;
 }
-.anidoki .doki-sync:not([aria-disabled="true"]):hover { background: var(--doki-pill); }
-.anidoki .doki-sync[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .anidoki .doki-sync-tooltip {
     position: absolute; inset-block-end: calc(100% + 8px); inset-inline-end: 0; z-index: 5;
     width: max-content; max-width: min(16rem, calc(100vw - 48px)); box-sizing: border-box; padding: 6px 10px;
     border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-sm); background: var(--doki-solid-surface);
-    color: var(--doki-text); font-size: .8125rem; line-height: 1.4; pointer-events: none;
+    color: var(--doki-text); font-size: var(--doki-type-caption); line-height: 1.4; pointer-events: none;
     opacity: 0; transform: translateY(4px); transition: opacity .16s ease, transform .16s ease;
 }
 .anidoki .doki-sync-tooltip::after {
@@ -357,6 +385,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-popup-status { grid-area: status; }
     .anidoki .doki-popup-panel { grid-area: overview; overflow: visible; }
     .anidoki .doki-popup-details { grid-area: details; margin-top: 20px; }
+    /* Here the details box ends the Overview (D10), so it leaves with it; beside the poster on desktop it stays for both tabs. */
+    .anidoki .doki-popup-layout:has(.doki-popup-panel[data-region="overview"][hidden]) .doki-popup-details { display: none; }
     .anidoki .doki-popup-seasons { display: none; }
     .anidoki .doki-popup-season-menu { display: block; }
     .anidoki .doki-pills { display: grid; }
@@ -364,7 +394,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-pills.is-expanded { display: grid; }
     .anidoki .doki-pill-tiles { display: flex; flex-wrap: wrap; }
     .anidoki .doki-pill-icon { width: 48px; height: 48px; }
-    .anidoki :is(.doki-editor-row, .doki-card, .doki-pill-note) { margin-left: 0; }
+    .anidoki :is(.doki-editor-row, .doki-pill-notes) { margin-left: 0; }
     .anidoki .doki-pill-open { padding: 8px 16px 16px; border-radius: 22px; }
     .anidoki .doki-sync-actions { width: 100%; margin-left: 0; }
     .anidoki .doki-sync-wrap { flex: 1; }
@@ -394,11 +424,11 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 /* --- Related entries and effective matches --- */
 .anidoki :is(.doki-popup-panel, .doki-popup-related)[hidden] { display: none; }
 .anidoki .doki-popup-airing-date,
-.anidoki .doki-popup-secondary { display: block; color: var(--doki-muted); font-size: .8125rem; font-weight: 400; }
+.anidoki .doki-popup-secondary { display: block; color: var(--doki-muted); font-size: var(--doki-type-caption); font-weight: 400; }
 .anidoki .doki-popup-related {
     display: grid; gap: 12px; padding: 16px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md);
 }
-.anidoki .doki-popup-related h3 { margin: 0; font-size: .9375rem; font-weight: 700; }
+.anidoki .doki-popup-related h3 { margin: 0; font-size: var(--doki-type-body); font-weight: 700; }
 .anidoki :is(.doki-popup-relations, .doki-popup-match-rows) { display: grid; margin: 0; padding: 0; list-style: none; }
 .anidoki .doki-popup-relations { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .anidoki .doki-popup-relation-card {
@@ -415,14 +445,14 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-popup-relation-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .anidoki :is(.doki-popup-relation-text, .doki-popup-match-cell) { display: grid; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
-.anidoki :is(.doki-popup-relation-text, .doki-popup-match-cell, .doki-popup-match-summary) .doki-popup-secondary { font-size: .75rem; }
+.anidoki :is(.doki-popup-relation-text, .doki-popup-match-cell, .doki-popup-match-summary) .doki-popup-secondary { font-size: var(--doki-type-caption); }
 .anidoki .doki-popup-match-cell .doki-popup-secondary { font-variant-numeric: tabular-nums; }
 .anidoki #dokiPopupMatches { grid-auto-rows: max-content; }
-.anidoki .doki-popup-match-intro { margin: 0; color: var(--doki-muted); font-size: .875rem; }
+.anidoki .doki-popup-match-intro { margin: 0; color: var(--doki-muted); font-size: var(--doki-type-small); }
 .anidoki .doki-popup-match-group { border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); overflow: hidden; min-width: 0; }
 .anidoki .doki-popup-match-summary {
     display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 14px; list-style: none;
-    background: var(--doki-ground); color: var(--doki-text); font-size: .875rem; cursor: pointer;
+    background: var(--doki-ground); color: var(--doki-text); font-size: var(--doki-type-small); cursor: pointer;
 }
 .anidoki .doki-popup-match-summary::-webkit-details-marker { display: none; }
 .anidoki .doki-popup-match-summary:focus-visible { outline-offset: -3px; }
@@ -438,11 +468,11 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki :is(.doki-popup-match-row, .doki-popup-match-message) { padding: 10px 14px; border-top: 1px solid var(--doki-edge); }
 .anidoki .doki-popup-match-row {
     display: grid; grid-template-columns: minmax(0, 150px) 20px minmax(0, 1fr) minmax(0, 132px);
-    align-items: center; gap: 12px; font-size: .875rem;
+    align-items: center; gap: 12px; font-size: var(--doki-type-small);
 }
 .anidoki .doki-popup-match-origin {
     justify-self: end; padding: 2px 10px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-pill);
-    background: var(--doki-pill); color: var(--doki-muted); font-size: .75rem; white-space: nowrap;
+    background: var(--doki-pill); color: var(--doki-muted); font-size: var(--doki-type-caption); white-space: nowrap;
 }
 .anidoki .doki-popup-match-origin[data-origin="Personal"] { color: color-mix(in srgb, var(--doki-accent) 55%, var(--doki-text)); }
 .anidoki .doki-matches-skeleton { display: grid; gap: 14px; }
@@ -463,7 +493,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki :is(.doki-popup-link, a.doki-popup-relation-card) { color: color-mix(in srgb, var(--doki-accent) 55%, var(--doki-text)); }
 .anidoki .doki-popup-link { text-decoration: underline; }
-.anidoki .doki-popup-relation-title { font-size: .875rem; }
+.anidoki .doki-popup-relation-title { font-size: var(--doki-type-small); }
 /* Some host themes add a tracker badge in front of external links. The poster carries this card's badge. */
 .anidoki a.doki-popup-relation-card { text-decoration: none; }
 .anidoki a.doki-popup-relation-card::before,
@@ -483,7 +513,6 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki a.doki-popup-relation-card:hover .doki-popup-relation-logo { opacity: 1; }
     .anidoki a.doki-popup-relation-card:hover .doki-popup-relation-art img { filter: blur(2px); transform: scale(1.06); }
 }
-.anidoki .doki-editor-status { display: inline-flex; align-items: center; gap: 6px; }
 .anidoki .doki-popup-sync-spinner { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 7v5h-5M4 17v-5h5M5 9a8 8 0 0 1 13-3l2 3M4 15l2 3a8 8 0 0 0 13-3'/%3E%3C/svg%3E"); }
 .anidoki .doki-popup-sync-spinner {
     display: block; flex: none; width: 1em; height: 1em; background: currentColor;
@@ -494,6 +523,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-popup-relation-logo { transition: opacity 150ms ease; }
     .anidoki .doki-popup-relation-art img { transition: filter 150ms ease, transform 150ms ease; }
     .anidoki .doki-popup-sync-spinner { animation: doki-tracker-spin 900ms linear infinite; }
+    /* A banner rises in when it first appears, and not again while it stays. */
+    .anidoki .doki-pill-note.is-new { animation: doki-rise .26s cubic-bezier(.25, 1, .5, 1) both; }
 }
 
 /* --- Your anime --- */
@@ -526,20 +557,22 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-library-spacer { flex: 1; }
 .anidoki .doki-library-types {
-    display: flex; padding: 3px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground);
+    display: flex; gap: 2px; padding: 3px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-md); background: var(--doki-ground);
 }
+/* Drawn like the settings pages' .doki-segmented, so the two read as one control. */
 .anidoki .doki-library-segment {
-    min-height: 34px; padding: 0 16px; border: 0; border-radius: var(--tjk-radius-sm); background: transparent;
-    color: var(--doki-muted); font-size: .875rem; cursor: pointer;
+    min-width: 64px; min-height: 38px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--tjk-radius-sm); background: transparent;
+    color: var(--doki-muted); font-size: var(--doki-type-small); font-weight: 600; cursor: pointer;
 }
 .anidoki .doki-library-segment:hover { color: var(--doki-text); }
 .anidoki .doki-library-segment[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--doki-accent) 24%, transparent); color: var(--doki-text); font-weight: 700;
+    border-color: var(--doki-accent); background: color-mix(in srgb, var(--doki-accent) 20%, transparent); color: var(--doki-text); font-weight: 700;
 }
+.anidoki .doki-library-segment:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }
 .anidoki .doki-library-menu { position: relative; }
 .anidoki .doki-library-menu-button {
-    display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--doki-edge);
-    border-radius: var(--tjk-radius-md); background: var(--doki-ground); color: var(--doki-text); font-size: .875rem; cursor: pointer;
+    display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px; border: 1px solid var(--doki-edge);
+    border-radius: var(--tjk-radius-md); background: var(--doki-ground); color: var(--doki-text); font-size: var(--doki-type-small); cursor: pointer;
 }
 .anidoki .doki-library-menu-button:disabled, .anidoki .doki-library-refresh:disabled { opacity: .6; cursor: default; }
 .anidoki .doki-library-menu-button:not(:disabled):hover { background: var(--doki-pill); }
@@ -553,13 +586,13 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-library-option {
     display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 10px; border: 0; border-radius: var(--tjk-radius-sm);
-    background: transparent; color: var(--doki-text); font-size: .875rem; text-align: start; cursor: pointer;
+    background: transparent; color: var(--doki-text); font-size: var(--doki-type-small); text-align: start; cursor: pointer;
 }
 .anidoki .doki-library-option:hover, .anidoki .doki-library-option:focus-visible { background: var(--doki-ground); }
 .anidoki .doki-library-option[aria-checked="true"] { background: color-mix(in srgb, var(--doki-accent) 20%, transparent); }
 .anidoki .doki-library-option[aria-disabled="true"] { color: var(--doki-muted); cursor: default; }
 .anidoki .doki-library-option-label { flex: 1; }
-.anidoki .doki-library-option-label small { display: block; font-size: .75rem; }
+.anidoki .doki-library-option-label small { display: block; font-size: var(--doki-type-caption); }
 .anidoki .doki-library-option-count { color: var(--doki-muted); font-variant-numeric: tabular-nums; }
 .anidoki .doki-library-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--doki-muted); }
 .anidoki .doki-library-dot[data-status="Watching"] { background: var(--tjk-success); }
@@ -567,6 +600,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-library-dot[data-status="OnHold"] { background: var(--tjk-warning); }
 .anidoki .doki-library-dot[data-status="Dropped"] { background: var(--tjk-error); }
 .anidoki .doki-popup.is-library .doki-library-refresh { border: 1px solid var(--doki-edge); background: var(--doki-ground); }
+.anidoki .doki-library-toolbar .doki-popup-chip { width: 46px; height: 46px; }
 .anidoki .doki-library-refresh .doki-popup-chip-icon { width: 18px; height: 18px; }
 .anidoki .doki-popup.is-library :is(.doki-library-search-toggle, .doki-library-layout-toggle) { border-radius: var(--tjk-radius-md); color: var(--doki-text); }
 .anidoki .doki-library-search {
@@ -583,7 +617,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-library-notice {
     display: grid; justify-items: center; gap: 6px; padding: 24px 0; text-align: center;
 }
-.anidoki .doki-library-notice p { margin: 0; font-size: .875rem; }
+.anidoki .doki-library-notice p { margin: 0; font-size: var(--doki-type-small); }
 .anidoki .doki-library-notice:not(:has(button, .doki-sr-only)) { padding-top: 64px; }
 .anidoki .doki-library-notice:not(:has(button)) p { color: var(--doki-muted); }
 .anidoki .doki-library-notice:has(.doki-sr-only) { padding: 0; }
@@ -612,9 +646,9 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-library-card-title { overflow-wrap: anywhere; }
 .anidoki .doki-library-results:not(.is-list) .doki-library-card-title {
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .9375rem; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--doki-type-body); line-height: 1.3;
 }
-.anidoki .doki-library-card-meta { display: inline-flex; align-items: center; gap: 8px; color: var(--doki-muted); font-size: .8125rem; }
+.anidoki .doki-library-card-meta { display: inline-flex; align-items: center; gap: 8px; color: var(--doki-muted); font-size: var(--doki-type-caption); }
 .anidoki .doki-library-results:not(.is-list) .doki-library-card-meta { display: none; }
 .anidoki .doki-library-bar {
     display: flex; width: 100%; max-width: 560px; height: 6px; border-radius: var(--tjk-radius-pill); overflow: hidden; background: var(--doki-edge);
@@ -623,7 +657,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-library-bar-solid { width: var(--doki-library-solid); background: var(--doki-accent); }
 .anidoki .doki-library-bar-tint { width: var(--doki-library-tint); background: color-mix(in srgb, var(--doki-accent) 40%, #fff); }
 .anidoki .doki-library-card-stats {
-    display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: .8125rem; font-variant-numeric: tabular-nums;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: var(--doki-type-caption); font-variant-numeric: tabular-nums;
 }
 .anidoki .doki-library-stats-line { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .anidoki .doki-library-results:not(.is-list) .doki-library-card-stats {
@@ -631,17 +665,17 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-library-progress, .anidoki .doki-library-score, .anidoki .doki-library-airing {
     display: inline-flex; box-sizing: border-box; align-items: center; gap: 7px; min-height: 30px; padding: 0 11px;
-    border-radius: var(--tjk-radius-pill); font-size: .875rem; line-height: 1; white-space: nowrap;
+    border-radius: var(--tjk-radius-pill); font-size: var(--doki-type-small); line-height: 1; white-space: nowrap;
 }
 .anidoki .doki-library-progress, .anidoki .doki-library-airing { background: rgb(16 16 22 / .72); backdrop-filter: blur(6px); }
 .anidoki .doki-library-progress { padding-inline: 11px 5px; font-weight: 600; }
-.anidoki .doki-library-untracked { padding-inline: 12px; font-size: .8125rem; }
+.anidoki .doki-library-untracked { padding-inline: 12px; font-size: var(--doki-type-caption); }
 .anidoki .doki-library-watched { font-weight: inherit; }
 .anidoki .doki-library-score { gap: 5px; background: var(--tjk-success); color: #101010; font-weight: 700; }
 .anidoki .doki-library-score .doki-popup-chip-icon { width: 13px; height: 13px; }
 .anidoki .doki-library-badge {
     display: inline-grid; box-sizing: border-box; place-items: center; min-width: 22px; height: 22px; padding-inline: 5px;
-    border-radius: var(--tjk-radius-sm); background: rgb(255 255 255 / .2); font-size: .8125rem; font-weight: 700;
+    border-radius: var(--tjk-radius-sm); background: rgb(255 255 255 / .2); font-size: var(--doki-type-caption); font-weight: 700;
 }
 .anidoki .doki-library-badge.has-unlogged { background: color-mix(in srgb, var(--doki-accent) 40%, #fff); color: #101010; }
 .anidoki .doki-library-results.is-list .doki-library-card {
@@ -651,16 +685,16 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-library-results.is-list .doki-library-card:hover,
 .anidoki .doki-library-results.is-list .doki-library-card:focus-visible { background: var(--doki-ground); }
 .anidoki .doki-library-results.is-list .doki-library-art { width: 68px; height: 96px; border-radius: var(--tjk-radius-md); }
-.anidoki .doki-library-results.is-list .doki-library-card-title { font-size: 1.125rem; line-height: 1.25; }
+.anidoki .doki-library-results.is-list .doki-library-card-title { font-size: var(--doki-type-subhead); line-height: 1.25; }
 .anidoki .doki-library-results.is-list .doki-library-stats-line { width: 100%; justify-content: space-between; }
 .anidoki .doki-library-results.is-list .doki-library-progress {
-    order: -1; gap: 8px; padding: 0; background: transparent; backdrop-filter: none; font-size: .9375rem; font-weight: 400;
+    order: -1; gap: 8px; padding: 0; background: transparent; backdrop-filter: none; font-size: var(--doki-type-body); font-weight: 400;
 }
 .anidoki .doki-library-results.is-list .doki-library-watched { font-weight: 700; }
 .anidoki .doki-library-results.is-list :is(.doki-library-total, .doki-library-progress.doki-library-untracked) { color: var(--doki-muted); }
-.anidoki .doki-library-results.is-list .doki-library-progress.doki-library-untracked { font-size: .8125rem; }
+.anidoki .doki-library-results.is-list .doki-library-progress.doki-library-untracked { font-size: var(--doki-type-caption); }
 .anidoki .doki-library-results.is-list .doki-library-score {
-    margin-inline-start: auto; padding: 0; background: transparent; color: var(--doki-muted); font-size: .9375rem; font-weight: 400;
+    margin-inline-start: auto; padding: 0; background: transparent; color: var(--doki-muted); font-size: var(--doki-type-body); font-weight: 400;
 }
 .anidoki .doki-library-results.is-list .doki-library-score .doki-popup-chip-icon { color: var(--tjk-success); }
 .anidoki .doki-library-results.is-list .doki-library-airing { background: var(--doki-ground); color: var(--doki-text); }
@@ -675,7 +709,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-library-results.is-list .doki-library-card.is-unavailable .doki-library-card-title { color: var(--doki-muted); }
 .anidoki .doki-library-match-tooltip {
     position: absolute; z-index: 1; inset: 50% auto auto 50%; translate: -50% -50%; pointer-events: none;
-    color: var(--doki-text); font-size: .8125rem; font-weight: 600; white-space: nowrap;
+    color: var(--doki-text); font-size: var(--doki-type-caption); font-weight: 600; white-space: nowrap;
     opacity: 0; transform: translateY(4px);
 }
 .anidoki .doki-library-results:not(.is-list) .doki-library-match-tooltip {
@@ -716,7 +750,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-library-results.is-list .doki-library-art { grid-row: span 2; align-self: center; width: 56px; height: 80px; }
     .anidoki .doki-library-results.is-list .doki-library-card-stats { align-items: flex-start; align-self: start; }
     .anidoki .doki-library-results.is-list .doki-library-stats-line { justify-content: flex-start; }
-    .anidoki .doki-library-results.is-list .doki-library-card-title { font-size: 1rem; }
+    .anidoki .doki-library-results.is-list .doki-library-card-title { font-size: var(--doki-type-body); }
 }
 @media (prefers-reduced-motion: no-preference) {
     .anidoki .doki-popup-level-enter { --doki-level-offset: 16px; animation: doki-level-in .34s cubic-bezier(.2, .8, .2, 1) both; }
