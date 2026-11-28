@@ -114,14 +114,26 @@ public class TrackerReadTests {
     [TestCaseSource(nameof(SearchingProviders))]
     public async Task RelationsAreMappedAndAFailedReadIsNull(ApiName provider) {
         var (adapter, tracker) = Adapter(provider);
+        // AniList nodes carry their idMal; only a positive one counts. A relation ID of -1 is how Shikimori and
+        // Annict give an entry without a MAL ID.
+        var sequel = SyncHarness.Related(RelationType.Sequel, 601);
+        sequel.Anime!.MalId = 701;
+        var noMalId = SyncHarness.Related(RelationType.Prequel, -1);
+        noMalId.Anime!.MalId = 0;
         tracker.Add(SyncHarness.Entry(600, "Fixture Show", 12, null,
-            SyncHarness.Related(RelationType.Sequel, 601), SyncHarness.Related(RelationType.Side_Story, 602)));
+            sequel, SyncHarness.Related(RelationType.Side_Story, 602), noMalId));
 
         var relations = await adapter.GetRelations(Ref(provider, 600), CancellationToken.None);
 
+        int? MalId(int id, int? aniListMalId) => provider switch {
+            ApiName.Mal or ApiName.Shikimori or ApiName.Annict => id > 0 ? id : null,
+            ApiName.AniList => aniListMalId,
+            _ => null
+        };
         Assert.That(relations, Is.EqualTo(new[] {
-            new EntryRelation(RelationKind.Sequel, Ref(provider, 601)),
-            new EntryRelation(RelationKind.SideStory, Ref(provider, 602))
+            new EntryRelation(RelationKind.Sequel, Ref(provider, 601), MalId: MalId(601, 701)),
+            new EntryRelation(RelationKind.SideStory, Ref(provider, 602), MalId: MalId(602, null)),
+            new EntryRelation(RelationKind.Prequel, Ref(provider, -1), MalId: MalId(-1, null))
         }));
         tracker.FailingIds.Add(600);
         Assert.That(await adapter.GetRelations(Ref(provider, 600), CancellationToken.None), Is.Null);

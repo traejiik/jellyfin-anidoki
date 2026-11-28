@@ -188,6 +188,23 @@ public class AniList {
         Assert.That(relations!.Single().CoverUrl, Is.EqualTo("https://example.test/anilist.jpg"));
     }
 
+    [Test]
+    public async Task RelatedAnimeCarriesTheMalIdFromTheExistingRead() {
+        var sent = new List<Helpers.SentRequest>();
+        var http = Helpers.RecordedSequence(sent, (HttpStatusCode.OK,
+            """{"data":{"Media":{"id":1,"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":2,"idMal":5,"type":"ANIME","title":{"english":"Next"},"coverImage":{"medium":"https://example.test/anilist.jpg"}}}]}}}}"""));
+        var calls = new AniListApiCalls(http, new NullLoggerFactory(), new Mock<IServerApplicationHost>().Object, new Mock<IHttpContextAccessor>().Object,
+            new MemoryCache(new MemoryCacheOptions()), new Mock<IAsyncDelayer>().Object, new UserConfig {
+                UserApiAuth = [new UserApiAuth { AccessToken = "accessToken", Name = ApiName.AniList, RefreshToken = "refreshToken" }]
+            });
+        var tracker = new TrackerProvider(ApiName.AniList, new AniListTrackerClient(calls), TimeProvider.System);
+
+        var relations = await tracker.GetRelations(new EntryRef(ApiName.AniList, 1, null), default);
+
+        Assert.That(relations!.Single().MalId, Is.EqualTo(5));
+        Assert.That(sent.Single().Body, Does.Contain("idMal"));
+    }
+
     [TestCase("")]
     [TestCase("{")]
     [TestCase("{}")]

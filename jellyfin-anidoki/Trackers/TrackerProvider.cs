@@ -57,15 +57,26 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         if (entry.Lookup != null)
             return null;
         Anime? anime = await Reading(() => client.GetAnime(entry.Id, entry.AlternativeId, getRelated: true), cancellationToken);
-        if (anime == null)
-            return null;
-        return (anime.RelatedAnime ?? [])
-            .Where(related => related.Anime != null)
-            .Select(related => new EntryRelation(ToRelationKind(related.RelationType), new EntryRef(name, related.Anime!.Id, related.Anime.AlternativeId),
-                related.Anime.Title ?? related.Anime.AlternativeTitles?.En ?? related.Anime.AlternativeTitles?.Synonyms?.FirstOrDefault(),
-                related.Anime.MainPicture?.Medium ?? related.Anime.MainPicture?.Large))
-            .ToArray();
+        return anime == null ? null : Relations(name, anime);
     }
+
+    /// <summary>
+    /// Maps an anime read with its relations to <see cref="EntryRelation"/>s of <paramref name="name"/>. A relation's
+    /// <see cref="EntryRelation.MalId"/> is its own ID for MAL, Shikimori and Annict and AniList's <c>idMal</c>, when above 0.
+    /// </summary>
+    internal static IReadOnlyList<EntryRelation> Relations(ApiName name, Anime anime) => (anime.RelatedAnime ?? [])
+        .Where(related => related.Anime != null)
+        .Select(related => new EntryRelation(ToRelationKind(related.RelationType), new EntryRef(name, related.Anime!.Id, related.Anime.AlternativeId),
+            related.Anime.Title ?? related.Anime.AlternativeTitles?.En ?? related.Anime.AlternativeTitles?.Synonyms?.FirstOrDefault(),
+            related.Anime.MainPicture?.Medium ?? related.Anime.MainPicture?.Large,
+            RelationMalId(name, related.Anime)))
+        .ToArray();
+
+    private static int? RelationMalId(ApiName name, Anime related) => name switch {
+        ApiName.Mal or ApiName.Shikimori or ApiName.Annict when related.Id > 0 => related.Id,
+        ApiName.AniList when related.MalId > 0 => related.MalId,
+        _ => null
+    };
 
     public async Task<EntryRef?> FindByCrossIds(ResolvedIds ids, string title, MediaKind kind, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();

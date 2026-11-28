@@ -82,6 +82,8 @@ public class AniListSearch {
         [JsonPropertyName("nextAiringEpisode")] public AiringSchedule? NextAiringEpisode { get; set; }
         [JsonPropertyName("id")] public int Id { get; set; }
 
+        [JsonPropertyName("idMal")] public int? IdMal { get; set; }
+
         [JsonPropertyName("title")] public Title? Title { get; set; }
 
         [JsonPropertyName("synonyms")] public List<string>? Synonyms { get; set; }
