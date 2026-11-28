@@ -213,12 +213,23 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     --doki-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 15l6-6 6 6'/%3E%3C/svg%3E");
 }
 .anidoki .doki-pill-difference { margin-left: 14px; color: var(--doki-muted); font-size: var(--doki-type-caption); line-height: 1.35; }
-.anidoki .doki-pill-open:has(> .doki-pill-note) { row-gap: 8px; }
-.anidoki .doki-pill-note {
-    margin-left: 44px; padding: 6px 10px; font-size: var(--doki-type-caption);
-    border-color: color-mix(in srgb, var(--tjk-warning) 55%, transparent);
-    background: color-mix(in srgb, var(--tjk-warning) 10%, transparent);
+/* --- Banners: what the open tracker needs to say, above its fields. One tone each: caution (the theme's warning colour, a
+   triangle), success (green, a tick), error (red, a cross), or a sync in progress (muted, a spinner). The area sits on the
+   pill's own 14px rhythm, so the space above and below it matches the space between the other rows. --- */
+.anidoki .doki-pill-notes { display: grid; gap: 8px; margin-left: 44px; }
+.anidoki .doki-banner.doki-pill-note {
+    --doki-tone: var(--tjk-warning);
+    align-items: flex-start; gap: 10px; padding: 10px 14px; border-color: color-mix(in srgb, var(--doki-tone) 50%, transparent);
+    background: color-mix(in srgb, var(--doki-tone) 10%, transparent); color: var(--doki-text); font-size: var(--doki-type-small); line-height: 1.4;
 }
+.anidoki .doki-pill-note[data-tone="success"] { --doki-tone: var(--tjk-success); }
+.anidoki .doki-pill-note[data-tone="error"] { --doki-tone: var(--tjk-error); }
+.anidoki .doki-banner.doki-pill-note[data-tone="progress"] { --doki-tone: var(--doki-muted); align-items: center; border-color: var(--doki-edge); background: var(--doki-ground); }
+/* The icon sits on the first line's centre: (1.4em line - 16px icon) / 2. */
+.anidoki .doki-banner.doki-pill-note[data-icon]::before { margin-top: calc((1.4em - 16px) / 2); background: var(--doki-tone); }
+.anidoki .doki-pill-note > .doki-popup-sync-spinner { color: var(--doki-tone); }
+.anidoki .doki-pill-note-text { display: grid; gap: 4px; min-width: 0; }
+.anidoki .doki-card-heading { font-weight: 700; }
 .anidoki .doki-editor-row { margin-left: 44px; }
 
 /* --- Editor rows --- */
@@ -311,22 +322,14 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-track-key-item.is-tracker::before { content: ''; width: 10px; height: 10px; border-radius: 2px; background: var(--doki-accent); }
 .anidoki .doki-track-key-item.is-jellyfin::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
 
-/* --- Cards: changed on the tracker, could not save --- */
-.anidoki .doki-card {
-    display: grid; gap: 6px; margin-left: 52px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--tjk-warning) 45%, transparent);
-    border-radius: var(--tjk-radius-md); background: color-mix(in srgb, var(--tjk-warning) 8%, transparent);
-}
-.anidoki .doki-card.is-failed { border-color: color-mix(in srgb, var(--tjk-error) 45%, transparent); background: color-mix(in srgb, var(--tjk-error) 8%, transparent); }
-.anidoki .doki-card.is-unconfirmed { border-color: var(--doki-edge); background: var(--doki-surface); }
-.anidoki .doki-card-body { color: var(--doki-muted); font-size: var(--doki-type-small); }
-.anidoki .doki-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+/* --- Cards: a tracker that changed while the popup was open, or could not save; a banner with the next step --- */
+.anidoki .doki-card-body { color: color-mix(in srgb, var(--doki-text) 78%, transparent); }
+.anidoki .doki-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .anidoki .doki-card-action { min-height: 36px; padding: 6px 14px; }
 
 /* --- Footer: notes and the two sync buttons --- */
 .anidoki .doki-editor-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-left: 0; padding: 12px 0 0 9px; border-top: 1px solid var(--doki-edge); }
 .anidoki .doki-editor-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
-.anidoki .doki-editor-status { color: var(--doki-muted); font-size: var(--doki-type-small); }
-.anidoki .doki-editor-status:empty { display: none; }
 .anidoki .doki-mark-complete { min-height: 36px; padding: 6px 14px; }
 .anidoki .doki-sync-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
 .anidoki .doki-sync-wrap { position: relative; }
@@ -391,7 +394,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-pills.is-expanded { display: grid; }
     .anidoki .doki-pill-tiles { display: flex; flex-wrap: wrap; }
     .anidoki .doki-pill-icon { width: 48px; height: 48px; }
-    .anidoki :is(.doki-editor-row, .doki-card, .doki-pill-note) { margin-left: 0; }
+    .anidoki :is(.doki-editor-row, .doki-pill-notes) { margin-left: 0; }
     .anidoki .doki-pill-open { padding: 8px 16px 16px; border-radius: 22px; }
     .anidoki .doki-sync-actions { width: 100%; margin-left: 0; }
     .anidoki .doki-sync-wrap { flex: 1; }
@@ -510,7 +513,6 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki a.doki-popup-relation-card:hover .doki-popup-relation-logo { opacity: 1; }
     .anidoki a.doki-popup-relation-card:hover .doki-popup-relation-art img { filter: blur(2px); transform: scale(1.06); }
 }
-.anidoki .doki-editor-status { display: inline-flex; align-items: center; gap: 6px; }
 .anidoki .doki-popup-sync-spinner { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 7v5h-5M4 17v-5h5M5 9a8 8 0 0 1 13-3l2 3M4 15l2 3a8 8 0 0 0 13-3'/%3E%3C/svg%3E"); }
 .anidoki .doki-popup-sync-spinner {
     display: block; flex: none; width: 1em; height: 1em; background: currentColor;
@@ -521,6 +523,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-popup-relation-logo { transition: opacity 150ms ease; }
     .anidoki .doki-popup-relation-art img { transition: filter 150ms ease, transform 150ms ease; }
     .anidoki .doki-popup-sync-spinner { animation: doki-tracker-spin 900ms linear infinite; }
+    /* A banner rises in when it first appears, and not again while it stays. */
+    .anidoki .doki-pill-note.is-new { animation: doki-rise .26s cubic-bezier(.25, 1, .5, 1) both; }
 }
 
 /* --- Your anime --- */

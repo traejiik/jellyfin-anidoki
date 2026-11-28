@@ -435,7 +435,7 @@ test('sync to tracker saves the draft then reloads', async () => {
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, false);
     env.doc.querySelector('.doki-sync-up').click();
     await flush();
-    assert.ok(env.doc.querySelector('.doki-editor-status .doki-popup-sync-spinner'));
+    assert.ok(env.doc.querySelector('.doki-pill-note[data-tone="progress"] .doki-popup-sync-spinner'), 'Syncing… shows in the banner area');
     const [post] = posts(env, 'progress/edit');
     assert.deepEqual(post.body, { itemId: seriesId, edits: [{ provider: 'AniList', entryId: 1, alternativeId: null, shown: { status: 'Watching', progress: 3, score: null },
         status: 'Watching', progress: 4, score: null, clearScore: false }] });
@@ -451,6 +451,10 @@ test('sync to tracker saves the draft then reloads', async () => {
     assert.equal(gets(env, 'progress/series/').length, 2, 'the view is read again once');
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, true);
     assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '4/26');
+    const done = env.doc.querySelector('.doki-pill-note[data-tone="success"]');
+    assert.equal(done.textContent, 'Synced to AniList');
+    assert.equal(done.dataset.icon, 'check');
+    assert.equal(env.doc.querySelector('.doki-pill-note[data-tone="progress"]'), null, 'the spinner gives way to the result');
     popup.close({ replace: true });
     popup.open(seriesId);
     assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '4/26');
@@ -476,6 +480,45 @@ test('a raise for a clean tracker waits for each sync', async () => {
     await env.win.advance(1000);
     assert.deepEqual(posts(env, 'sync-to-trackers').map(request => request.body.provider), ['AniList', 'Kitsu']);
     assert.deepEqual(posts(env, 'sync-to-trackers')[0].body, { itemId: seriesId, provider: 'AniList' });
+    popup.dispose();
+});
+
+test('a sync that fails or only partly succeeds says so instead of passing as done', async () => {
+    for (const [state, tone, text] of [
+        ['Failed', 'error', "Couldn't sync to AniList. Check History in AniDōki settings"],
+        ['Partial', 'caution', 'AniList may not have taken every change. Check History in AniDōki settings'],
+        ['NoChange', 'success', 'Synced to AniList']
+    ]) {
+        const env = setup({ routes: {
+            'user/operations/': ({ url }) => ({ body: { operationId: url.split('/').pop(), state } }),
+            'sync-to-trackers': () => ({ status: 202, body: { operationId: 'op' } }),
+            'progress/series/': () => ({ body: seriesView({ seasons: [{ ...seriesView().seasons[0], trackers: [{ ...seriesView().seasons[0].trackers[0], entries: [entryOf(1, { jellyfinProgress: 5 })] }] }] }) })
+        } });
+        const popup = await openPopup(env);
+        pill(env.doc, 'AniList').click();
+        await flush();
+        env.doc.querySelector('.doki-sync-up').click();
+        await env.win.advance(2000);
+        const notes = [...env.doc.querySelectorAll('.doki-pill-note')];
+        assert.deepEqual(notes.map(note => [note.dataset.tone, note.textContent]), [[tone, text]], state);
+        popup.dispose();
+    }
+});
+
+test('a banner rises in when it first appears and not again while it stays', async () => {
+    const env = setup();
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    await flush();
+    env.doc.querySelector('[data-focus-key="minus"]').click();
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-pill-note').classList.contains('is-new'), true);
+    env.doc.querySelector('[data-focus-key="rating"]').click();
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-pill-note').classList.contains('is-new'), false, 'an unrelated re-render keeps it still');
+    env.doc.querySelector('[data-focus-key="minus"]').click();
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-pill-note').classList.contains('is-new'), true, 'new words rise in again');
     popup.dispose();
 });
 
@@ -512,6 +555,8 @@ test('a stale result shows the card and keeps the draft', async () => {
     await env.win.advance(2000);
     const card = env.doc.querySelector('.doki-card');
     assert.equal(card.querySelector('.doki-card-heading').textContent, 'AniList changed while this was open');
+    assert.equal(card.dataset.tone, 'caution', 'a stale result is a caution banner');
+    assert.ok(env.doc.querySelector('.doki-pill-notes .doki-card'), 'it sits in the banner area above the fields');
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, false);
     card.querySelector('[data-action=load]').click();
     await flush();
@@ -533,7 +578,7 @@ test('polling gives up after a minute', async () => {
     env.doc.querySelector('.doki-sync-up').click();
     await env.win.advance(61000);
     assert.equal(gets(env, 'progress/edit/op-1').length, 60);
-    assert.equal(env.doc.querySelector('.doki-editor-status').textContent, 'Still saving. Check History in AniDōki settings');
+    assert.equal(env.doc.querySelector('.doki-pill-note[data-tone="caution"]').textContent, 'Still saving. Check History in AniDōki settings');
     assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, false);
     popup.dispose();
 });
@@ -853,7 +898,10 @@ test('a failed movie raise says so', async () => {
     await flush();
     env.doc.querySelector('.doki-sync-up').click();
     await env.win.advance(2000);
-    assert.equal(env.doc.querySelector('.doki-editor-status').textContent, "Couldn't reach AniList. Try again in a moment");
+    const error = env.doc.querySelector('.doki-pill-note[data-tone="error"]');
+    assert.equal(error.textContent, "Couldn't reach AniList. Try again in a moment");
+    assert.equal(error.dataset.icon, 'cross');
+    assert.equal(error.getAttribute('role'), 'alert');
     popup.dispose();
 });
 

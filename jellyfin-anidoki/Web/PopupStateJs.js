@@ -277,7 +277,7 @@ export const setScore = (targets, drafts, display, { toggle = false } = {}) => e
 // --- Editor model ------------------------------------------------------------------------------------------
 
 const same = values => values.every(value => value === values[0]);
-const listed = items => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+export const listed = items => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 function ratingField(targets, shown) {
     const formats = targets.map(target => target.account.supportsScore ? target.account.scoreFormat : null);
@@ -336,6 +336,13 @@ export function editorModel(targets, drafts, { all }) {
 }
 
 // --- Sync buttons ------------------------------------------------------------------------------------------
+
+/**
+ * How a finished sync operation reads in the popup's banner: done (or nothing needed doing), done with something to check
+ * in History, or not done.
+ */
+export const syncTone = state => ['Succeeded', 'NoChange'].includes(state) ? 'success'
+    : ['Partial', 'Unconfirmed', 'Unresolved', 'Skipped'].includes(state) ? 'caution' : 'error';
 
 const jellyfinOf = target => target.entry.jellyfinProgress ?? 0;
 

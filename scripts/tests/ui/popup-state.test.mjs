@@ -142,7 +142,7 @@ test('entry urls', () => {
 });
 
 // --- Task 3: editor drafts, notes and the sync buttons ---
-const { editorModel, setProgress, setStatus, setScore, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown } = state;
+const { editorModel, setProgress, setStatus, setScore, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, syncTone } = state;
 const one = (extra = {}, format = 'Point10Decimal', provider = 'AniList') => [target(provider, extra, format)];
 
 test('raising progress from plan to watch starts watching', () => {
@@ -302,6 +302,12 @@ test('only the enabled sync that fits the state is recommended, and sync up wins
     assert.deepEqual(recommended(syncButtons(at(7, 5), {}, { all: false })), [false, true]);
     const edited = at(7, 5);
     assert.deepEqual(recommended(syncButtons(edited, setProgress(edited, {}, 8), { all: false })), [true, false]);
+});
+
+test('a finished sync reads as done, done with something to check, or not done', () => {
+    assert.deepEqual(['Succeeded', 'NoChange'].map(syncTone), ['success', 'success']);
+    assert.deepEqual(['Partial', 'Unconfirmed', 'Unresolved', 'Skipped'].map(syncTone), ['caution', 'caution', 'caution', 'caution']);
+    assert.deepEqual(['Failed', 'Cancelled', 'Interrupted'].map(syncTone), ['error', 'error', 'error']);
 });
 
 test('sync up plan', () => {
