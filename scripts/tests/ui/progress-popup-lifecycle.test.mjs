@@ -744,9 +744,10 @@ test('Related and airing are independent of the progress editor', async () => {
     assert.match(textTree(panel.querySelector('.doki-popup-details')), /Episode 8/);
     assert.equal(panel.querySelector('.doki-popup-related').hidden, true);
     finishRelated({ body: { relations: [
-        { kind: 'Sequel', entryId: 2, title: 'Next season', coverUrl: 'https://example.test/cover.jpg', libraryMatches: [{ season: 2 }] },
-        { kind: 'SideStory', title: 'Movie', libraryMatches: [{ season: null }] },
-        { kind: 'Other', title: null, libraryMatches: [] }
+        { provider: 'AniList', kind: 'Sequel', entryId: 2, title: 'Next season', coverUrl: 'https://example.test/cover.jpg', libraryMatches: [{ season: 2 }] },
+        { provider: 'AniList', kind: 'SideStory', title: 'Movie', libraryMatches: [{ season: null }] },
+        { provider: 'AniList', kind: 'Other', title: null, libraryMatches: [] },
+        { provider: 'Kitsu', kind: 'Sequel', entryId: 7, title: 'Kitsu only', libraryMatches: [] }
     ] } });
     await flush();
     assert.match(textTree(panel.querySelector('.doki-popup-related')), /Next season.*In your library \(Season 2\)/s);
@@ -755,6 +756,10 @@ test('Related and airing are independent of the progress editor', async () => {
     assert.ok(card.querySelector('.doki-popup-relation-art .doki-popup-relation-logo'));
     assert.equal(card.querySelector('.doki-popup-relation-title').tagName, 'SPAN');
     assert.match(textTree(panel.querySelector('.doki-popup-related')), /Untitled entry.*Not in your library/s);
+    const kitsu = [...panel.querySelectorAll('a.doki-popup-relation-card')].find(item => item.getAttribute('href') === 'https://kitsu.app/anime/7');
+    assert.ok(kitsu, 'the Kitsu relation links to Kitsu');
+    assert.match(textTree(kitsu), /Kitsu only/);
+    assert.match(kitsu.querySelector('.doki-popup-relation-logo').style['--doki-relation-logo'], /provider-kitsu\.svg/);
     assert.equal(env.doc.activeElement, pill);
     popup.dispose();
 });
@@ -791,7 +796,7 @@ test('a late Related result cannot replace the selected season or trigger duplic
     const first = new Promise(resolve => { finishFirst = resolve; });
     const view = seriesView({ seasons: [seasonOf(1, entryOf(1)), seasonOf(2, entryOf(2))] });
     const env = setup({ routes: {
-        '/related?': ({ url }) => url.includes('entryId=1') ? first : { body: { relations: [{ title: 'Second season relation' }] } },
+        '/related?': ({ url }) => url.includes('entry=AniList%3A1') ? first : { body: { relations: [{ title: 'Second season relation' }] } },
         '/airing?': () => ({ body: { airing: { episode: 5, airsAtUtc: '2000-01-01T00:00:00Z' } } }),
         'progress/series/': () => ({ body: view })
     } });
@@ -833,8 +838,57 @@ test('Related uses the exact entry of a split row with an episode exception', as
     keydown(list, 'ArrowDown');
     keydown(list, 'Enter');
     await flush();
-    assert.match(env.requests.filter(request => request.url.includes('/related?')).at(-1).url, /entryId=2/);
+    assert.match(env.requests.filter(request => request.url.includes('/related?')).at(-1).url, /entry=AniList%3A2/);
     assert.match(env.requests.filter(request => request.url.includes('/airing?')).at(-1).url, /aniListEntryId=2/);
+    popup.dispose();
+});
+
+test('Related reads every tracker once and does not reread when a tracker opens', async () => {
+    const view = twoTrackers();
+    view.seasons.push({ ...view.seasons[0], sourceKey: 'bebop:2', season: 2, trackers: [
+        { provider: 'AniList', origin: 'Automatic', unresolved: null, error: null, entries: [entryOf(2)] },
+        { provider: 'Kitsu', origin: 'Automatic', unresolved: null, error: null, entries: [entryOf(10)] }] });
+    const env = setup({ routes: {
+        '/related?': () => ({ body: { relations: [{ provider: 'Kitsu', kind: 'Sequel', entryId: 7, title: 'Shared sequel', libraryMatches: [] }] } }),
+        '/airing?': () => ({ body: { airing: null } }),
+        'progress/series/': () => ({ body: view })
+    } });
+    const related = () => env.requests.filter(request => request.url.includes('/related?'));
+    const popup = await openPopup(env);
+    assert.equal(related().length, 1);
+    assert.match(related()[0].url, /\?sourceKey=bebop%3A1&entry=AniList%3A1&entry=Kitsu%3A9$/);
+    pill(env.doc, 'Kitsu').focus();
+    pill(env.doc, 'Kitsu').click();
+    await flush();
+    assert.ok(env.doc.querySelector('.doki-pill-open[data-provider=Kitsu]'));
+    env.doc.querySelector('[data-focus-key="tile:all"]').click();
+    await flush();
+    assert.ok(env.doc.querySelector('.doki-pill-open[data-provider=all]'));
+    assert.equal(related().length, 1, 'opening a tracker keeps the merged list');
+    const list = dialog(env.doc).querySelector('.doki-popup-seasons [role=listbox]');
+    list.querySelector('[aria-selected=true]').focus();
+    keydown(list, 'ArrowDown');
+    keydown(list, 'Enter');
+    await flush();
+    assert.equal(related().length, 2);
+    assert.match(related()[1].url, /entry=AniList%3A2&entry=Kitsu%3A10$/);
+    popup.dispose();
+});
+
+test('Related reads with no entries when no tracker resolves the row', async () => {
+    const view = seriesView();
+    view.seasons[0].trackers[0] = { provider: 'AniList', origin: 'Automatic', unresolved: 'not-found', error: null, entries: [] };
+    const env = setup({ routes: {
+        '/related?': () => ({ body: { relations: [{ provider: 'AniList', kind: 'Sequel', entryId: 5, title: 'Public sequel', libraryMatches: [] }] } }),
+        '/airing?': () => ({ body: { airing: null } }),
+        'progress/series/': () => ({ body: view })
+    } });
+    const popup = await openPopup(env);
+    const reads = env.requests.filter(request => request.url.includes('/related?'));
+    assert.equal(reads.length, 1);
+    assert.match(reads[0].url, /\/related\?sourceKey=bebop%3A1$/);
+    const card = dialog(env.doc).querySelector('a.doki-popup-relation-card');
+    assert.equal(card?.getAttribute('href'), 'https://anilist.co/anime/5');
     popup.dispose();
 });
 

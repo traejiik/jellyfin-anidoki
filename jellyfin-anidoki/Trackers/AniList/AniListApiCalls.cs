@@ -142,6 +142,7 @@ public class AniListApiCalls {
                 relationType
                 node {
                   id
+                  idMal
                   type
                   coverImage { medium }
                   title {

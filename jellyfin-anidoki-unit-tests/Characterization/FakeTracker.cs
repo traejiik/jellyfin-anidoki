@@ -154,7 +154,7 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient, IScoreForm
         RelatedAnime = source.RelatedAnime?.Select(related => new RelatedAnime {
             RelationType = related.RelationType,
             // A relation without its node is copied as one, as a real read would return it.
-            Anime = related.Anime is { } node ? new Anime { Id = node.Id, AlternativeId = AlternativeIdFor(node) } : null
+            Anime = related.Anime is { } node ? new Anime { Id = node.Id, AlternativeId = AlternativeIdFor(node), MalId = node.MalId } : null
         }).ToList(),
         MyListStatus = forRead && provider == ApiName.Kitsu ? KitsuStatus(source.MyListStatus) : source.MyListStatus == null ? null : new MyListStatus {
             Status = source.MyListStatus.Status,

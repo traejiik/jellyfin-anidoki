@@ -73,7 +73,7 @@ GET AniDoki/user/progress/library | auth=authenticated | action=ReadLibrary | pa
 GET AniDoki/user/progress/series/{itemId:guid} | auth=authenticated | action=ReadSeries | params=itemId:Guid, cancellationToken:CancellationToken | api=yes | order=- | precedence=1.1112
 GET AniDoki/user/progress/series/{itemId:guid}/airing | auth=authenticated | action=ReadAiring | params=itemId:Guid, sourceKey[Query]:String, aniListEntryId[Query]:Int32?, cancellationToken:CancellationToken | api=yes | order=- | precedence=1.11121
 GET AniDoki/user/progress/series/{itemId:guid}/available | auth=authenticated | action=Available | params=itemId:Guid | api=yes | order=- | precedence=1.11121
-GET AniDoki/user/progress/series/{itemId:guid}/related | auth=authenticated | action=ReadRelated | params=itemId:Guid, provider[Query]:ApiName, sourceKey[Query]:String, entryId[Query]:Int32?, cancellationToken:CancellationToken | api=yes | order=- | precedence=1.11121
+GET AniDoki/user/progress/series/{itemId:guid}/related | auth=authenticated | action=ReadRelated | params=itemId:Guid, sourceKey[Query]:String, entries[Query]:String[], cancellationToken:CancellationToken | api=yes | order=- | precedence=1.11121
 GET AniDoki/user/progress/series/{itemId:guid}/summary | auth=authenticated | action=Summary | params=itemId:Guid | api=yes | order=- | precedence=1.11121
 POST AniDoki/user/progress/sync-to-jellyfin | auth=authenticated | action=SyncToJellyfin | params=request[Body]:SeriesSyncRequest | api=yes | order=- | precedence=1.111
 POST AniDoki/user/progress/sync-to-trackers | auth=authenticated | action=SyncToTrackers | params=request[Body]:SeriesSyncRequest | api=yes | order=- | precedence=1.111

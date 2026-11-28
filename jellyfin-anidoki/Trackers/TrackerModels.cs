@@ -40,7 +40,11 @@ public sealed record EntryTitles(string? Main, string? English, string? Japanese
 
 public sealed record EntryCandidate(EntryRef Entry, EntryTitles Titles, int TotalEpisodes);
 
-public sealed record EntryRelation(RelationKind Kind, EntryRef Entry, string? Title = null, string? CoverUrl = null);
+/// <summary>
+/// A related entry as one provider lists it. <see cref="MalId"/> is the related anime's MyAnimeList ID when the read gave
+/// one at no extra cost (MAL, Shikimori and Annict IDs, AniList's <c>idMal</c>), null otherwise.
+/// </summary>
+public sealed record EntryRelation(RelationKind Kind, EntryRef Entry, string? Title = null, string? CoverUrl = null, int? MalId = null);
 
 /// <summary>
 /// What should be true after a write. A rewatch change (<see cref="Rewatch"/> other than None) must target

@@ -135,6 +135,9 @@ public class Anime {
 
     [JsonIgnore] public DateTimeOffset? NextAiringAtUtc { get; set; }
 
+    /// <summary>The MyAnimeList ID another provider gave for this anime (AniList's <c>idMal</c>), null when it gave none.</summary>
+    [JsonIgnore] public int? MalId { get; set; }
+
     [JsonPropertyName("genres")] public List<Genre>? Genres { get; set; }
     [JsonPropertyName("my_list_status")] public MyListStatus? MyListStatus { get; set; }
     [JsonPropertyName("num_episodes")] public int NumEpisodes { get; set; }

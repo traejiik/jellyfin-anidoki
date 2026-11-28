@@ -14,6 +14,7 @@ public class ClassConversions {
     public static Anime ConvertAniListAnime(AniListSearch.Media aniListAnime) {
         Anime anime = new Anime {
             Id = aniListAnime.Id,
+            MalId = aniListAnime.IdMal,
             MainPicture = aniListAnime.Cover?.Medium is { } cover ? new MainPicture { Medium = cover } : null,
             NumEpisodes = aniListAnime.Episodes ?? 0,
             Title = aniListAnime.Title?.English,

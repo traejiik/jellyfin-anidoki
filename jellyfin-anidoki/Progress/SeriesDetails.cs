@@ -23,6 +23,7 @@ public sealed record RelatedLibraryItem(
     [property: JsonPropertyName("itemId")] Guid ItemId,
     [property: JsonPropertyName("season")] int? Season);
 public sealed record RelatedEntry(
+    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
     [property: JsonPropertyName("kind"), JsonConverter(typeof(JsonStringEnumConverter))] RelationKind Kind,
     [property: JsonPropertyName("entryId")] int EntryId,
     [property: JsonPropertyName("alternativeId")] string? AlternativeId,
@@ -31,8 +32,11 @@ public sealed record RelatedEntry(
     [property: JsonPropertyName("coverUrl")] string? CoverUrl);
 public sealed record RelatedView([property: JsonPropertyName("relations")] IReadOnlyList<RelatedEntry> Relations);
 
+/// <summary>One tracker entry whose relations the Related section reads.</summary>
+internal sealed record RelatedRequest(ApiName Provider, int EntryId);
+
 public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, SeriesProgressReader reader, IMatchTrackers trackers,
-    AniListAiring airing, ILogger<SeriesDetails> logger) {
+    AniListAiring airing, AniListPublicRelations publicRelations, RelatedMerger merger, ILogger<SeriesDetails> logger) {
     internal LibrarySource? Select(Guid itemId, Guid userId, string? sourceKey) {
         if (items.Find(itemId, userId) is not { } item)
             return null;
@@ -42,53 +46,117 @@ public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, S
 
     internal bool Linked(Guid userId, ApiName provider) => trackers.ForOwner(userId, provider) != null;
 
-    internal async Task<RelatedView?> Related(LibrarySource source, Guid userId, ApiName provider, int? entryId, bool applySaved,
+    /// <summary>
+    /// The relations of every named entry, merged in the order given, or AniList's when no entry is named. Null when a named
+    /// entry's tracker is not linked or the entry is not one of that tracker's mapped entries for <paramref name="source"/>;
+    /// every entry is checked before any relation is read. A tracker whose read fails adds nothing.
+    /// </summary>
+    internal async Task<RelatedView?> Related(LibrarySource source, Guid userId, IReadOnlyList<RelatedRequest> entries, bool applySaved,
         CancellationToken cancellationToken) {
-        if (trackers.ForOwner(userId, provider) is not { } tracker)
-            return null;
-        try {
-            var match = await reader.ResolveMatch(source, userId, tracker, applySaved, cancellationToken);
-            var entry = match.Match == null ? null : ProgressSources.MappedEntries(source, match.Match)
-                .FirstOrDefault(entry => entryId == null || entry.Id == entryId);
-            if (entry == null)
-                return entryId == null ? new RelatedView([]) : null;
+        if (entries.Count == 0)
+            return await PublicRelated(source, userId, applySaved, cancellationToken);
 
-            var related = await tracker.GetRelations(entry, cancellationToken) ?? [];
-            if (related.Count == 0)
-                return new RelatedView([]);
-            var hits = related.Select(_ => new List<RelatedLibraryItem>()).ToArray();
-            var candidates = sources.Items(userId)
-                .SelectMany(item => sources.Sources(item, userId).Select(candidate => (Item: item, Source: candidate,
-                    Saved: sources.Saved(candidate, userId, provider, applySaved))))
-                .ToList();
-            await sources.WarmUp(candidates.Where(candidate => candidate.Saved == null).Select(candidate => candidate.Source), provider, false,
-                cancellationToken);
-            var localTargets = sources.LocalTargets();
-            foreach (var (item, candidate, saved) in candidates) {
-                cancellationToken.ThrowIfCancellationRequested();
-                var unseen = Enumerable.Range(0, related.Count).ToHashSet();
-                foreach (int number in candidate.Episodes) {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var target = saved == null ? (await localTargets(candidate, provider, number))?.Entry
-                        : (RangeResolver.Map(saved, number) as MappedEpisode)?.Target.Entry;
-                    if (target == null)
-                        continue;
-                    foreach (int index in unseen.Where(index => ProgressSources.SameEntry(target, related[index].Entry)).ToArray()) {
-                        hits[index].Add(new RelatedLibraryItem(item.Id, SourceKeys.Parse(candidate.Info.SourceKey)?.SeasonNumber));
-                        unseen.Remove(index);
-                    }
-                    if (unseen.Count == 0)
-                        break;
-                }
+        var reads = new List<(ITrackerProvider Tracker, EntryRef? Entry)>(entries.Count);
+        foreach (var request in entries) {
+            if (trackers.ForOwner(userId, request.Provider) is not { } tracker)
+                return null;
+            try {
+                var match = await reader.ResolveMatch(source, userId, tracker, applySaved, cancellationToken);
+                var entry = match.Match == null ? null : ProgressSources.MappedEntries(source, match.Match)
+                    .FirstOrDefault(entry => entry.Id == request.EntryId);
+                if (entry == null)
+                    return null;
+                reads.Add((tracker, entry));
+            } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
+                logger.LogDebug("({Provider}) Could not read related entries: {ErrorMessage}", request.Provider, error.Message);
+                reads.Add((tracker, null));
             }
-            return new RelatedView(related.Select((relation, index) =>
-                new RelatedEntry(relation.Kind, relation.Entry.Id, relation.Entry.AlternativeId, relation.Title, hits[index],
-                    Uri.TryCreate(relation.CoverUrl, UriKind.Absolute, out Uri? cover) && cover.Scheme == Uri.UriSchemeHttps
-                        ? cover.AbsoluteUri : null)).ToList());
+        }
+
+        var related = await Task.WhenAll(reads.Select(read => ReadRelations(read.Tracker, read.Entry, cancellationToken)));
+        var lists = new List<ProviderRelations>(reads.Count);
+        for (int index = 0; index < reads.Count; index++) {
+            var provider = reads[index].Tracker.Name;
+            var relations = related[index];
+            // Library hits are found one tracker at a time: they share the ID cache and its lookups.
+            var hits = await LibraryHits(userId, provider, relations, applySaved, cancellationToken);
+            lists.Add(new ProviderRelations(provider, relations.Select((relation, number) =>
+                new RelatedCandidate(Entry(provider, relation, hits[number]), relation.MalId)).ToList()));
+        }
+        return new RelatedView(await merger.Merge(lists, cancellationToken));
+    }
+
+    private async Task<IReadOnlyList<EntryRelation>> ReadRelations(ITrackerProvider tracker, EntryRef? entry, CancellationToken cancellationToken) {
+        if (entry == null)
+            return [];
+        try {
+            return await tracker.GetRelations(entry, cancellationToken) ?? [];
         } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
-            logger.LogDebug("({Provider}) Could not read related entries: {ErrorMessage}", provider, error.Message);
+            logger.LogDebug("({Provider}) Could not read related entries: {ErrorMessage}", tracker.Name, error.Message);
+            return [];
+        }
+    }
+
+    /// <summary>AniList's relations for a row no tracker resolves, read without signing in.</summary>
+    private async Task<RelatedView> PublicRelated(LibrarySource source, Guid userId, bool applySaved, CancellationToken cancellationToken) {
+        try {
+            if (await AniListEntry(source, userId, applySaved, cancellationToken) is not { } entryId || entryId <= 0)
+                return new RelatedView([]);
+            var related = await publicRelations.Read(entryId, cancellationToken);
+            var hits = await LibraryHits(userId, ApiName.AniList, related, applySaved && Linked(userId, ApiName.AniList), cancellationToken);
+            return new RelatedView(related.Select((relation, index) => Entry(ApiName.AniList, relation, hits[index])).ToList());
+        } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
+            logger.LogDebug("({Provider}) Could not read related entries: {ErrorMessage}", ApiName.AniList, error.Message);
             return new RelatedView([]);
         }
+    }
+
+    private static RelatedEntry Entry(ApiName provider, EntryRelation relation, IReadOnlyList<RelatedLibraryItem> hits) =>
+        new(provider, relation.Kind, relation.Entry.Id, relation.Entry.AlternativeId, relation.Title, hits,
+            Uri.TryCreate(relation.CoverUrl, UriKind.Absolute, out Uri? cover) && cover.Scheme == Uri.UriSchemeHttps ? cover.AbsoluteUri : null);
+
+    /// <summary>The library items each of <paramref name="related"/> maps to, by <paramref name="provider"/>'s saved or known matches.</summary>
+    private async Task<List<RelatedLibraryItem>[]> LibraryHits(Guid userId, ApiName provider, IReadOnlyList<EntryRelation> related, bool applySaved,
+        CancellationToken cancellationToken) {
+        var hits = related.Select(_ => new List<RelatedLibraryItem>()).ToArray();
+        if (related.Count == 0)
+            return hits;
+        var candidates = sources.Items(userId)
+            .SelectMany(item => sources.Sources(item, userId).Select(candidate => (Item: item, Source: candidate,
+                Saved: sources.Saved(candidate, userId, provider, applySaved))))
+            .ToList();
+        await sources.WarmUp(candidates.Where(candidate => candidate.Saved == null).Select(candidate => candidate.Source), provider, false,
+            cancellationToken);
+        var localTargets = sources.LocalTargets();
+        foreach (var (item, candidate, saved) in candidates) {
+            cancellationToken.ThrowIfCancellationRequested();
+            var unseen = Enumerable.Range(0, related.Count).ToHashSet();
+            foreach (int number in candidate.Episodes) {
+                cancellationToken.ThrowIfCancellationRequested();
+                var target = saved == null ? (await localTargets(candidate, provider, number))?.Entry
+                    : (RangeResolver.Map(saved, number) as MappedEpisode)?.Target.Entry;
+                if (target == null)
+                    continue;
+                foreach (int index in unseen.Where(index => ProgressSources.SameEntry(target, related[index].Entry)).ToArray()) {
+                    hits[index].Add(new RelatedLibraryItem(item.Id, SourceKeys.Parse(candidate.Info.SourceKey)?.SeasonNumber));
+                    unseen.Remove(index);
+                }
+                if (unseen.Count == 0)
+                    break;
+            }
+        }
+        return hits;
+    }
+
+    /// <summary>
+    /// The AniList entry of <paramref name="source"/> for a reader who named none: the saved AniList mapping when AniList is
+    /// linked and saved matches apply, otherwise the one the library's IDs give.
+    /// </summary>
+    private async Task<int?> AniListEntry(LibrarySource source, Guid userId, bool applySaved, CancellationToken cancellationToken) {
+        cancellationToken.ThrowIfCancellationRequested();
+        var saved = sources.Saved(source, userId, ApiName.AniList, applySaved && Linked(userId, ApiName.AniList));
+        return saved == null ? (await sources.Known(source, ApiName.AniList, cachedOnly: false))?.Id
+            : ProgressSources.MappedEntries(source, saved).FirstOrDefault()?.Id;
     }
 
     internal async Task<AiringView?> Airing(LibrarySource source, Guid userId, int? entryId, bool applySaved, CancellationToken cancellationToken) {
@@ -100,9 +168,7 @@ public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, S
                 if (match.Match == null || !ProgressSources.MappedEntries(source, match.Match).Any(entry => entry.Id == entryId))
                     return null;
             } else {
-                var saved = sources.Saved(source, userId, ApiName.AniList, applySaved && Linked(userId, ApiName.AniList));
-                entryId = saved == null ? (await sources.Known(source, ApiName.AniList, cachedOnly: false))?.Id
-                    : ProgressSources.MappedEntries(source, saved).FirstOrDefault()?.Id;
+                entryId = await AniListEntry(source, userId, applySaved, cancellationToken);
             }
             return new AiringView(entryId is > 0 ? await airing.Read(entryId.Value, cancellationToken) : null);
         } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {

@@ -76,7 +76,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
         serviceCollection.AddSingleton<Progress.SeriesProgressReader>();
         serviceCollection.AddSingleton<Progress.ProgressSources>();
         serviceCollection.AddSingleton<Progress.AniListAiring>();
+        serviceCollection.AddSingleton<Progress.AniListPublicRelations>();
         serviceCollection.AddSingleton<Progress.SeriesDetails>();
+        serviceCollection.AddSingleton<Progress.RelatedMerger>();
         serviceCollection.AddSingleton<Progress.TrackerLibraryCache>();
         serviceCollection.AddSingleton<Progress.LibraryProgress>();
         serviceCollection.AddSingleton<Progress.EntryEditor>();
