@@ -86,7 +86,8 @@ public sealed class SourceIdResolver(ArmClient arm, AnimeListSource animeList, I
             } else {
                 logger.LogDebug("Found tracker IDs for AniList ID {AniListId}", retrievedAniListId);
             }
-        } else if (movieCheck is { Verdict: MovieAniDbVerdict.Agrees or MovieAniDbVerdict.Replaced, AniDbId: int checkedAniDbId }) {
+        } else if (movieCheck is { Verdict: MovieAniDbVerdict.Trusted or MovieAniDbVerdict.Agrees or MovieAniDbVerdict.Replaced, AniDbId: int checkedAniDbId }) {
+            // The anime list has no rows for many movies, so a confirmed AniDB ID goes straight to ARM.
             if (movieCheck.Verdict == MovieAniDbVerdict.Replaced) {
                 AnimeListHelpers.TryGetProviderId(source.Item.ProviderIds, "AniDB", out string? heldAniDbId);
                 logger.LogInformation("The anime list gives {ItemName}'s TMDB ID AniDB ID {ListAniDbId}, not the {AniDbId} Jellyfin holds; using the anime list's",
