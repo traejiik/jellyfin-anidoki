@@ -317,19 +317,19 @@ write without identifiers
 user
   GET https://api.myanimelist.net/v2/users/@me
 list Watching
-  GET https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status%2Cnum_episodes&status=watching
+  GET https://api.myanimelist.net/v2/users/@me/animelist?limit=1000&fields=list_status%2Cnum_episodes&status=watching
 list Completed
-  GET https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status%2Cnum_episodes&status=completed
+  GET https://api.myanimelist.net/v2/users/@me/animelist?limit=1000&fields=list_status%2Cnum_episodes&status=completed
 list On_hold
-  GET https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status%2Cnum_episodes&status=on_hold
+  GET https://api.myanimelist.net/v2/users/@me/animelist?limit=1000&fields=list_status%2Cnum_episodes&status=on_hold
 list Dropped
-  GET https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status%2Cnum_episodes&status=dropped
+  GET https://api.myanimelist.net/v2/users/@me/animelist?limit=1000&fields=list_status%2Cnum_episodes&status=dropped
 list Plan_to_watch
-  GET https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status%2Cnum_episodes&status=plan_to_watch
+  GET https://api.myanimelist.net/v2/users/@me/animelist?limit=1000&fields=list_status%2Cnum_episodes&status=plan_to_watch
 list Rewatching
-  GET https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status%2Cnum_episodes&status=rewatching
+  GET https://api.myanimelist.net/v2/users/@me/animelist?limit=1000&fields=list_status%2Cnum_episodes&status=rewatching
 list without user
-  GET https://api.myanimelist.net/v2/users/@me/animelist?fields=list_status%2Cnum_episodes&status=watching
+  GET https://api.myanimelist.net/v2/users/@me/animelist?limit=1000&fields=list_status%2Cnum_episodes&status=watching
 ## AniList list
 user
   POST https://graphql.anilist.co/ {"query":"query {\n          Viewer {\n            id\n            name\n          }\n        }","variables":null}
