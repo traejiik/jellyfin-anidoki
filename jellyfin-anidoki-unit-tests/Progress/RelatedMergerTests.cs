@@ -45,6 +45,32 @@ public class RelatedMergerTests {
     }
 
     [Test]
+    public async Task AniListsEntryTakesTheSameAnimesPlaceSoTheLinkGoesToAniList() {
+        var (merger, _) = Merger();
+
+        var merged = await merger.Merge([
+            List(ApiName.Mal, Candidate(ApiName.Mal, 1, 1, SeasonTwo), Candidate(ApiName.Mal, 2, 2)),
+            List(ApiName.AniList, Candidate(ApiName.AniList, 22, 2), Candidate(ApiName.AniList, 21, 1), Candidate(ApiName.AniList, 23, 3))
+        ], CancellationToken.None);
+
+        Assert.That(Keys(merged), Is.EqualTo(new[] { (ApiName.AniList, 21), (ApiName.AniList, 22), (ApiName.AniList, 23) }),
+            "MAL's order is kept, AniList's links replace MAL's, and AniList's own entry is added");
+        Assert.That(merged[0].LibraryMatches, Is.EqualTo(new[] { SeasonTwo }), "the library hit MAL found is kept");
+    }
+
+    [Test]
+    public async Task OnlyAniListReplacesAnEarlierEntry() {
+        var (merger, _) = Merger();
+
+        var merged = await merger.Merge([
+            List(ApiName.AniList, Candidate(ApiName.AniList, 21, 1)),
+            List(ApiName.Mal, Candidate(ApiName.Mal, 1, 1))
+        ], CancellationToken.None);
+
+        Assert.That(Keys(merged), Is.EqualTo(new[] { (ApiName.AniList, 21) }));
+    }
+
+    [Test]
     public async Task KitsuRelationsAreMatchedThroughArm() {
         var (merger, sent) = Merger((HttpStatusCode.OK, """{"anilist":21,"kitsu":7}"""));
 
