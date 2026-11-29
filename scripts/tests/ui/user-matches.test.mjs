@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openMatchesFromSettingsLink } from '../../../jellyfin-anidoki/Web/ConfigPageUserJs.js';
 import { createDocument } from './fake-dom.mjs';
 import startUserMatches, { guardSettingsForm } from '../../../jellyfin-anidoki/Web/UserMatchesJs.js';
+import { preferredTracker, trackerComparer } from '../../../jellyfin-anidoki/Web/CommonJs.js';
 
 class Section {
     constructor() { this.listeners = []; }
@@ -126,6 +127,7 @@ test('the show shortcut initializes the episode map, correction, breadcrumbs and
         icon: () => doc.createElement('span'),
         providerName: name => name,
         providers: [{ key: 'Kitsu' }],
+        preferredTracker, trackerComparer,
         status: (node, label) => { node.textContent = label; },
         json: async path => {
             if (path.includes('/sources?')) return { total: 0, items: [] };
@@ -148,4 +150,33 @@ test('the show shortcut initializes the episode map, correction, breadcrumbs and
     assert.deepEqual(views.map(view => view.hidden), [false, true, true]);
     section.actions['close-dialog']();
     assert.equal(dialog.open, false);
+});
+
+test('the default tracker leads while linked, else the first linked; the rest follow the Settings order', () => {
+    assert.equal(preferredTracker('Kitsu', ['AniList', 'Kitsu']), 'Kitsu');
+    assert.equal(preferredTracker('Simkl', ['Mal', 'AniList']), 'Mal', 'a default that is not linked falls back to the first linked');
+    assert.equal(preferredTracker(null, []), null);
+    assert.deepEqual(['Simkl', 'Kitsu', 'Mal', 'AniList'].sort(trackerComparer('Kitsu')), ['Kitsu', 'AniList', 'Mal', 'Simkl']);
+    assert.deepEqual(['Simkl', 'Mal', 'AniList'].sort(trackerComparer(null)), ['AniList', 'Mal', 'Simkl']);
+});
+
+test('a toast confirms in a card that leaves on its own, speaks only its message, and keeps three at most', async () => {
+    const { toast } = await import('../../../jellyfin-anidoki/Web/CommonJs.js');
+    const doc = createDocument();
+    const previous = globalThis.document;
+    globalThis.document = doc;
+    try {
+        toast('Saved.', { doc, duration: 5 });
+        const host = doc.querySelector('.doki-page-toasts');
+        assert.equal(host.querySelectorAll('.doki-page-toast').length, 1);
+        assert.equal(doc.querySelector('.doki-page-toast-announcer').textContent, 'Saved.');
+        assert.equal(doc.querySelector('.doki-page-toast-announcer').getAttribute('role'), 'status');
+        for (const text of ['One.', 'Two.', 'Three.']) toast(text, { doc, duration: 5 });
+        assert.equal(host.querySelectorAll('.doki-page-toast').length, 3, 'the oldest makes way');
+        assert.equal(doc.querySelector('.doki-page-toast-announcer').textContent, 'Three.', 'the newest is spoken');
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(doc.querySelector('.doki-page-toasts'), null, 'the host goes with its last card');
+    } finally {
+        globalThis.document = previous;
+    }
 });

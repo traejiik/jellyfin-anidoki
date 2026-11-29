@@ -13,7 +13,7 @@
             <form id="TemplateConfigForm" hidden>
                 <div class="doki-layout doki-content">
                     <aside class="doki-rail"><p>On this page</p><nav class="doki-section-nav" aria-label="On this page">
-                        <a href="#server" data-section="#doki-server">Server address</a><a href="#providers" data-section="#doki-providers">Provider apps</a><a href="#behaviour" data-section="#doki-behaviour">Sync behaviour</a><a href="#users" data-section="#doki-users">Users</a><a href="#history" data-section="#doki-history">History</a><a href="#advanced" data-section="#doki-advanced">Advanced</a>
+                        <a href="#server" data-section="#doki-server">Server address</a><a href="#providers" data-section="#doki-providers">Provider apps</a><a href="#behaviour" data-section="#doki-behaviour">Sync behaviour</a><a href="#messages" data-section="#doki-messages">Messages</a><a href="#users" data-section="#doki-users">Users</a><a href="#history" data-section="#doki-history">History</a><a href="#advanced" data-section="#doki-advanced">Advanced</a>
                     </nav></aside>
                     <main class="doki-stack">
                         <section class="doki-panel" id="doki-server"><h2>Server address</h2><p class="doki-help">Where people reach Jellyfin. Include http(s), the port if needed, and any base path. Leave blank to use the detected local address.</p>
@@ -47,6 +47,9 @@
                             <div id="defaultThreshold"></div>
                             <label class="doki-check"><input class="doki-switch" type="checkbox" role="switch" data-field="watchedTickboxUpdatesProvider" id="watchedTickboxUpdatesProvider"><span><strong>Update trackers when marked watched</strong><span class="doki-help doki-help-full">Supported web clients ask before updating individual episodes. Clients without the prompt update automatically. Bulk marks in confirmation-enabled web sessions affect Jellyfin only.</span></span></label>
                             <label class="doki-check"><input class="doki-switch" type="checkbox" role="switch" data-field="updateNsfw" id="UpdateNsfw"><span><strong>Include NSFW anime</strong><span class="doki-help doki-help-full">Allow the existing sync rules to update adult titles.</span></span></label>
+                        </section>
+                        <section class="doki-panel" id="doki-messages"><h2>Messages</h2><p class="doki-help">How long AniDōki’s messages stay on screen, for everyone.</p>
+                            <div id="messageTimings"></div>
                         </section>
                         <section class="doki-panel doki-accounts-panel" id="doki-users">
                             <div class="doki-panel-title"><h2>Users</h2><p class="doki-help">Manage each user’s linked accounts and tracking preferences. Account actions take effect immediately; preference edits wait for Save changes.</p></div>

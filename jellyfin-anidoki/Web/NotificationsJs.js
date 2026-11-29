@@ -1,6 +1,7 @@
 import { buildPresentation, createNotificationState, createVisibleTimer } from './notification-state.js';
 import { buildManualMarkPresentation, createManualMarkState } from './manual-mark-state.js';
 import { guardPluginPagesEntry } from './plugin-pages-guard.js';
+import { followThemeAccent, themeSurface } from './common.js';
 
 // Independent from settings-page initialization; one runtime survives route changes.
 const runtimeKey = '__anidokiNotifications';
@@ -34,6 +35,9 @@ export function startNotifications(win = window, doc = document) {
     const manual = createManualMarkState(), manualRendered = new Map(), commands = new Map();
     let enrolled = false, manualUnavailable = false;
     const startedAt = Date.now();
+    // displayMs: how long each notification stays, from the admin's setting in every events response (MessageTiming.cs).
+    // hostWatch follows the theme's accent for the current host only.
+    let displayMs = 6000, hostWatch = null;
     let host, announcement, request, requestTimer, bootstrapTimer, pollTimer, renderTimer, userKey, blockedIdentity, failures = 0, stopped = false, suspended = false, ready = false, nativeVideoFullscreen = false, bootAttempts = 0, transitionUntil = 0;
     const clearToasts = () => {
         for (const entry of rendered.values()) entry.root.remove();
@@ -49,6 +53,9 @@ export function startNotifications(win = window, doc = document) {
     }
     function createHost() {
         host = node('div', 'anidoki doki-notification-host');
+        hostWatch?.abort(); hostWatch = new AbortController();
+        lifetime.signal.addEventListener('abort', () => hostWatch?.abort(), { once: true });
+        followThemeAccent(host, hostWatch.signal, win);
         announcement = node('div', 'doki-sr-only'); announcement.setAttribute('role', 'status'); announcement.setAttribute('aria-live', 'polite'); announcement.setAttribute('aria-atomic', 'true');
         host.append(announcement); mount();
     }
@@ -66,7 +73,8 @@ export function startNotifications(win = window, doc = document) {
         for (const event of state.visible) {
             if (rendered.has(event.eventId)) continue;
             const presentation = buildPresentation(event); if (!presentation) continue;
-            const root = node('section', 'doki-toast'); root.dataset.tone = presentation.tone; const content = node('div', 'doki-toast-content');
+            // The theme's own background behind the card, as the plugin's dialogs and popup take it.
+            const root = themeSurface(node('section', 'doki-toast'), doc); root.dataset.tone = presentation.tone; const content = node('div', 'doki-toast-content');
             content.append(label(presentation), node('h2', 'doki-toast-title', presentation.title));
             if (presentation.detail) content.append(node('p', 'doki-toast-detail', presentation.detail));
             if (presentation.lines.length) content.append(resultLines(presentation.lines));
@@ -75,12 +83,12 @@ export function startNotifications(win = window, doc = document) {
             close.addEventListener('click', () => dismiss(event.eventId), { signal: lifetime.signal });
             const track = node('div', 'doki-toast-countdown'); track.setAttribute('aria-hidden', 'true'); const bar = node('div', 'doki-toast-countdown-fill'); track.append(bar);
             root.append(content, close, track);
-            const timer = createVisibleTimer(); if (doc.hidden) timer.pause('hidden');
+            const duration = displayMs, timer = createVisibleTimer(undefined, duration); if (doc.hidden) timer.pause('hidden');
             root.addEventListener('mouseenter', () => timer.pause('hover'), { signal: lifetime.signal });
             root.addEventListener('mouseleave', () => timer.resume('hover'), { signal: lifetime.signal });
             root.addEventListener('focusin', () => timer.pause('focus'), { signal: lifetime.signal });
             root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget)) timer.resume('focus'); }, { signal: lifetime.signal });
-            rendered.set(event.eventId, { root, timer, bar, previous: doc.activeElement });
+            rendered.set(event.eventId, { root, timer, bar, duration, previous: doc.activeElement });
             host.append(root); announcement.textContent = [presentation.heading, presentation.title, presentation.detail, ...spokenLines(presentation.lines), presentation.note].filter(Boolean).join('. ');
         }
         const space = 2 - manualRendered.size;
@@ -90,11 +98,11 @@ export function startNotifications(win = window, doc = document) {
         if (!renderTimer) renderTimer = win.setInterval(() => {
             if (identity(win.ApiClient) !== userKey) { resetIdentity(); return; }
             for (const [id, entry] of [...rendered]) {
-                entry.bar.style.transform = `scaleX(${entry.timer.remaining() / 6000})`;
+                entry.bar.style.transform = `scaleX(${entry.timer.remaining() / entry.duration})`;
                 if (entry.timer.remaining() <= 0) dismiss(id);
             }
             for (const [id, entry] of [...manualRendered]) {
-                if (entry.bar) entry.bar.style.transform = `scaleX(${entry.timer.remaining() / 6000})`;
+                if (entry.bar) entry.bar.style.transform = `scaleX(${entry.timer.remaining() / entry.duration})`;
                 if (entry.terminal && entry.timer.remaining() <= 0) { manual.hide(id); entry.root.remove(); manualRendered.delete(id); render(); }
             }
             if (!rendered.size && !manualRendered.size) { win.clearInterval(renderTimer); renderTimer = null; host?.remove(); host = null; }
@@ -108,7 +116,7 @@ export function startNotifications(win = window, doc = document) {
             const id = operation.operationId, busy = commands.has(id), old = manualRendered.get(id);
             if (old?.revision === operation.revision && old.busy === busy) continue;
             const focused = old?.root.contains(doc.activeElement); old?.root.remove();
-            const p = buildManualMarkPresentation(operation), root = node('section', 'doki-toast doki-manual-toast'), content = node('div', 'doki-toast-content');
+            const p = buildManualMarkPresentation(operation), root = themeSurface(node('section', 'doki-toast doki-manual-toast'), doc), content = node('div', 'doki-toast-content');
             root.dataset.state = operation.state; root.dataset.tone = p.tone;
             const heading = label(p);
             if (p.spinner) { const spinner = node('span', 'doki-update-spinner'); spinner.setAttribute('aria-hidden','true'); heading.prepend(spinner); }
@@ -129,17 +137,17 @@ export function startNotifications(win = window, doc = document) {
             close.setAttribute('aria-label', ['Pending','Queued'].includes(operation.state) ? 'Dismiss tracker confirmation' : 'Close tracker update');
             close.addEventListener('click',()=>{ if(['Pending','Queued'].includes(operation.state)) command(operation,'dismiss'); else { manual.hide(id); render(); } },{signal:lifetime.signal});
             root.append(content,close);
-            const timer = old?.terminal && p.terminal ? old.timer : createVisibleTimer();
+            const kept = old?.terminal && p.terminal, duration = kept ? old.duration : displayMs, timer = kept ? old.timer : createVisibleTimer(undefined, duration);
             if (!p.terminal) timer.pause('active'); if(doc.hidden)timer.pause('hidden');
             let bar;
             if (p.terminal) {
                 const track = node('div','doki-toast-countdown'); track.setAttribute('aria-hidden','true');
-                bar = node('div','doki-toast-countdown-fill'); bar.style.transform = `scaleX(${timer.remaining() / 6000})`;
+                bar = node('div','doki-toast-countdown-fill'); bar.style.transform = `scaleX(${timer.remaining() / duration})`;
                 track.append(bar); root.append(track);
             }
             root.addEventListener('mouseenter',()=>timer.pause('hover'),{signal:lifetime.signal});root.addEventListener('mouseleave',()=>timer.resume('hover'),{signal:lifetime.signal});
             root.addEventListener('focusin',()=>timer.pause('focus'),{signal:lifetime.signal});root.addEventListener('focusout',e=>{if(!root.contains(e.relatedTarget))timer.resume('focus');},{signal:lifetime.signal});
-            manualRendered.set(id,{root,timer,bar,terminal:p.terminal,revision:operation.revision,busy});host.append(root);
+            manualRendered.set(id,{root,timer,bar,duration,terminal:p.terminal,revision:operation.revision,busy});host.append(root);
             announcement.textContent = [p.heading,operation.sourceTitle,p.detail,...spokenLines(p.lines)].filter(Boolean).join('. ');
             if(focused && typeof close.focus==='function')close.focus({preventScroll:true});
         }
@@ -199,6 +207,7 @@ export function startNotifications(win = window, doc = document) {
             const response = await result.json();
             if (stopped || controller.signal.aborted || identity(win.ApiClient) !== key) return;
             state.receive(response); failures = 0;
+            if (Number.isInteger(response.displaySeconds) && response.displaySeconds >= 2 && response.displaySeconds <= 30) displayMs = response.displaySeconds * 1000;
             if (response.events?.some(event => event.outcomes?.some(outcome => outcome.kind === 'Confirmed' && outcome.meaningfulChange)))
                 doc.dispatchEvent(new Event('anidoki:progress-changed'));
             if (!response.enabled || response.reset) clearToasts();

@@ -17,6 +17,8 @@ public sealed class NotificationController(NotificationEventStore store, Authent
             return resolved.FailureStatus == 401 ? Unauthorized() : Forbid();
         var identity = resolved.Identity;
         var enabled = Plugin.Instance?.PluginConfiguration.UserConfig?.FirstOrDefault(c => c.UserId == identity.UserId)?.ShowLogNotifications ?? true;
-        return store.Read(identity.UserId, identity.SessionId, cursor, enabled);
+        return store.Read(identity.UserId, identity.SessionId, cursor, enabled) with {
+            DisplaySeconds = MessageTiming.NotificationSeconds(Plugin.Instance?.PluginConfiguration)
+        };
     }
 }

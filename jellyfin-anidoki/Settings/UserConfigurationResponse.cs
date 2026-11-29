@@ -12,6 +12,7 @@ public sealed class UserConfigurationResponse {
         AddUnlistedAnime = config?.AddUnlistedAnime ?? false;
         ShowLogNotifications = config?.ShowLogNotifications ?? true;
         TrackerThresholdPercent = config?.TrackerThresholdPercent;
+        DefaultTracker = config?.DefaultTracker;
         ConnectedProviders = config?.UserApiAuth?
             .Where(auth => !string.IsNullOrWhiteSpace(auth.AccessToken))
             .Select(auth => auth.Name).Distinct().ToArray() ?? Array.Empty<ApiName>();
@@ -22,5 +23,6 @@ public sealed class UserConfigurationResponse {
     public bool AddUnlistedAnime { get; }
     public bool ShowLogNotifications { get; }
     public int? TrackerThresholdPercent { get; }
+    public ApiName? DefaultTracker { get; }
     public ApiName[] ConnectedProviders { get; }
 }

@@ -31,7 +31,9 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
         IReadOnlyDictionary<ApiName, Guid> links = trackers.Links(userId);
         var watchedBySeason = sources.Select(source => watchState.Watched(source.Last, userId)).ToArray();
         var reads = new List<Task<(TrackerAccountContract Account, List<SeasonTrackerContract> Rows)>>();
-        foreach (var (provider, generation) in links.OrderBy(link => link.Key)) {
+        // The user's default tracker first, so the popup shows it first.
+        foreach (ApiName provider in TrackerOrder.Sort(links.Keys, trackers.Order(userId))) {
+            Guid generation = links[provider];
             if (trackers.ForOwner(userId, provider) is { } tracker)
                 reads.Add(ReadTracker(tracker, generation));
         }

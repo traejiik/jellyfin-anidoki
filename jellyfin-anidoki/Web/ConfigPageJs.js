@@ -52,6 +52,7 @@ export default function (view) {
             ]);
             if (signal.aborted) return;
             [saved, users, parameters] = result;
+            common.setToastSeconds(parameters?.toastSeconds);
             secretState = Object.fromEntries(result[3].map(item => [item.provider, item.hasSecret]));
             storage = result[4];
             const editable = structuredClone(saved);
@@ -185,7 +186,7 @@ export default function (view) {
             if (input.type === 'checkbox') input.checked = value ?? false;
             else input.value = input.dataset.field === 'authenticationLinkExpireTimeMinutes' ? value || 1440 : value ?? '';
         });
-        renderProviders(signal); renderAnimeLibraries(signal); renderDefaultThreshold(signal); renderUsers(signal); if (selectedUser) renderUser(signal);
+        renderProviders(signal); renderAnimeLibraries(signal); renderDefaultThreshold(signal); renderMessageTimings(signal); renderUsers(signal); if (selectedUser) renderUser(signal);
         updateDirty(); schedulePreview(signal);
     }
     // The admin's default completion percentage; a change shows straight away as "(default)" in the open user's choices.
@@ -194,6 +195,33 @@ export default function (view) {
         find('#defaultThreshold').replaceChildren(common.thresholdSetting({ server: true, value: draft.DefaultTrackerThresholdPercent ?? null, maxResumePct,
             choices: state.thresholdChoices(maxResumePct), signal,
             onChange: percent => { draft.DefaultTrackerThresholdPercent = percent; updateDirty(); if (selectedUser) renderUser(signal); } }));
+    }
+    // How long confirmation toasts and tracker-update notifications stay (MessageTiming.cs), saved with the page.
+    function renderMessageTimings(signal) {
+        const rows = [
+            ['ToastSeconds', 'Confirmations', 'Saved, deleted and linked messages on these settings and Matches pages.', 5],
+            ['NotificationSeconds', 'Tracker updates', 'What each tracker did after playback or a watched mark, on every Jellyfin web page.', 6]
+        ].map(([field, title, help, fallback]) => {
+            const row = common.element('div', 'doki-setting-row');
+            const text = common.element('div', 'doki-setting-text');
+            const heading = common.element('strong', '', title); heading.id = `doki-${field}-title`;
+            const note = common.element('span', 'doki-help', help); note.id = `doki-${field}-help`;
+            text.append(heading, note);
+            const select = common.element('select', 'doki-input doki-setting-select');
+            select.id = `doki-${field}`; select.setAttribute('aria-labelledby', heading.id); select.setAttribute('aria-describedby', note.id);
+            const choices = [3, 4, 5, 6, 8, 10, 15, 20, 30];
+            select.append(...choices.map(seconds => {
+                const option = common.element('option', '', `${seconds} seconds${seconds === fallback ? ' (default)' : ''}`);
+                option.value = String(seconds);
+                return option;
+            }));
+            select.value = String(choices.includes(draft[field]) ? draft[field] : fallback);
+            select.disabled = busy;
+            select.addEventListener('change', () => { draft[field] = Number(select.value); updateDirty(); }, { signal });
+            row.append(text, select);
+            return row;
+        });
+        find('#messageTimings').replaceChildren(...rows);
     }
     function renderProviders(signal) {
         const container = find('#providerCards'); container.replaceChildren();
@@ -480,7 +508,7 @@ export default function (view) {
             }
             saved = await ApiClient.getPluginConfiguration(common.pluginId);
             const message = kind === 'disconnect' ? `${common.providerName(provider)} disconnected.` : 'Account linked. Preference drafts are still unsaved.';
-            if (!signal.aborted) { renderUsers(signal); renderUser(signal); common.status(find('#accountsStatus'), message, 'success'); loadActivity(signal); }
+            if (!signal.aborted) { renderUsers(signal); renderUser(signal); common.status(find('#accountsStatus'), ''); common.toast(message); loadActivity(signal); }
             return { message };
         });
     }
@@ -512,7 +540,8 @@ export default function (view) {
                     item.ClearClientSecret = false;
                 }
                 draft = state.createDraft(baseline);
-                if (!signal.aborted) { render(signal); common.status(find('[data-page-status]'), 'Settings saved.', 'success'); }
+                common.setToastSeconds(posted.ToastSeconds);
+                if (!signal.aborted) { render(signal); common.status(find('[data-page-status]'), ''); common.toast('Settings saved.'); }
             });
         } catch (error) {
             const message = await common.errorMessage(error);

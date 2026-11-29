@@ -35,6 +35,7 @@ export default function (view) {
         const [loadedUsers, config] = await Promise.all([ApiClient.getUsers(), ApiClient.getPluginConfiguration(common.pluginId)]);
         if (signal.aborted) return;
         users = loadedUsers;
+        common.setToastSeconds(config.ToastSeconds);
         linked = new Set((config.UserConfig ?? []).flatMap(user => (user.UserApiAuth ?? []).map(link => link.Name)));
         find('#configurationSummary').replaceChildren(common.linkedUsersBadge(users, config.UserConfig));
         fillUsers();
@@ -52,7 +53,9 @@ export default function (view) {
     let opened = null;
     const dirty = () => !!match && state.isDirty(match);
     const edited = () => !!match && JSON.stringify(match.draft) !== opened;
-    const confirmLeave = () => !edited() || window.confirm('Discard your changes to this match?');
+    // true, or a promise of the answer when there are changes to lose.
+    const confirmLeave = () => !edited() || ask({ title: 'Discard your changes?', message: 'Your changes to this match are not saved.', confirm: 'Discard', cancel: 'Keep editing', danger: true });
+    const ask = options => common.confirmDialog(find('.anidoki'), options);
 
     function bind(signal) {
         entryPicker = editor.createEntryPicker(find('#entryPicker'), {
@@ -85,7 +88,8 @@ export default function (view) {
         }, { signal });
         find('#providerTabs').addEventListener('click', event => {
             const tab = event.target.closest?.('[role="tab"]');
-            if (tab && tab.dataset.provider !== provider && confirmLeave()) selectProvider(tab.dataset.provider, signal);
+            if (!tab || tab.dataset.provider === provider) return;
+            Promise.resolve(confirmLeave()).then(leave => { if (leave && !signal.aborted) selectProvider(tab.dataset.provider, signal); });
         }, { signal });
         find('#providerTabs').addEventListener('keydown', event => {
             // Arrow keys move between tabs, as the ARIA tabs pattern expects.
@@ -104,7 +108,11 @@ export default function (view) {
             edit: (action, row, value) => {
                 if (action === 'add-range') match = state.addRange(match);
                 else if (action === 'add-exception') match = state.addException(match);
-                else if (action === 'remove-row') match = state.removeRow(match, row);
+                else if (action === 'remove-row') {
+                    // The picker would otherwise go on serving a row that is gone.
+                    if (entryPicker.row === row) closePicker();
+                    match = state.removeRow(match, row);
+                }
                 else if (action === 'kind') match = state.updateRow(match, row, 'kind', value);
                 else if (action === 'choose-entry') return openPicker(row);
                 else return;
@@ -143,7 +151,7 @@ export default function (view) {
                 if (user) { if (overrideOf(user)) await editCorrection(user, signal); }
                 else openEditor(signal);
             },
-            'view-correction': button => viewCorrection(button.dataset.user, signal),
+            'view-correction': button => viewCorrection(button.dataset.user, button, signal),
             'edit-correction': button => editCorrection(button.dataset.user, signal, button),
             'promote-correction': button => promote(button.dataset.user, signal),
             'delete-correction': button => deleteCorrection(button.dataset.user, signal),
@@ -233,9 +241,9 @@ export default function (view) {
         find('#matchDialog').querySelectorAll('[data-view]').forEach(node => { node.hidden = node.dataset.view !== name; });
     }
 
-    // Returns false when the user keeps their unsaved changes.
-    function closeDialog({ force = false } = {}) {
-        if (!closeEditor({ force, refocus: false })) return false;
+    // Resolves false when the user keeps their unsaved changes.
+    async function closeDialog({ force = false } = {}) {
+        if (!(await closeEditor({ force, refocus: false }))) return false;
         const dialog = find('#matchDialog');
         if (dialog.open) dialog.close();
         detail = null;
@@ -255,7 +263,12 @@ export default function (view) {
             tab.dataset.provider = entry.provider;
             tab.setAttribute('aria-selected', String(entry.provider === provider));
             tab.tabIndex = entry.provider === provider ? 0 : -1;
-            if (entry.shared) tab.append(common.element('span', 'doki-badge', `r${entry.shared.revision}`));
+            // A dot marks a tracker with a shared match saved; its name says so to screen readers.
+            if (entry.shared) {
+                const dot = common.element('span', 'doki-tab-dot');
+                dot.append(common.element('span', 'doki-sr-only', ', shared match saved'));
+                tab.append(dot);
+            }
             return tab;
         }));
         const entry = current();
@@ -314,10 +327,11 @@ export default function (view) {
         previewDraft(signal);
     }
 
-    // Back from the editor to the season. Returns false when the user keeps their unsaved changes.
+    // Back from the editor to the season. Returns true when it closed at once; with changes to lose, a promise of
+    // whether the user let them go.
     function closeEditor({ force = false, refocus = true } = {}) {
         if (!match) return true;
-        if (!force && !confirmLeave()) return false;
+        if (!force && edited()) return Promise.resolve(confirmLeave()).then(leave => leave && closeEditor({ force: true, refocus }));
         match = null;
         editingFor = null;
         closePicker();
@@ -334,7 +348,7 @@ export default function (view) {
     let returnFocus = null;
 
     function drawEditor() {
-        editor.renderEditor(find('#matchEditor'), match, visibleIssues());
+        editor.renderEditor(find('#matchEditor'), match, visibleIssues(), { node: find('#entryPicker'), row: entryPicker.row });
         refreshChecks();
     }
 
@@ -441,7 +455,15 @@ export default function (view) {
 
     let fixPending = false;
     // The editor speaks in its footer; the season, below its actions.
-    function say(text, tone = '') { fixPending = false; common.status(find(match ? '#editorStatus' : '#detailStatus'), text, tones[tone] ?? ''); }
+    // A success is a toast (common.toast); anything else stays in the status line where it applies.
+    function say(text, tone = '') {
+        fixPending = false;
+        if (tone === 'success') {
+            common.toast(text);
+            text = '';
+        }
+        common.status(find(match ? '#editorStatus' : '#detailStatus'), text, tones[tone] ?? '');
+    }
 
     async function save(signal) {
         showIncomplete = true;
@@ -452,7 +474,7 @@ export default function (view) {
             find('#matchEditor [data-invalid] input, #matchEditor [data-invalid] button')?.focus();
             return;
         }
-        await put(state.saveRequest(match), 'Saved.', signal);
+        await put(state.saveRequest(match), editingFor ? 'Saved the correction.' : `Saved the shared ${common.providerName(provider)} match.`, signal);
     }
 
     // From the page, with no dialog: saves what automatic matching finds as the shared match.
@@ -490,13 +512,14 @@ export default function (view) {
         closeEditor({ force: true });
         const warnings = (saved.warnings ?? []).map(issue => issue.message);
         await openSource(detail.sourceKey, provider, signal);
-        say([`${done} Revision ${saved.revision}.`, ...warnings].join(' '), warnings.length ? '' : 'success');
+        say([done, ...warnings].join(' '), warnings.length ? '' : 'success');
         loadList(signal);
     }
 
     async function deleteShared(signal) {
         const shared = current()?.shared;
-        if (!shared || !window.confirm(`Delete the shared ${common.providerName(provider)} match? Sync goes back to matching this ${detail.kind === 'Movie' ? 'movie' : 'season'} automatically.`)) return;
+        if (!shared || !(await ask({ title: `Delete the shared ${common.providerName(provider)} match?`, confirm: 'Delete match', danger: true,
+            message: `Sync goes back to matching this ${detail.kind === 'Movie' ? 'movie' : 'season'} automatically. Its history is kept.` }))) return;
         try {
             await common.json(`${state.routePath(base, detail.sourceKey, provider)}?expectedRevision=${shared.revision}`, { method: 'DELETE', signal });
         } catch (error) {
@@ -509,54 +532,67 @@ export default function (view) {
         }
         if (signal.aborted) return;
         await openSource(detail.sourceKey, provider, signal, { force: true });
-        say('Deleted.', 'success');
+        say(`Deleted the shared ${common.providerName(provider)} match.`, 'success');
         loadList(signal);
     }
 
     function drawHistory(entry) {
-        const items = [...(entry.history ?? [])].reverse().map(revision => {
+        const items = [...(entry.history ?? [])].reverse().map((revision, index) => {
             const item = common.element('li');
             const when = new Date(revision.createdUtc).toLocaleString();
-            const from = revision.promotedFrom ? ` from ${userNameOf(revision.promotedFrom.split(':')[0])}’s correction` : '';
-            item.append(common.element('strong', '', `r${revision.revision} · ${revision.action}${from}`), common.element('span', 'doki-help', ` ${revision.author}, ${when}`));
+            const from = revision.promotedFrom ? `, ${userNameOf(revision.promotedFrom.split(':')[0])}’s` : '';
+            item.append(common.element('strong', '', `${state.historyHeading(revision, index === 0 && !!entry.shared)}${from}`), common.element('span', 'doki-help', ` by ${revision.author}, ${when}`));
             const lines = common.element('ul', 'doki-help');
             lines.append(...editor.describeMapping(revision.mapping).map(line => common.element('li', '', line)));
             item.append(lines);
             return item;
         });
         find('#historyList').replaceChildren(...(items.length ? items : [common.element('li', 'doki-help', 'Nothing saved for this tracker yet.')]));
-        find('#historyCount').textContent = items.length ? `${items.length} ${items.length === 1 ? 'revision' : 'revisions'}` : 'None';
+        find('#historyCount').textContent = items.length ? `${items.length} ${items.length === 1 ? 'version' : 'versions'}` : 'None';
     }
 
     const userNameOf = id => users.find(user => user.Id.replaceAll('-', '') === String(id).replaceAll('-', ''))?.Name ?? 'a deleted user';
 
     function drawCorrections(entry) {
         const overrides = entry.overrides ?? [];
-        find('#correctionsShell').hidden = overrides.length === 0;
+        find('#correctionRows').hidden = overrides.length === 0;
         find('#correctionsCount').textContent = overrides.length ? String(overrides.length) : 'None';
         // Corrections open by themselves, since each one changes what a user syncs; an empty section stays closed.
         find('#correctionsSection').open = overrides.length > 0;
-        find('#correctionView').hidden = true;
         find('#correctionsNote').textContent = overrides.length
-            ? 'A user’s correction replaces the shared match for them alone. Promote one to make it the shared match.'
+            ? 'A user’s correction replaces the shared match for them alone. Make one shared to use it for everyone else too.'
             : 'Nobody has corrected this tracker’s match for themselves.';
+        // One row per user: who and which revision on the left, its actions on one line at the right, and the correction
+        // itself opening below the row when viewed.
         find('#correctionRows').replaceChildren(...overrides.map(override => {
-            const row = common.element('tr');
-            const actions = common.element('td');
-            const group = common.element('div', 'doki-actions');
-            for (const [action, text] of [['view-correction', 'View'], ['edit-correction', 'Edit'], ['promote-correction', 'Promote'], ['delete-correction', 'Delete']]) {
-                const button = common.element('button', 'doki-button', text);
+            const item = common.element('li', 'doki-correction');
+            item.dataset.user = override.userId;
+            const person = common.element('div', 'doki-correction-who');
+            const meta = common.element('span', 'doki-help', state.savedTimes(override.revision));
+            if (override.stale) {
+                const badge = common.element('span', 'doki-badge doki-badge-small', 'Shared match changed since');
+                badge.dataset.tone = 'warning';
+                meta.append(badge);
+            }
+            person.append(common.element('strong', 'doki-row-name', override.userName), meta);
+            const actions = common.element('div', 'doki-correction-actions');
+            const who = `${override.userName}’s correction`;
+            for (const [action, text, icon, label] of [['view-correction', 'View', 'eye', `View ${who}`], ['edit-correction', 'Edit', 'pencil', `Edit ${who}`],
+                ['promote-correction', 'Make shared', null, `Make ${who} the shared match`], ['delete-correction', 'Delete', null, `Delete ${who}`]]) {
+                const button = common.element('button', `doki-button doki-button-small${action === 'delete-correction' ? ' doki-button-danger' : ''}`);
+                if (icon) button.append(common.icon(icon));
+                button.append(text);
                 button.type = 'button';
                 button.dataset.action = action;
                 button.dataset.user = override.userId;
-                button.setAttribute('aria-label', `${text} ${override.userName}’s correction`);
-                group.append(button);
+                button.setAttribute('aria-label', label);
+                if (action === 'view-correction') button.setAttribute('aria-expanded', 'false');
+                actions.append(button);
             }
-            actions.append(group);
-            const revision = common.element('td', '', `r${override.revision}`);
-            if (override.stale) revision.append(' ', common.element('span', 'doki-badge', 'shared match changed since'));
-            row.append(common.element('td', 'doki-row-name', override.userName), revision, actions);
-            return row;
+            const view = common.element('div', 'doki-correction-view');
+            view.hidden = true;
+            item.append(person, actions, view);
+            return item;
         }));
     }
 
@@ -576,9 +612,16 @@ export default function (view) {
         openEditor(signal, { user, saved, opener });
     }
 
-    async function viewCorrection(user, signal) {
+    // Opens the correction below its row, or closes it again.
+    async function viewCorrection(user, button, signal) {
         const override = overrideOf(user);
-        if (!override) return;
+        const container = button.closest('.doki-correction')?.querySelector('.doki-correction-view');
+        if (!override || !container) return;
+        if (button.getAttribute('aria-expanded') === 'true') {
+            showingCorrection(button, override, false);
+            container.hidden = true;
+            return;
+        }
         let view;
         try {
             view = await common.json(state.routePath(base, 'users', user, detail.sourceKey, provider), { signal });
@@ -586,19 +629,27 @@ export default function (view) {
             if (!signal.aborted) say(await common.errorMessage(error), 'error');
             return;
         }
-        if (signal.aborted) return;
-        const container = find('#correctionView');
+        if (signal.aborted || !container.isConnected) return;
         const lines = common.element('ul');
         lines.append(...editor.describeMapping(view.mapping).map(line => common.element('li', '', line)));
-        container.replaceChildren(common.element('h4', '', `${override.userName}’s correction, r${view.revision}`), lines,
-            ...(view.note ? [common.element('p', 'doki-help', view.note)] : []));
+        const saved = common.element('p', 'doki-help', `Saved by ${view.updatedBy} on ${new Date(view.updatedUtc).toLocaleString()}.`);
+        container.replaceChildren(lines, ...(view.note ? [common.element('p', 'doki-help', `Note: ${view.note}`)] : []), saved);
         container.hidden = false;
+        showingCorrection(button, override, true);
+    }
+
+    // The View button says what it will do: an open eye to show the correction, a closed one and Hide to put it away.
+    function showingCorrection(button, override, open) {
+        button.replaceChildren(common.icon(open ? 'eye-off' : 'eye'), open ? 'Hide' : 'View');
+        button.setAttribute('aria-expanded', String(open));
+        button.setAttribute('aria-label', `${open ? 'Hide' : 'View'} ${override.userName}’s correction`);
     }
 
     async function promote(user, signal) {
         const override = overrideOf(user);
-        if (!override || !confirmLeave()) return;
-        if (!window.confirm(`Make ${override.userName}’s correction the shared ${common.providerName(provider)} match? It replaces the shared match for everyone without a correction, and ${override.userName}’s correction is removed.`)) return;
+        if (!override || !(await confirmLeave())) return;
+        if (!(await ask({ title: `Make ${override.userName}’s correction the shared match?`, confirm: 'Promote',
+            message: `It replaces the shared ${common.providerName(provider)} match for everyone without a correction of their own, and ${override.userName}’s correction is removed.` }))) return;
         let result;
         try {
             result = await common.json(state.routePath(base, 'overrides', user, detail.sourceKey, provider, 'promote'), { method: 'POST', signal,
@@ -615,13 +666,14 @@ export default function (view) {
         if (signal.aborted) return;
         await openSource(detail.sourceKey, provider, signal, { force: true });
         const others = result.differingOverrides ?? 0;
-        say(`Promoted to shared revision ${result.sharedRevision}.${others ? ` ${others} other ${others === 1 ? 'user’s correction differs' : 'users’ corrections differ'} from it.` : ''}`, 'success');
+        say(`${override.userName}’s correction is now the shared match.${others ? ` ${others} other ${others === 1 ? 'user’s correction differs' : 'users’ corrections differ'} from it.` : ''}`, 'success');
         loadList(signal);
     }
 
     async function deleteCorrection(user, signal) {
         const override = overrideOf(user);
-        if (!override || !window.confirm(`Delete ${override.userName}’s correction? They go back to the shared match, or to automatic matching.`)) return;
+        if (!override || !(await ask({ title: `Delete ${override.userName}’s correction?`, confirm: 'Delete correction', danger: true,
+            message: `${override.userName} goes back to ${current()?.shared ? 'the shared match' : 'automatic matching'} for ${common.providerName(provider)}.` }))) return;
         try {
             await common.json(`${state.routePath(base, 'users', user, detail.sourceKey, provider)}?expectedRevision=${override.revision}`, { method: 'DELETE', signal });
         } catch (error) {
@@ -677,7 +729,7 @@ export default function (view) {
         if (!orphan) return;
         if (!target) return common.status(find('#orphanStatus'), `Choose where ${orphan.title} belongs first.`, 'error');
         const title = orphan.candidates.find(candidate => candidate.sourceKey === target)?.title ?? 'that season';
-        if (!window.confirm(`Move every match and correction saved for ${orphan.title} to ${title}?`)) return;
+        if (!(await ask({ title: `Re-attach to ${title}?`, confirm: 'Re-attach', message: `Every match and correction saved for ${orphan.title} moves to ${title}.` }))) return;
         try {
             await common.json(`${state.routePath(base, 'orphans', sourceKey, 'reattach')}`, { method: 'POST', body: { targetSourceKey: target }, signal });
         } catch (error) {
@@ -685,13 +737,15 @@ export default function (view) {
             return;
         }
         if (signal.aborted) return;
-        common.status(find('#orphanStatus'), `Re-attached to ${title}.`, 'success');
+        common.status(find('#orphanStatus'), '');
+        common.toast(`Re-attached to ${title}.`);
         await Promise.all([loadOrphans(signal), loadList(signal)]);
     }
 
     async function deleteOrphan(sourceKey, signal) {
         const orphan = orphans.find(entry => entry.sourceKey === sourceKey);
-        if (!orphan || !window.confirm(`Delete every match, correction and revision saved for ${orphan.title}? This cannot be undone.`)) return;
+        if (!orphan || !(await ask({ title: `Delete the matches saved for ${orphan.title}?`, confirm: 'Delete', danger: true,
+            message: 'Every match, correction and revision saved for it is removed. This cannot be undone.' }))) return;
         try {
             await common.json(state.routePath(base, 'orphans', sourceKey), { method: 'DELETE', signal });
         } catch (error) {
@@ -699,12 +753,14 @@ export default function (view) {
             return;
         }
         if (signal.aborted) return;
-        common.status(find('#orphanStatus'), `Deleted the matches saved for ${orphan.title}.`, 'success');
+        common.status(find('#orphanStatus'), '');
+        common.toast(`Deleted the matches saved for ${orphan.title}.`);
         await loadOrphans(signal);
     }
 
     function openPicker(row) {
         const target = [...match.draft.ranges, ...match.draft.exceptions].find(item => item.key === row)?.target;
+        editor.placePicker(find('#matchEditor'), find('#entryPicker'), row);
         entryPicker.open(row, target?.title ?? detail.title.replace(/ · season \d+$/, ''));
     }
 

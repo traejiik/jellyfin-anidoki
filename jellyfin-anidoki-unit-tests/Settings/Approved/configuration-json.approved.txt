@@ -29,7 +29,8 @@
       "RewatchCompleted": false,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": false,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     },
     {
       "UserId": "33333333-3333-3333-3333-333333333333",
@@ -41,7 +42,8 @@
       "RewatchCompleted": true,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": true,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     }
   ],
   "ProviderApiAuth": [
@@ -71,6 +73,8 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": false,
   "DefaultTrackerThresholdPercent": 70,
+  "ToastSeconds": 5,
+  "NotificationSeconds": 6,
   "LogFileDebug": false,
   "updateNsfw": true,
   "authenticationLinkExpireTimeMinutes": 15,
@@ -110,7 +114,8 @@
       "RewatchCompleted": false,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": false,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     },
     {
       "UserId": "33333333-3333-3333-3333-333333333333",
@@ -122,7 +127,8 @@
       "RewatchCompleted": true,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": true,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     }
   ],
   "ProviderApiAuth": [
@@ -152,6 +158,8 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": false,
   "DefaultTrackerThresholdPercent": 70,
+  "ToastSeconds": 5,
+  "NotificationSeconds": 6,
   "LogFileDebug": false,
   "updateNsfw": true,
   "authenticationLinkExpireTimeMinutes": 15,
@@ -176,6 +184,8 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": true,
   "DefaultTrackerThresholdPercent": null,
+  "ToastSeconds": 5,
+  "NotificationSeconds": 6,
   "LogFileDebug": true,
   "updateNsfw": false,
   "authenticationLinkExpireTimeMinutes": 0,
@@ -200,6 +210,8 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": true,
   "DefaultTrackerThresholdPercent": null,
+  "ToastSeconds": 5,
+  "NotificationSeconds": 6,
   "LogFileDebug": true,
   "updateNsfw": false,
   "authenticationLinkExpireTimeMinutes": 0,

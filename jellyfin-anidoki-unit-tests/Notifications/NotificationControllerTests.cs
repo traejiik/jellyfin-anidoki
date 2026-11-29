@@ -2,6 +2,7 @@ using System;
 using System.Net;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Notifications;
+using jellyfin_anidoki.Settings;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
@@ -54,6 +55,7 @@ public class NotificationControllerTests {
         var result = await _controller.Read();
         Assert.That(result.Value, Is.Not.Null);
         Assert.That(result.Value!.Events, Is.Empty);
+        Assert.That(result.Value.DisplaySeconds, Is.EqualTo(MessageTiming.DefaultNotificationSeconds), "how long each notification stays rides along");
         Assert.That(_controller.Response.Headers.CacheControl.ToString(), Is.EqualTo("no-store"));
         _sessions.Verify(s => s.GetSessionByAuthenticationToken("fixture-token", null!, "127.0.0.1"), Times.Once);
     }

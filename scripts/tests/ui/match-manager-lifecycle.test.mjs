@@ -77,6 +77,18 @@ test('the picker searches, picks and closes, and Escape closes it', () => {
     assert.deepEqual([stopped, prevented], [1, 1]);
 });
 
+test('the picker open inside a row is left to its own listeners, not the editor’s', () => {
+    const container = new Fake('matchEditor'), picker = new Fake('entryPicker', container);
+    const { calls, handlers } = editorCalls();
+    bindEditor(container, picker, handlers, new AbortController().signal);
+    const query = Object.assign(new Fake('input', picker), { tagName: 'INPUT', value: 'Your Name', dataset: { field: 'picker-query' } });
+    container.dispatch('input', { target: query });
+    container.dispatch('click', { target: button(picker, 'close-picker') });
+    picker.dispatch('click', { target: button(picker, 'close-picker') });
+    container.dispatch('click', { target: button(container, 'add-range') });
+    assert.deepEqual(calls, [['close'], ['edit', 'add-range', null]], 'the query is no editor field, and close reaches the picker alone');
+});
+
 test('Escape on the dialog asks the page once, and the dialog never closes on its own', async () => {
     const dialog = new Fake('matchDialog');
     const lifetime = new AbortController();

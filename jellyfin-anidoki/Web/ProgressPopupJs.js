@@ -485,8 +485,11 @@ export function startProgressPopup(win = window, doc = document) {
         symbol.setAttribute('aria-hidden', 'true');
         const crumbs = node('nav', 'doki-popup-crumbs');
         crumbs.setAttribute('aria-label', 'Breadcrumb');
-        const crumb = node(isLibrary ? 'h2' : 'span', 'doki-popup-crumb', isLibrary ? 'Your anime' : 'AniDōki');
+        const crumb = node(isLibrary ? 'h2' : 'span', 'doki-popup-crumb', isLibrary ? 'Your anime' : undefined);
         crumb.setAttribute('aria-current', 'page');
+        // Until the series' name arrives (renderArtwork), its crumb is a placeholder bar.
+        if (!isLibrary)
+            crumb.append(skeletonTitle('doki-crumb-skeleton', 'Loading'));
         if (!isLibrary) {
             const back = button('doki-popup-library-back', 'Your anime');
             back.addEventListener('click', () => showLibrary(current), { signal });
@@ -536,10 +539,12 @@ export function startProgressPopup(win = window, doc = document) {
         const logo = node('img', 'doki-popup-logo');
         logo.alt = '';
         logo.hidden = true;
-        const title = node('h2', '', 'AniDōki');
+        // Until the series' name and logo arrive, a placeholder bar stands where the title will be; the heading keeps
+        // a name for screen readers meanwhile.
+        const title = node('h2', 'doki-sr-only', 'Loading series');
         title.id = 'dokiPopupTitle';
         title.setAttribute('tabindex', '-1');
-        titleBlock.append(logo, title);
+        titleBlock.append(logo, skeletonTitle('doki-title-skeleton'), title);
         const meta = node('p', 'doki-popup-meta');
         const seasonMenu = node('div', 'doki-popup-season-menu');
         seasonMenu.hidden = true;
@@ -589,8 +594,21 @@ export function startProgressPopup(win = window, doc = document) {
         main.append(titleBlock, meta, tabs, status, overview, matches);
         layout.append(side, main);
         body.append(hero, layout);
-        Object.assign(current, { crumb, unsaved, openOn, hero, poster, details, detailsSkeleton, seasons, logo, title, meta, seasonMenu, overview, matches, related, status });
+        dimOnScroll(body, hero, signal);
+        Object.assign(current, { crumb, unsaved, openOn, hero, layout, poster, details, detailsSkeleton, seasons, logo, title, meta, seasonMenu, overview, matches, related, status });
         mountLevel(current, header, body, title, transition);
+    }
+
+    // The content scrolls over a backdrop that stays still (ProgressPopup.css), so the backdrop dims as it does, as
+    // Jellyfin's item page dims its own, and text over it stays readable.
+    function dimOnScroll(body, hero, signal) {
+        let frame = 0;
+        const dim = () => {
+            frame = 0;
+            hero.style.opacity = String(1 - .75 * Math.min(1, body.scrollTop / 220));
+        };
+        body.addEventListener('scroll', () => { if (!frame) frame = win.requestAnimationFrame(dim); }, { signal, passive: true });
+        signal.addEventListener('abort', () => { if (frame) win.cancelAnimationFrame(frame); }, { once: true });
     }
 
     function mountLevel(current, header, body, title, transition) {
@@ -846,6 +864,8 @@ export function startProgressPopup(win = window, doc = document) {
                 return;
             current.overview.replaceChildren();
             current.matches.replaceChildren();
+            if (current.artworkId == null)
+                return showFailed(current);
             const retry = button('doki-button doki-popup-retry', 'Try again');
             retry.addEventListener('click', () => load(current), { signal });
             current.status.replaceChildren(node('p', 'doki-popup-error', "Couldn't load this series"), retry);
@@ -854,6 +874,26 @@ export function startProgressPopup(win = window, doc = document) {
                 panel.removeAttribute('aria-busy');
             current.detailsSkeleton.hidden = true;
         }
+    }
+
+    // Nothing about the series arrived, not even its name: rather than a page of placeholders, the body says so in its
+    // middle, as Your anime does with no trackers linked, and offers to try again.
+    function showFailed(current) {
+        const failed = node('div', 'doki-popup-failed');
+        failed.setAttribute('role', 'alert');
+        const retry = button('doki-button doki-popup-retry', 'Try again');
+        failed.append(node('strong', '', "Couldn't load this series"), node('p', '', 'Check that Jellyfin is reachable, then try again.'), retry);
+        showTitle(current, "Couldn't load this series");
+        current.layout.hidden = true;
+        current.layout.parentElement?.append(failed);
+        retry.addEventListener('click', () => {
+            failed.remove();
+            current.layout.hidden = false;
+            showLoadingTitle(current);
+            loadSummary(current);
+            load(current);
+        }, { signal: current.controller.signal });
+        retry.focus({ preventScroll: true });
     }
 
     function matchesSkeleton() {
@@ -953,8 +993,33 @@ export function startProgressPopup(win = window, doc = document) {
         renderMeta(current, view);
     }
 
+    // A placeholder bar for a title not loaded yet. label, when given, names it for screen readers.
+    function skeletonTitle(className, label) {
+        const bar = node('span', `doki-skeleton-line ${className}`);
+        if (label)
+            bar.append(node('span', 'doki-sr-only', label));
+        else
+            bar.setAttribute('aria-hidden', 'true');
+        return bar;
+    }
+
+    // Puts the title and crumb back to their placeholders, for another try at loading.
+    function showLoadingTitle(current) {
+        if (!current.title.parentElement?.querySelector('.doki-title-skeleton'))
+            current.title.parentElement?.insertBefore(skeletonTitle('doki-title-skeleton'), current.title);
+        current.title.textContent = 'Loading series';
+        current.crumb.replaceChildren(skeletonTitle('doki-crumb-skeleton', 'Loading'));
+    }
+
+    // Swaps the title's placeholder for text: the series' name, or what went wrong when the series could not be read.
+    function showTitle(current, text) {
+        current.title.parentElement?.querySelector('.doki-title-skeleton')?.remove();
+        current.crumb.textContent = text;
+        current.title.textContent = text;
+    }
+
     function renderArtwork(current, view) {
-        current.crumb.textContent = view.name;
+        showTitle(current, view.name);
         current.title.textContent = view.name;
         if (current.artworkId === view.id)
             return;
@@ -1074,7 +1139,13 @@ export function startProgressPopup(win = window, doc = document) {
             return;
         }
         current.seasons.replaceChildren(node('h3', 'doki-popup-box-title', 'Seasons'), seasonList(current, 'Seasons'));
-        current.seasons.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
+        // The chosen season is scrolled into view inside its list only; scrollIntoView would also scroll the popup's body.
+        const box = current.seasons.querySelector('.doki-popup-season-list'), chosen = box?.querySelector('[aria-selected=true]');
+        if (box && chosen) {
+            const top = chosen.offsetTop, bottom = top + chosen.offsetHeight;
+            if (top < box.scrollTop) box.scrollTop = top;
+            else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+        }
         // Below 900px the box becomes a "Season" menu: a button and a listbox, not a native select (D6).
         const row = selectedRow(current);
         const toggle = button('doki-popup-season-button');

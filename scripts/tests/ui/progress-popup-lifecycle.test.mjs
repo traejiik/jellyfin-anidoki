@@ -1532,3 +1532,30 @@ test('unavailable matches sort last and show one short list label with the full 
     assert.equal(unavailableRow.querySelector('.doki-library-progress'), null);
     popup.dispose();
 });
+
+test('the title is a placeholder until the series loads, and a series that cannot load says so in the middle', async () => {
+    const never = new Promise(() => {});
+    const loading = setup({ routes: { '/summary': () => never, 'progress/series/': () => never } });
+    await openPopup(loading);
+    const title = loading.doc.getElementById('dokiPopupTitle');
+    assert.ok(dialog(loading.doc).querySelector('.doki-title-skeleton'), 'a bar stands where the title will be');
+    assert.ok(title.classList.contains('doki-sr-only'));
+    assert.notEqual(title.textContent, 'AniDōki');
+
+    let reads = 0;
+    const failing = setup({ routes: { '/summary': () => ({ status: 500 }), 'progress/series/': () => ++reads === 1 ? { status: 500 } : { body: seriesView() } } });
+    await openPopup(failing);
+    await flush();
+    const panel = dialog(failing.doc);
+    const failed = panel.querySelector('.doki-popup-failed');
+    assert.equal(failed.getAttribute('role'), 'alert');
+    assert.match(textTree(failed), /Couldn't load this series/);
+    assert.equal(panel.querySelector('.doki-popup-layout').hidden, true, 'no page of placeholders behind it');
+    assert.equal(failing.doc.getElementById('dokiPopupTitle').textContent, "Couldn't load this series");
+    failed.querySelector('.doki-popup-retry').click();
+    assert.equal(panel.querySelector('.doki-popup-failed'), null);
+    assert.equal(panel.querySelector('.doki-popup-layout').hidden, false);
+    assert.ok(panel.querySelector('.doki-title-skeleton'), 'trying again shows the placeholder title again');
+    await flush();
+    assert.equal(failing.doc.getElementById('dokiPopupTitle').textContent, 'Cowboy Bebop');
+});

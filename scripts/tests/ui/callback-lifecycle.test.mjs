@@ -61,7 +61,7 @@ const BrowserAddress = 'https://browser.example.test';
 const LocalAddress = 'http://192.0.2.10:8096';
 
 async function setupAdmin(t, users = [], localLookup = async () => Response.json({ baseAddress: LocalAddress }), { configuration = {}, libraries = [] } = {}) {
-    const ids = ['TemplateConfigForm', 'configurationSummary', 'providerCards', 'userRows', 'userPanel', 'historyUser', 'adminHistory', 'defaultThreshold',
+    const ids = ['TemplateConfigForm', 'configurationSummary', 'providerCards', 'userRows', 'userPanel', 'historyUser', 'adminHistory', 'defaultThreshold', 'messageTimings',
         'saveStatus', 'refreshAccounts', 'useCurrent', 'useCurrentValue', 'useCurrentInUse', 'useLocal', 'useLocalValue', 'useLocalInUse', 'copyCallback', 'generalCallbackUrlInput',
         'addressCheck', 'addressStatus', 'testAnimeListSaveLocation', 'folderStatus', 'discardChanges',
         'apiUrl', 'saveChanges', 'navigationTabs', 'accountsRefreshStatus', 'accountsStatus',
