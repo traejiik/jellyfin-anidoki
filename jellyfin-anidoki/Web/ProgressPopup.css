@@ -669,16 +669,17 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     border-radius: var(--tjk-radius-pill); font-size: var(--doki-type-small); line-height: 1; white-space: nowrap;
 }
 .anidoki .doki-library-progress, .anidoki .doki-library-airing { background: rgb(16 16 22 / .72); backdrop-filter: blur(6px); }
-.anidoki .doki-library-progress { padding-inline: 11px 5px; font-weight: 600; }
+.anidoki .doki-library-progress { font-weight: 600; }
+.anidoki .doki-library-progress.has-badge { padding-inline: 11px 5px; }
 .anidoki .doki-library-untracked { padding-inline: 12px; font-size: var(--doki-type-caption); }
 .anidoki .doki-library-watched { font-weight: inherit; }
 .anidoki .doki-library-score { gap: 5px; background: var(--tjk-success); color: #101010; font-weight: 700; }
 .anidoki .doki-library-score .doki-popup-chip-icon { width: 13px; height: 13px; }
 .anidoki .doki-library-badge {
     display: inline-grid; box-sizing: border-box; place-items: center; min-width: 22px; height: 22px; padding-inline: 5px;
-    border-radius: var(--tjk-radius-sm); background: rgb(255 255 255 / .2); font-size: var(--doki-type-caption); font-weight: 700;
+    border-radius: var(--tjk-radius-sm); background: color-mix(in srgb, var(--doki-accent) 40%, #fff); color: #101010;
+    font-size: var(--doki-type-caption); font-weight: 700;
 }
-.anidoki .doki-library-badge.has-unlogged { background: color-mix(in srgb, var(--doki-accent) 40%, #fff); color: #101010; }
 .anidoki .doki-library-results.is-list .doki-library-card {
     display: grid; grid-template-columns: 68px minmax(0, 1fr) minmax(142px, 224px); align-items: center; gap: 20px; min-height: 96px;
     padding: 8px 12px 8px 8px; aspect-ratio: auto; background: transparent;
@@ -699,7 +700,6 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-library-results.is-list .doki-library-score .doki-popup-chip-icon { color: var(--tjk-success); }
 .anidoki .doki-library-results.is-list .doki-library-airing { background: var(--doki-ground); color: var(--doki-text); }
-.anidoki .doki-library-results.is-list .doki-library-badge:not(.has-unlogged) { background: var(--doki-ground); }
 .anidoki .doki-library-skeleton { min-height: 72px; aspect-ratio: 2 / 3; border-radius: var(--tjk-radius-lg); background: var(--doki-ground); }
 .anidoki .doki-library-results.is-list .doki-library-skeleton { aspect-ratio: auto; height: 96px; }
 .anidoki .doki-library-card.is-unavailable .doki-library-art { filter: grayscale(1) brightness(.62); }
