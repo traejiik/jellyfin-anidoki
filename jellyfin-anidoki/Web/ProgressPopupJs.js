@@ -1188,7 +1188,7 @@ export function startProgressPopup(win = window, doc = document) {
             const tracker = season?.trackers.find(item => item.provider === target.provider);
             if (!tracker?.matchRanges)
                 return [target];
-            const range = tracker.matchRanges.find(item => item.sourceStart <= row.firstEpisode && item.sourceEnd >= row.firstEpisode);
+            const range = tracker.matchRanges.find(item => item.sourceStart <= row.firstEpisode && (item.sourceEnd ?? Infinity) >= row.firstEpisode);
             return range ? [{ ...target, entry: range.entry }] : [];
         }) : [];
         const aniList = targets.find(target => target.provider === 'AniList');
@@ -1283,7 +1283,7 @@ export function startProgressPopup(win = window, doc = document) {
     }
 
     const matchOrigins = { Automatic: 'Automatic', Shared: 'Shared default', Personal: 'Your override' };
-    const matchEpisodes = (first, last) => first === last ? `Episode ${first}` : `Episodes ${first}–${last}`;
+    const matchEpisodes = (first, last) => last == null ? `Episodes ${first} onward` : first === last ? `Episode ${first}` : `Episodes ${first}–${last}`;
 
     function renderMatches(current) {
         const sourceKey = selectedRow(current)?.sourceKey;

@@ -82,6 +82,9 @@ export function sharedStatusLabel(status, providers) {
 // --- Seasons rows (D6) -------------------------------------------------------------------------------------
 
 const range = (first, last) => first === last ? `${first}` : `${first}–${last}`;
+/** An entry's episodes for a row label ("Ep 2+") or heading ("episodes 2 onward"); an open range has no last episode. */
+const shortSpan = (first, last) => last == null ? `${first}+` : range(first, last);
+const longSpan = (first, last) => last == null ? `${first} onward` : range(first, last);
 export const seasonName = number => number === null || number === undefined ? 'Movie' : number === 0 ? 'Specials' : `Season ${number}`;
 const first = entry => entry.firstEpisode ?? 1;
 
@@ -111,21 +114,42 @@ export function buildRows(view) {
                 heading: null, firstEpisode: start, lastEpisode: season.episodes.at(-1) ?? start, split: false });
             continue;
         }
+        // Spans come from the match, so an entry the library has no episodes of still gets its row.
         for (const entry of [...tracker.entries].sort((a, b) => first(a) - first(b))) {
-            const episodes = range(first(entry), entry.lastEpisode ?? first(entry));
-            rows.push({ key: `${season.sourceKey}:${first(entry)}`, sourceKey: season.sourceKey, season: season.season, label: `Ep ${episodes}`,
-                group: name, heading: `${name}, episodes ${episodes}: ${entry.title}`, firstEpisode: first(entry),
-                lastEpisode: entry.lastEpisode ?? first(entry), split: true });
+            const last = entry.lastEpisode ?? null;
+            rows.push({ key: `${season.sourceKey}:${first(entry)}`, sourceKey: season.sourceKey, season: season.season, label: `Ep ${shortSpan(first(entry), last)}`,
+                group: name, heading: `${name}, episodes ${longSpan(first(entry), last)}: ${entry.title}`, firstEpisode: first(entry),
+                lastEpisode: last, split: true });
         }
     }
     return rows;
 }
 
+const holds = (row, episode) => row.firstEpisode <= episode && episode <= (row.lastEpisode ?? Infinity);
+
+/**
+ * The default season's row; within a split season, the row of the first library episode not yet watched, else of the
+ * last one watched, else the first row holding a library episode.
+ */
 export function defaultRow(view, rows) {
-    return rows.find(row => row.sourceKey === view.defaultSeason) ?? rows[0] ?? null;
+    const season = view.seasons.find(item => item.sourceKey === view.defaultSeason);
+    const own = rows.filter(row => row.sourceKey === season?.sourceKey);
+    if (own.length < 2)
+        return own[0] ?? rows[0] ?? null;
+    const watched = new Set(season.watched ?? []);
+    const next = season.episodes.find(episode => !watched.has(episode));
+    const last = [...watched].sort((a, b) => b - a)[0];
+    const wanted = [next, last, ...season.episodes].filter(episode => episode != null);
+    for (const episode of wanted) {
+        const row = own.find(item => holds(item, episode));
+        if (row)
+            return row;
+    }
+    return own[0];
 }
 
-const covers = (entry, episode) => first(entry) <= episode && episode <= (entry.lastEpisode ?? Infinity);
+/** Whether an entry's span holds an episode. An entry with no span covers nothing, rather than every episode. */
+const covers = (entry, episode) => entry.firstEpisode != null && entry.firstEpisode <= episode && episode <= (entry.lastEpisode ?? Infinity);
 
 /** Each linked tracker's entry for a row, or why it has none. In the view's tracker order. */
 export function rowTargets(view, row) {
