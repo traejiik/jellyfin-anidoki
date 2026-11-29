@@ -31,7 +31,11 @@ export default async function (section, common, cache, signal) {
     let opened = null;
     const dirty = () => editing() && state.isDirty(match);
     const edited = () => editing() && JSON.stringify(match.draft) !== opened;
-    const confirmLeave = () => !edited() || window.confirm('Discard your changes to this match?');
+    // true, or a promise of the answer when there are changes to lose.
+    const confirmLeave = () => !edited() || ask({ title: 'Discard your changes?', message: 'Your changes to this match are not saved.', confirm: 'Discard', cancel: 'Keep editing', danger: true });
+    const ask = options => common.confirmDialog(section.closest('.anidoki') ?? section, options);
+    // Runs leave once the user has agreed to lose their changes; returns true at once when there are none.
+    const afterLeave = (force, leave) => force || !edited() ? leave() : Promise.resolve(confirmLeave()).then(agreed => agreed && leave());
     const current = () => (detail?.providers ?? []).find(entry => entry.provider === provider);
     const entryPicker = editor.createEntryPicker(find('#entryPicker'), {
         search: query => common.json(`${base}/entries?${new URLSearchParams({ provider, query })}`, { signal }),
@@ -82,20 +86,21 @@ export default async function (section, common, cache, signal) {
         find('#userDialogSummary').textContent = 'Which tracker entry each of your seasons syncs to.';
     }
 
-    // Back from a season to the list. Returns false when the user keeps their unsaved changes.
+    // Back from a season to the list. Returns false (or a promise of it) when the user keeps their unsaved changes.
     function backToList({ force = false } = {}) {
-        if (!force && !confirmLeave()) return false;
-        leaveEditor();
-        sourceRead++;
-        detail = null;
-        showList();
-        find('#userSourceRows').querySelectorAll('tr[aria-current]').forEach(row => row.removeAttribute('aria-current'));
-        loadList().then(() => {
-            const again = sourceOpener && find(`#userSourceRows button[data-source="${CSS.escape(sourceOpener.dataset.source)}"]`);
-            (again ?? find('#userSourceSearch')).focus();
-            sourceOpener = null;
+        return afterLeave(force, () => {
+            leaveEditor();
+            sourceRead++;
+            detail = null;
+            showList();
+            find('#userSourceRows').querySelectorAll('tr[aria-current]').forEach(row => row.removeAttribute('aria-current'));
+            loadList().then(() => {
+                const again = sourceOpener && find(`#userSourceRows button[data-source="${CSS.escape(sourceOpener.dataset.source)}"]`);
+                (again ?? find('#userSourceSearch')).focus();
+                sourceOpener = null;
+            });
+            return true;
         });
-        return true;
     }
 
     // Breadcrumbs: every level but the last goes back to it.
@@ -135,7 +140,8 @@ export default async function (section, common, cache, signal) {
         }, { signal });
         find('#userProviderTabs').addEventListener('click', event => {
             const tab = event.target.closest?.('[role="tab"]');
-            if (tab && tab.dataset.provider !== provider && confirmLeave()) selectProvider(tab.dataset.provider);
+            if (!tab || tab.dataset.provider === provider) return;
+            Promise.resolve(confirmLeave()).then(leave => { if (leave && !signal.aborted) selectProvider(tab.dataset.provider); });
         }, { signal });
         find('#userProviderTabs').addEventListener('keydown', event => {
             // Arrow keys move between tabs, as the ARIA tabs pattern expects.
@@ -347,10 +353,11 @@ export default async function (section, common, cache, signal) {
 
     // Back from the editor to the season.
     function cancelCorrection() {
-        if (!confirmLeave()) return false;
-        leaveEditor();
-        find('[data-action="correct"]').focus();
-        return true;
+        return afterLeave(false, () => {
+            leaveEditor();
+            find('[data-action="correct"]').focus();
+            return true;
+        });
     }
 
     // Drops the draft and shows the season again, saved or not.
@@ -379,17 +386,20 @@ export default async function (section, common, cache, signal) {
     }
 
     function closeDialog({ force = false } = {}) {
-        if (!shown || (!force && !confirmLeave())) return;
-        shown = false;
-        sourceRead++;
-        leaveEditor();
-        detail = null;
-        sourceOpener = null;
-        if (find('#userMatchDialog').open) find('#userMatchDialog').close();
-        if (listOpener?.isConnected) listOpener.focus();
-        listOpener = null;
-        // A sync may have run meanwhile, so the count is read again.
-        countProblems();
+        if (!shown) return;
+        return afterLeave(force, () => {
+            if (!shown) return;
+            shown = false;
+            sourceRead++;
+            leaveEditor();
+            detail = null;
+            sourceOpener = null;
+            if (find('#userMatchDialog').open) find('#userMatchDialog').close();
+            if (listOpener?.isConnected) listOpener.focus();
+            listOpener = null;
+            // A sync may have run meanwhile, so the count is read again.
+            countProblems();
+        });
     }
 
     function drawEditor() {
@@ -522,7 +532,8 @@ export default async function (section, common, cache, signal) {
         const entry = current();
         if (!entry?.personal) return;
         const back = entry.shared ? 'the shared match' : 'automatic matching';
-        if (!window.confirm(`Delete your ${common.providerName(provider)} correction and go back to ${back}?`)) return;
+        if (!(await ask({ title: `Delete your ${common.providerName(provider)} correction?`, confirm: 'Delete correction', danger: true,
+            message: `This season goes back to ${back}.` }))) return;
         try {
             await common.json(`${state.routePath(base, detail.sourceKey, provider)}?expectedRevision=${entry.personal.revision}`, { method: 'DELETE', signal });
         } catch (error) {

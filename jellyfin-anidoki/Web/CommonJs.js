@@ -207,6 +207,46 @@ export function showThemedDialog(dialog) {
     dialog.showModal();
 }
 
+/**
+ * Asks before something the user cannot take back, in a themed dialog in place of the browser's confirm. Resolves true
+ * when they choose confirm; Cancel, Escape or any other close resolves false. root is the page's .anidoki element, so the
+ * dialog takes its theme and sits outside any dialog the page already has open, whose Escape handling it must not reach.
+ * danger draws the confirm button as destructive. Focus starts on Cancel and returns to where it was.
+ */
+export function confirmDialog(root, { title, message, confirm, cancel = 'Cancel', danger = false }) {
+    const doc = root.ownerDocument;
+    const returnTo = doc.activeElement;
+    const dialog = element('dialog', 'doki-confirm');
+    dialog.setAttribute('role', 'alertdialog');
+    const body = element('div', 'doki-confirm-body');
+    const heading = element('h2', '', title);
+    heading.id = `doki-confirm-title-${Date.now().toString(36)}`;
+    const text = element('p', 'doki-help', message);
+    text.id = `${heading.id}-text`;
+    dialog.setAttribute('aria-labelledby', heading.id);
+    dialog.setAttribute('aria-describedby', text.id);
+    body.append(heading, text);
+    const footer = element('div', 'doki-confirm-footer');
+    const no = element('button', 'doki-button', cancel);
+    const yes = element('button', `doki-button ${danger ? 'doki-button-danger' : 'doki-button-primary'}`, confirm);
+    no.type = yes.type = 'button';
+    footer.append(no, yes);
+    dialog.append(body, footer);
+    root.append(dialog);
+    return new Promise(resolve => {
+        let answer = false;
+        no.addEventListener('click', () => dialog.close());
+        yes.addEventListener('click', () => { answer = true; dialog.close(); });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            if (returnTo?.isConnected) returnTo.focus();
+            resolve(answer);
+        }, { once: true });
+        showThemedDialog(dialog);
+        no.focus();
+    });
+}
+
 export function followThemeAccent(root, signal, win = window) {
     if (!root || !win.CSS?.supports)
         return;

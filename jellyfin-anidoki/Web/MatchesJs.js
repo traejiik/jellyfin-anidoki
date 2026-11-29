@@ -52,7 +52,9 @@ export default function (view) {
     let opened = null;
     const dirty = () => !!match && state.isDirty(match);
     const edited = () => !!match && JSON.stringify(match.draft) !== opened;
-    const confirmLeave = () => !edited() || window.confirm('Discard your changes to this match?');
+    // true, or a promise of the answer when there are changes to lose.
+    const confirmLeave = () => !edited() || ask({ title: 'Discard your changes?', message: 'Your changes to this match are not saved.', confirm: 'Discard', cancel: 'Keep editing', danger: true });
+    const ask = options => common.confirmDialog(find('.anidoki'), options);
 
     function bind(signal) {
         entryPicker = editor.createEntryPicker(find('#entryPicker'), {
@@ -85,7 +87,8 @@ export default function (view) {
         }, { signal });
         find('#providerTabs').addEventListener('click', event => {
             const tab = event.target.closest?.('[role="tab"]');
-            if (tab && tab.dataset.provider !== provider && confirmLeave()) selectProvider(tab.dataset.provider, signal);
+            if (!tab || tab.dataset.provider === provider) return;
+            Promise.resolve(confirmLeave()).then(leave => { if (leave && !signal.aborted) selectProvider(tab.dataset.provider, signal); });
         }, { signal });
         find('#providerTabs').addEventListener('keydown', event => {
             // Arrow keys move between tabs, as the ARIA tabs pattern expects.
@@ -237,9 +240,9 @@ export default function (view) {
         find('#matchDialog').querySelectorAll('[data-view]').forEach(node => { node.hidden = node.dataset.view !== name; });
     }
 
-    // Returns false when the user keeps their unsaved changes.
-    function closeDialog({ force = false } = {}) {
-        if (!closeEditor({ force, refocus: false })) return false;
+    // Resolves false when the user keeps their unsaved changes.
+    async function closeDialog({ force = false } = {}) {
+        if (!(await closeEditor({ force, refocus: false }))) return false;
         const dialog = find('#matchDialog');
         if (dialog.open) dialog.close();
         detail = null;
@@ -318,10 +321,11 @@ export default function (view) {
         previewDraft(signal);
     }
 
-    // Back from the editor to the season. Returns false when the user keeps their unsaved changes.
+    // Back from the editor to the season. Returns true when it closed at once; with changes to lose, a promise of
+    // whether the user let them go.
     function closeEditor({ force = false, refocus = true } = {}) {
         if (!match) return true;
-        if (!force && !confirmLeave()) return false;
+        if (!force && edited()) return Promise.resolve(confirmLeave()).then(leave => leave && closeEditor({ force: true, refocus }));
         match = null;
         editingFor = null;
         closePicker();
@@ -500,7 +504,8 @@ export default function (view) {
 
     async function deleteShared(signal) {
         const shared = current()?.shared;
-        if (!shared || !window.confirm(`Delete the shared ${common.providerName(provider)} match? Sync goes back to matching this ${detail.kind === 'Movie' ? 'movie' : 'season'} automatically.`)) return;
+        if (!shared || !(await ask({ title: `Delete the shared ${common.providerName(provider)} match?`, confirm: 'Delete match', danger: true,
+            message: `Sync goes back to matching this ${detail.kind === 'Movie' ? 'movie' : 'season'} automatically. Its history is kept.` }))) return;
         try {
             await common.json(`${state.routePath(base, detail.sourceKey, provider)}?expectedRevision=${shared.revision}`, { method: 'DELETE', signal });
         } catch (error) {
@@ -601,8 +606,9 @@ export default function (view) {
 
     async function promote(user, signal) {
         const override = overrideOf(user);
-        if (!override || !confirmLeave()) return;
-        if (!window.confirm(`Make ${override.userName}’s correction the shared ${common.providerName(provider)} match? It replaces the shared match for everyone without a correction, and ${override.userName}’s correction is removed.`)) return;
+        if (!override || !(await confirmLeave())) return;
+        if (!(await ask({ title: `Make ${override.userName}’s correction the shared match?`, confirm: 'Promote',
+            message: `It replaces the shared ${common.providerName(provider)} match for everyone without a correction of their own, and ${override.userName}’s correction is removed.` }))) return;
         let result;
         try {
             result = await common.json(state.routePath(base, 'overrides', user, detail.sourceKey, provider, 'promote'), { method: 'POST', signal,
@@ -625,7 +631,8 @@ export default function (view) {
 
     async function deleteCorrection(user, signal) {
         const override = overrideOf(user);
-        if (!override || !window.confirm(`Delete ${override.userName}’s correction? They go back to the shared match, or to automatic matching.`)) return;
+        if (!override || !(await ask({ title: `Delete ${override.userName}’s correction?`, confirm: 'Delete correction', danger: true,
+            message: `${override.userName} goes back to ${current()?.shared ? 'the shared match' : 'automatic matching'} for ${common.providerName(provider)}.` }))) return;
         try {
             await common.json(`${state.routePath(base, 'users', user, detail.sourceKey, provider)}?expectedRevision=${override.revision}`, { method: 'DELETE', signal });
         } catch (error) {
@@ -681,7 +688,7 @@ export default function (view) {
         if (!orphan) return;
         if (!target) return common.status(find('#orphanStatus'), `Choose where ${orphan.title} belongs first.`, 'error');
         const title = orphan.candidates.find(candidate => candidate.sourceKey === target)?.title ?? 'that season';
-        if (!window.confirm(`Move every match and correction saved for ${orphan.title} to ${title}?`)) return;
+        if (!(await ask({ title: `Re-attach to ${title}?`, confirm: 'Re-attach', message: `Every match and correction saved for ${orphan.title} moves to ${title}.` }))) return;
         try {
             await common.json(`${state.routePath(base, 'orphans', sourceKey, 'reattach')}`, { method: 'POST', body: { targetSourceKey: target }, signal });
         } catch (error) {
@@ -695,7 +702,8 @@ export default function (view) {
 
     async function deleteOrphan(sourceKey, signal) {
         const orphan = orphans.find(entry => entry.sourceKey === sourceKey);
-        if (!orphan || !window.confirm(`Delete every match, correction and revision saved for ${orphan.title}? This cannot be undone.`)) return;
+        if (!orphan || !(await ask({ title: `Delete the matches saved for ${orphan.title}?`, confirm: 'Delete', danger: true,
+            message: 'Every match, correction and revision saved for it is removed. This cannot be undone.' }))) return;
         try {
             await common.json(state.routePath(base, 'orphans', sourceKey), { method: 'DELETE', signal });
         } catch (error) {
