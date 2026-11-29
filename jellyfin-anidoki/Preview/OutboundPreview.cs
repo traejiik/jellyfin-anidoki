@@ -116,11 +116,15 @@ public sealed class OutboundPreview(
     }
 
     private async Task<IReadOnlyList<PreviewRow>> RowsFor(ProviderPass pass, bool applySavedMatches, CancellationToken cancellationToken) {
+        // Whether the library holds anything after the episode being synced; a file of several episodes counts to its last.
+        int reached = pass.Source.Item is Episode { IndexNumberEnd: int end } ? end : pass.Source.EpisodeNumber;
+        bool libraryHasMore = watchState.LastEpisode(pass.Source, userId) is not int last || last > reached;
         // D4: what an apply re-checks. The effective match is read here, not taken from the targets, so a match that
         // existed while applySavedMatches was off is recorded too.
         var season = new PreviewSeason(pass.Tracker.Name, pass.Source,
             matches.GetEffective(userId, pass.Tracker.Name, pass.Source.SourceKey, true)?.RecordedRevision, applySavedMatches,
-            WatchedFingerprint.Of(watchState.Watched(pass.Source, userId).Select(episode => episode.Number)));
+            WatchedFingerprint.Of(watchState.Watched(pass.Source, userId).Select(episode => episode.Number)),
+            libraryHasMore);
         if (pass.Failure is { } failure)
             return [season.FromOutcome(pass.Executor.ResolutionFailureOutcome(failure, pass.Source.SearchTitle))];
 

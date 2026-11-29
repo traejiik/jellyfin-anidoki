@@ -149,6 +149,30 @@ public class OutboundPreviewTests {
     }
 
     [Test]
+    public async Task ATrackerAheadOfEveryEpisodeTheLibraryHoldsIsLeftAlone() {
+        // One Piece: watched to 1180 on the tracker, files only to 1178 here, all of them watched.
+        Seed(24, Watching(14));
+
+        var (_, rows) = await RunPreview(new FixedWatchState(1, 2, 3, 4, 5, 6, 7, 8) { Last = 8 }, null, _harness.Library.Episode("Fixture Show", 1, 8));
+
+        AssertNothingWritten();
+        PreviewRow row = rows.Single();
+        Assert.That(row.Kind, Is.EqualTo(PreviewRowKind.NoChange));
+        Assert.That(row.Reason, Is.EqualTo(jellyfin_anidoki.Planning.ReductionCheck.AheadOfLibrary));
+        Assert.That(row.PlannedChange, Is.Null);
+        Assert.That(row.Selectable, Is.False);
+    }
+
+    [Test]
+    public async Task ATrackerAheadWhileTheLibraryHoldsLaterEpisodesIsStillOfferedAReduction() {
+        Seed(24, Watching(14));
+
+        var (_, rows) = await RunPreview(new FixedWatchState(1, 2, 3, 4, 5, 6, 7, 8) { Last = 12 }, null, _harness.Library.Episode("Fixture Show", 1, 8));
+
+        Assert.That(rows.Single().Kind, Is.EqualTo(PreviewRowKind.Reduction));
+    }
+
+    [Test]
     public async Task AnEntryAlreadyThereIsNoChange() {
         Seed(12, Watching(5));
 

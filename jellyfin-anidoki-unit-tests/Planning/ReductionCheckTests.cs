@@ -24,6 +24,17 @@ public class ReductionCheckTests {
     public void AFinishedOrDroppedEntryKeepsTheTrackersNumber(TrackerStatus status, string reason) =>
         Assert.That(ReductionCheck.Check(Read(status, 14), 8, AniList), Is.EqualTo(new KeepTrackerProgress(reason)));
 
+    [TestCase(TrackerStatus.Watching)]
+    [TestCase(TrackerStatus.OnHold)]
+    public void AnEntryAheadOfEverythingTheLibraryHoldsKeepsTheTrackersNumber(TrackerStatus status) =>
+        Assert.That(ReductionCheck.Check(Read(status, 14), 8, AniList, libraryHasMore: false),
+            Is.EqualTo(new KeepTrackerProgress(ReductionCheck.AheadOfLibrary)));
+
+    [Test]
+    public void ACompletedEntryKeepsItsOwnReasonWhateverTheLibraryHolds() =>
+        Assert.That(ReductionCheck.Check(Read(TrackerStatus.Completed, 14), 8, AniList, libraryHasMore: false),
+            Is.EqualTo(new KeepTrackerProgress(ReductionCheck.CompletedOnTracker)));
+
     [Test]
     public void APlanToWatchEntryWithProgressIsLeftAlone() =>
         Assert.That(ReductionCheck.Check(Read(TrackerStatus.PlanToWatch, 14), 8, AniList), Is.Null);
