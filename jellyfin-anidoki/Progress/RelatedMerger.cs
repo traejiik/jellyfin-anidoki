@@ -17,7 +17,8 @@ internal sealed record ProviderRelations(ApiName Provider, IReadOnlyList<Related
 
 /// <summary>
 /// Merges several trackers' related entries into one list. The first non-empty list is kept whole; a later tracker's
-/// entry is added only when it is not the same anime as one already kept from another tracker. Entries are compared on
+/// entry is added only when it is not the same anime as one already kept from another tracker. When it is, and the later
+/// tracker is AniList, AniList's entry takes the earlier one's place, so the link goes to AniList. Entries are compared on
 /// their cross IDs, and on their library hits only when one side has no ID, so two parts that map to one library season
 /// are both kept. ARM is asked only for Kitsu entries and AniList entries without a MAL ID, and only when two or more
 /// trackers listed entries.
@@ -47,9 +48,16 @@ public sealed class RelatedMerger(ArmClient arm, ILogger<RelatedMerger> logger) 
             int earlier = kept.Count;
             foreach (var relation in list.Relations) {
                 var own = ids[index++];
-                if (kept.Take(earlier).Any(other => SameAnime(other, relation.Entry, own)))
-                    continue;
-                kept.Add(new Kept(list.Provider, relation.Entry, own));
+                int same = kept.FindIndex(0, earlier, other => SameAnime(other, relation.Entry, own));
+                if (same < 0) {
+                    kept.Add(new Kept(list.Provider, relation.Entry, own));
+                } else if (list.Provider == ApiName.AniList) {
+                    // AniList's page is the one to link to; the entry keeps the place the earlier tracker gave it.
+                    var other = kept[same];
+                    var entry = relation.Entry.LibraryMatches.Count > 0 ? relation.Entry : relation.Entry with { LibraryMatches = other.Entry.LibraryMatches };
+                    kept[same] = new Kept(list.Provider, entry, new Ids(own.AniList ?? other.Ids.AniList, own.Mal ?? other.Ids.Mal,
+                        own.Kitsu ?? other.Ids.Kitsu, own.AniDb ?? other.Ids.AniDb));
+                }
             }
         }
         logger.LogDebug("Merged {Count} related entries", kept.Count);

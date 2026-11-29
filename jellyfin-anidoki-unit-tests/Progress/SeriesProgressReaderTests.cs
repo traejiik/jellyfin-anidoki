@@ -55,6 +55,30 @@ public class SeriesProgressReaderTests {
     }
 
     [Test]
+    public async Task AnEntryWithNoLibraryEpisodesKeepsTheSpanItsMatchGivesIt() {
+        _fixture.Shared(_fixture.SeasonTwo, Range(1, 12, A), Range(13, null, B));
+
+        SeasonTrackerContract row = (await _fixture.Read())!.Seasons[1].Trackers.Single();
+
+        Assert.That(row.Entries.Select(entry => (entry.Id, entry.FirstEpisode, entry.LastEpisode)),
+            Is.EqualTo(new[] { (A, (int?)1, (int?)12), (B, 13, null) }), "B covers episodes 13 onward though the library stops at 12");
+        Assert.That(row.MatchRanges.Select(range => (range.SourceStart, range.SourceEnd, range.TargetStart, range.TargetEnd, range.Entry.Id)),
+            Is.EqualTo(new[] { (1, (int?)12, 1, (int?)12, A), (13, null, 1, null, B) }));
+    }
+
+    [Test]
+    public async Task MatchRowsFollowTheRangesAndListTargetExceptionsOnTheirOwn() {
+        _fixture.Personal(_fixture.SeasonTwo, [Range(1, 10, A, 3)], [new TargetException(12, Target(C), 1), new jellyfin_anidoki.Matching.IgnoreException(11)]);
+
+        SeasonTrackerContract row = (await _fixture.Read())!.Seasons[1].Trackers.Single();
+
+        Assert.That(row.MatchRanges.Select(range => (range.SourceStart, range.SourceEnd, range.TargetStart, range.TargetEnd, range.Entry.Id)),
+            Is.EqualTo(new[] { (1, (int?)10, 3, (int?)12, A), (12, 12, 1, 1, C) }));
+        Assert.That(row.Entries.Select(entry => (entry.Id, entry.FirstEpisode, entry.LastEpisode)),
+            Is.EqualTo(new[] { (A, (int?)1, (int?)10), (C, 12, 12) }));
+    }
+
+    [Test]
     public async Task APersonalMatchWinsAndIsLabelledSo() {
         _fixture.Shared(_fixture.Match.Season, Range(1, 48, A));
         _fixture.Personal(_fixture.Match.Season, [Range(1, 24, B)]);

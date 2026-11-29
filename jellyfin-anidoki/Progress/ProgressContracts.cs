@@ -60,16 +60,18 @@ public sealed record SeasonTrackerContract(
     [property: JsonPropertyName("entries")] IReadOnlyList<EntryViewContract> Entries,
     [property: JsonPropertyName("matchRanges")] IReadOnlyList<MatchRangeView> MatchRanges);
 
+/// <summary>One range or target exception of a match, in source order. The ends are null for an open range, which follows an airing entry.</summary>
 public sealed record MatchRangeView(
     [property: JsonPropertyName("sourceStart")] int SourceStart,
-    [property: JsonPropertyName("sourceEnd")] int SourceEnd,
+    [property: JsonPropertyName("sourceEnd")] int? SourceEnd,
     [property: JsonPropertyName("targetStart")] int TargetStart,
-    [property: JsonPropertyName("targetEnd")] int TargetEnd,
+    [property: JsonPropertyName("targetEnd")] int? TargetEnd,
     [property: JsonPropertyName("entry")] EntryContract Entry);
 
 /// <summary>One tracker entry within a season, with the user's list state and how far Jellyfin says they are.</summary>
 /// <param name="TotalEpisodes">0 when the tracker does not know.</param>
-/// <param name="FirstEpisode">The first of the season's episodes that map to this entry, for "Ep 13–24".</param>
+/// <param name="FirstEpisode">The first of the season's episodes the match maps to this entry, for "Ep 13–24", whether or not the library has it.</param>
+/// <param name="LastEpisode">The last such episode; null when the entry's range is open.</param>
 /// <param name="Status">Null when the entry is not on the user's list.</param>
 /// <param name="Score">Raw 1–100; null when unrated or the tracker has no scores.</param>
 /// <param name="JellyfinProgress">The entry's own episode the user has reached in Jellyfin; 0 when nothing mapped to it is watched.</param>

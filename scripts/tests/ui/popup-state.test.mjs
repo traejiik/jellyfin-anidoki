@@ -75,6 +75,31 @@ test('rows follow the tracker that splits a season', () => {
     assert.deepEqual(targets.map(target => [target.provider, target.entry.id, target.state]), [['AniList', 2, 'ok'], ['Kitsu', 9, 'ok']]);
 });
 
+// JoJo season 6 on AniList: 1st STAGE is episode 1, 2nd–3rd STAGE is episode 2 onward; the library has only 9–11.
+const stagesView = () => view([season(6, [
+    seasonTracker('AniList', [entry(1, { title: '1st STAGE', firstEpisode: 1, lastEpisode: 1, totalEpisodes: 1 }),
+        entry(2, { title: '2nd - 3rd STAGE', firstEpisode: 2, lastEpisode: null, totalEpisodes: 0 })]),
+    seasonTracker('Mal', [entry(3, { title: 'Steel Ball Run', firstEpisode: 1, lastEpisode: null, totalEpisodes: 0 })])
+], { episodes: [9, 10, 11], watched: [9] })], [account('AniList'), account('Mal', 'Point10')], { defaultSeason: 'series:s6' });
+
+test('an entry the library has no episodes of keeps its row, and an open range reads as onward', () => {
+    const data = stagesView(), rows = buildRows(data);
+    assert.deepEqual(rows.map(row => [row.label, row.firstEpisode, row.lastEpisode]), [['Ep 1', 1, 1], ['Ep 2+', 2, null]]);
+    assert.equal(rows[1].heading, 'Season 6, episodes 2 onward: 2nd - 3rd STAGE');
+    assert.deepEqual(rowTargets(data, rows[1]).map(target => [target.provider, target.entry.id]), [['AniList', 2], ['Mal', 3]],
+        'episode 9 is in 2nd - 3rd STAGE, not 1st STAGE');
+});
+
+test('a split season opens on the row of the next library episode to watch', () => {
+    const data = stagesView();
+    assert.equal(defaultRow(data, buildRows(data)).label, 'Ep 2+');
+});
+
+test('an entry with no span covers no episode', () => {
+    const data = view([season(1, [seasonTracker('AniList', [entry(1, { firstEpisode: null, lastEpisode: null }), entry(2, { firstEpisode: 1, lastEpisode: 12 })])])]);
+    assert.equal(rowTargets(data, { sourceKey: 'series:s1', firstEpisode: 5 })[0].entry.id, 2);
+});
+
 test('a movie has one row and no seasons box', () => {
     const movie = view([season(null, [seasonTracker('AniList', [entry(5, { totalEpisodes: 1, firstEpisode: null, lastEpisode: null })])],
         { sourceKey: 'movie:m', episodes: [1] })], undefined, { isMovie: true });

@@ -134,8 +134,17 @@ public class SourceIdResolverTests {
         var movie = new LibraryFixture().Movie("Fixture Movie",
             new Dictionary<string, string> { ["AniDB"] = "313", ["Shoko Series"] = "1", ["Tmdb"] = "603", ["Imdb"] = "tt0133093" });
 
-        Assert.That(MovieAniDbCheck.For(movie, _index), Is.EqualTo(new MovieAniDbCheck(MovieAniDbVerdict.Trusted, 313)),
-            "a Shoko movie keeps the anime-list lookup it had");
+        Assert.That(MovieAniDbCheck.For(movie, _index), Is.EqualTo(new MovieAniDbCheck(MovieAniDbVerdict.Trusted, 313)));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task AShokoMovieTheAnimeListDoesNotKnowIsLookedUpByItsAniDbId(bool idsOnly) {
+        SourceIds ids = await Resolve(new Dictionary<string, string> { ["AniDB"] = "11829", ["Shoko Series"] = "1", ["Tmdb"] = "372058" }, idsOnly);
+
+        Assert.That((ids.Ids.Anilist, ids.Ids.MyAnimeList, ids.Ids.Kitsu, ids.Problem), Is.EqualTo(((int?)21, (int?)20, (int?)11, (string?)null)));
+        Assert.That(_requests, Has.Count.EqualTo(1));
+        Assert.That(_requests[0].Query, Does.Contain("source=anidb").And.Contain("id=11829"));
     }
 
     [Test]

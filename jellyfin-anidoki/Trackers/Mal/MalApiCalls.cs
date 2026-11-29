@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -9,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Auth;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Settings;
 using MediaBrowser.Controller;
 using Microsoft.AspNetCore.Http;
@@ -144,11 +146,15 @@ public class MalApiCalls {
         Anime_id
     }
 
+    private const int ListPageSize = 1000;
+
     public async Task<List<UserAnimeListData>?> GetUserAnimeList(Status? status = null, Sort? sort = null, int? idSearch = null, bool wholeList = false) {
         UrlBuilder url = new UrlBuilder {
             Base = $"{ApiUrl}/users/@me/animelist"
         };
 
+        // MAL pages 10 entries at a time unless asked; 1000 is its maximum, so most lists take one request.
+        url.Parameters.Add(new KeyValuePair<string, string>("limit", ListPageSize.ToString()));
         url.Parameters.Add(new KeyValuePair<string, string>("fields", wholeList ? "list_status,num_episodes,status" : "list_status,num_episodes"));
 
         if (status != null) {
@@ -160,6 +166,7 @@ public class MalApiCalls {
         }
 
         string? builtUrl = url.Build();
+        long started = Stopwatch.GetTimestamp();
         List<UserAnimeListData> entries = new List<UserAnimeListData>();
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var endpoint = new Uri(url.Base);
@@ -203,7 +210,7 @@ public class MalApiCalls {
             }
         }
 
-        _logger.LogDebug("({Provider}) Read {Count} anime list entries", ApiName.Mal, entries.Count);
+        _logger.LogDebug("({Provider}) Read {Count} anime list entries in {ElapsedMs} ms", ApiName.Mal, entries.Count, LogText.ElapsedMs(started));
         return entries.ToList();
     }
 

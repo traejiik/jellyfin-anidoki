@@ -94,30 +94,36 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
         return new SeasonTrackerContract(tracker.Name, resolved.Origin, resolved.Unresolved, null, Entries(resolved, watched), MatchRanges(resolved));
     }
 
-    internal static IReadOnlyList<MatchRangeView> MatchRanges(SeasonMatch resolved) {
-        if (resolved.Match is not { } match)
-            return [];
+    /// <summary>
+    /// The match's episodes as runs that map to consecutive episodes of one entry, exceptions applied, whether or not the
+    /// library has them. A run that reaches into an open range stays open: its ends are null.
+    /// </summary>
+    internal static IReadOnlyList<MatchRangeView> MatchRanges(SeasonMatch resolved) => Runs(resolved).Select(run => run.View).ToList();
 
-        var ranges = new List<MatchRangeView>();
-        EntryRef? previous = null;
-        foreach (int episode in resolved.Source.Episodes.Order()) {
+    private static List<(EntryRef Entry, MatchRangeView View)> Runs(SeasonMatch resolved) {
+        var runs = new List<(EntryRef Entry, MatchRangeView View)>();
+        if (resolved.Match is not { } match)
+            return runs;
+        var starts = match.Ranges.Select(range => range.SourceStart).Concat(match.Exceptions.Select(exception => exception.SourceEpisode)).ToList();
+        if (starts.Count == 0)
+            return runs;
+        int last = match.Ranges.Select(range => range.SourceEnd ?? range.SourceStart).Concat(starts).Max();
+        for (int episode = starts.Min(); episode <= last; episode++) {
             if (RangeResolver.Map(match, episode) is not MappedEpisode mapped)
                 continue;
-
             MatchTarget target = mapped.Target;
-            int targetEpisode = mapped.TargetEpisode;
-            if (ranges.Count > 0 && previous == target.Entry && ranges[^1] is { } last &&
-                episode - 1 == last.SourceEnd && targetEpisode - 1 == last.TargetEnd) {
-                ranges[^1] = last with { SourceEnd = episode, TargetEnd = targetEpisode };
+            if (runs.Count > 0 && runs[^1] is var (entry, view) && entry == target.Entry
+                && episode - 1 == view.SourceEnd && mapped.TargetEpisode - 1 == view.TargetEnd) {
+                runs[^1] = (entry, view with { SourceEnd = episode, TargetEnd = mapped.TargetEpisode });
                 continue;
             }
-
             string title = resolved.Entries.GetValueOrDefault(target.Entry)?.Titles?.Main ?? target.Title;
-            ranges.Add(new MatchRangeView(episode, episode, targetEpisode, targetEpisode, EntryContract.From(target.Entry, title)));
-            previous = target.Entry;
+            runs.Add((target.Entry, new MatchRangeView(episode, episode, mapped.TargetEpisode, mapped.TargetEpisode, EntryContract.From(target.Entry, title))));
         }
-
-        return ranges;
+        if (runs.Count > 0 && match.Ranges.FirstOrDefault(range => range.SourceEnd == null) is { } open && runs[^1].View.SourceEnd == last
+            && open.Contains(last) && runs[^1].Entry == open.Target.Entry)
+            runs[^1] = (runs[^1].Entry, runs[^1].View with { SourceEnd = null, TargetEnd = null });
+        return runs;
     }
 
     internal static IReadOnlyList<EntryViewContract> Entries(SeasonMatch resolved, IReadOnlyList<WatchedEpisode> watched) {
@@ -125,15 +131,16 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
             return [];
         var reached = ProgressAggregator.ForWholeSeason(match, watched.Select(episode => episode.Number), resolved.Entries)
             .ToDictionary(progress => progress.Target.Entry, progress => progress.Progress);
-        var spans = new Dictionary<EntryRef, (int First, int Last)>();
-        foreach (int episode in resolved.Source.Episodes) {
-            if (RangeResolver.Map(match, episode) is not MappedEpisode mapped)
-                continue;
-            spans[mapped.Target.Entry] = spans.TryGetValue(mapped.Target.Entry, out var span) ? (Math.Min(span.First, episode), Math.Max(span.Last, episode)) : (episode, episode);
+        // The span is the match's, so an entry shows the episodes it covers even when the library lacks them.
+        var spans = new Dictionary<EntryRef, (int First, int? Last)>();
+        foreach (var (entry, view) in Runs(resolved)) {
+            spans[entry] = spans.TryGetValue(entry, out var span)
+                ? (Math.Min(span.First, view.SourceStart), span.Last is int end && view.SourceEnd is int next ? Math.Max(end, next) : null)
+                : (view.SourceStart, view.SourceEnd);
         }
         return match.Targets.Select(target => {
             EntryState? state = resolved.Entries.GetValueOrDefault(target.Entry);
-            (int First, int Last)? span = spans.TryGetValue(target.Entry, out var found) ? found : null;
+            (int First, int? Last)? span = spans.TryGetValue(target.Entry, out var found) ? found : null;
             return new EntryViewContract(target.Entry.Id, target.Entry.AlternativeId, state?.Titles?.Main ?? target.Title, state?.TotalEpisodes ?? 0,
                 span?.First, span?.Last, state?.List?.Status, state?.List?.Progress, state?.List?.Score, state?.List?.Rewatching == true,
                 reached.GetValueOrDefault(target.Entry));

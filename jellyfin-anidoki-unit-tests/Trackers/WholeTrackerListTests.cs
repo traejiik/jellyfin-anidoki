@@ -70,6 +70,10 @@ public class WholeTrackerListTests {
             Assert.That(result[1].NextAiringAtUtc, Is.EqualTo(provider == ApiName.AniList ? DateTimeOffset.FromUnixTimeSeconds(2000000000) : (DateTimeOffset?)null));
         }
         Assert.That(sent, Has.Count.EqualTo(provider == ApiName.Mal ? 2 : 3));
+        if (provider == ApiName.Mal) {
+            Assert.That(sent[0].Uri?.Query, Does.Contain("limit=1000"), "MAL's default page is 10 entries");
+            Assert.That(sent[1].Uri?.Query, Does.Contain("offset=100"), "the next link is followed as given");
+        }
         if (provider == ApiName.Kitsu)
             Assert.That(Uri.UnescapeDataString(sent[^1].Uri?.Query ?? ""), Does.Contain("page[offset]=2"));
         Assert.That(sent.All(request => request.Uri?.Query.Contains("filter[status]", StringComparison.OrdinalIgnoreCase) != true

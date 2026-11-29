@@ -216,10 +216,14 @@ export function createPopupLibrary({ root, state, title, node, button, chip, ima
             ratio.append(node('strong', 'doki-library-watched', count));
             if (total)
                 ratio.append(node('span', 'doki-library-total', '/' + total));
-            const badge = node('span', 'doki-library-badge', String(row.episodeCount));
-            badge.classList.toggle('has-unlogged', model.unlogged > 0);
-            badge.title = [libraryCount, unlogged].filter(Boolean).join(', ');
-            progress.append(ratio, badge);
+            progress.append(ratio);
+            // One meaning: library episodes past the tracker's progress. Caught up shows the progress alone.
+            if (model.unlogged > 0) {
+                const badge = node('span', 'doki-library-badge', '+' + model.unlogged);
+                badge.title = [libraryCount, unlogged].join(', ');
+                progress.classList.add('has-badge');
+                progress.append(badge);
+            }
             statsLine.append(progress);
         } else if (!unavailable) {
             statsLine.append(node('span', 'doki-library-progress doki-library-untracked', model.status));

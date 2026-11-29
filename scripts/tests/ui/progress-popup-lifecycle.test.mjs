@@ -1266,6 +1266,24 @@ const libraryView = (selectedProvider = 'AniList', title = 'Cowboy Bebop') => ({
         matchState: 'OnList', status: 'Watching', progress: 3, totalEpisodes: 26, episodeCount: 6, unloggedLibraryCount: 3 }] : []
 });
 
+test('a card badge counts only library episodes past the tracker progress and is hidden at none', async () => {
+    const caughtUp = { ...libraryView().rows[0], itemId: '00000000-0000-0000-0000-0000000000c2', title: 'Caught Up', unloggedLibraryCount: 0 };
+    const env = setup({ href: 'http://jf/web/index.html?anidoki=library#/home', routes: {
+        '/library': () => ({ body: { ...libraryView(), rows: [libraryView().rows[0], caughtUp] } })
+    } });
+    const popup = startProgressPopup(env.win, env.doc);
+    await flush();
+    const [behind, current] = dialog(env.doc).querySelectorAll('.doki-library-card');
+    const badge = behind.querySelector('.doki-library-progress .doki-library-badge');
+    assert.equal(badge.textContent, '+3');
+    assert.equal(badge.title, '6 episodes in your Jellyfin library for this match, 3 not yet logged');
+    assert.equal(current.querySelector('.doki-library-badge'), null);
+    assert.equal(current.querySelector('.doki-library-watched').textContent, '3');
+    assert.equal(current.querySelector('.doki-library-progress').classList.contains('has-badge'), false);
+    assert.equal(behind.querySelector('.doki-library-progress').classList.contains('has-badge'), true);
+    popup.dispose();
+});
+
 test('library deep link opens a card in the same dialog and Back restores its view and focus', async () => {
     const env = setup({ href: 'http://jf/web/index.html?anidoki=library#/home', routes: {
         '/library': () => ({ body: libraryView() })
