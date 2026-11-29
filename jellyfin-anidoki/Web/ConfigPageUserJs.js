@@ -140,8 +140,31 @@ export default function (view, host = view) {
         const visible = [...new Set([...available, 'Kitsu', 'Annict', ...connected()])];
         common.renderAccounts(find('#linkedAccounts'), { linked: connected(), visible, userName: 'your account', summaries: summaries(), action: (kind, provider, credentials) => accountAction(kind, provider, credentials, signal) }, signal);
         for (const provider of connected()) if (!available.includes(provider) && !['Kitsu', 'Annict'].includes(provider)) find('#linkedAccounts').append(common.element('p', 'doki-help', `${common.providerName(provider)} is linked, but the server’s app setup is incomplete. Ask your administrator to check it.`));
+        renderDefaultTracker(signal);
         find('#RewatchCompleted').disabled = cache.busy || unsupportedRewatch();
         find('#rewatchHelp').textContent = unsupportedRewatch() ? 'Your linked trackers (Simkl / Annict) do not support this option. Its saved value is preserved.' : 'Automatically treat completed titles as rewatches. Simkl and Annict do not support this option.';
+    }
+    // With two or more trackers linked, the one Your anime opens on and the popup and lists show first, at the end of the
+    // account rows. Saved with the page.
+    function renderDefaultTracker(signal) {
+        const linked = connected(), container = find('#linkedAccounts');
+        container.querySelector('.doki-default-tracker')?.remove();
+        if (linked.length < 2) return;
+        const row = common.element('div', 'doki-setting-row doki-default-tracker');
+        const text = common.element('div', 'doki-setting-text');
+        const title = common.element('strong', '', 'Default tracker'); title.id = 'doki-default-tracker-title';
+        const help = common.element('span', 'doki-help', 'Your anime opens on it, and the series popup and match lists show it first.'); help.id = 'doki-default-tracker-help';
+        text.append(title, help);
+        const select = common.element('select', 'doki-input doki-setting-select');
+        select.id = 'doki-default-tracker'; select.setAttribute('aria-labelledby', title.id); select.setAttribute('aria-describedby', help.id);
+        select.add(new Option(`First linked (${common.providerName(linked[0])})`, ''));
+        [...linked].sort(common.trackerComparer(null)).forEach(key => select.add(new Option(common.providerName(key), key)));
+        // A saved default that is no longer linked reads as the fallback; its value is kept until the user picks another.
+        select.value = linked.includes(cache.draft.DefaultTracker) ? cache.draft.DefaultTracker : '';
+        select.disabled = cache.busy;
+        select.addEventListener('change', () => { cache.draft.DefaultTracker = select.value || null; updateDirty(); }, { signal });
+        row.append(text, select);
+        container.append(row);
     }
     // Last update and attention per linked tracker. Without them (still loading, or the read failed) the rows show neither.
     function summaries() {

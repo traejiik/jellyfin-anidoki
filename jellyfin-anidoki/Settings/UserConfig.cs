@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Serialization;
 using System.Xml.Serialization;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Trackers;
 
 namespace jellyfin_anidoki.Settings;
 
@@ -77,4 +78,10 @@ public class UserEditableConfig {
     /// admin's <see cref="PluginConfiguration.DefaultTrackerThresholdPercent"/>.
     /// </summary>
     public int? TrackerThresholdPercent { get; set; }
+
+    /// <summary>
+    /// The tracker Your anime opens on, and that the series popup and the lists show first. Null, or a tracker that is
+    /// not linked, falls back to the first one linked (<see cref="TrackerOrder"/>).
+    /// </summary>
+    public ApiName? DefaultTracker { get; set; }
 }

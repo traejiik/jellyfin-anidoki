@@ -268,9 +268,11 @@ export default async function (section, common, cache, signal) {
         if (fromShortcut)
             find('#userDialogTitle').focus();
         find('#userSourceRows').querySelectorAll('tr[data-source]').forEach(row => row.toggleAttribute('aria-current', row.dataset.source === sourceKey));
-        // Trackers in the order Settings lists them; open the one asked for, else one with a correction, else the first.
-        const order = common.providers.map(entry => entry.key);
-        detail.providers = [...(detail.providers ?? [])].sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
+        // The user's default tracker first, then the order Settings lists them; open the one asked for, else one with a
+        // correction, else the default.
+        const linked = cache.saved?.ConnectedProviders ?? cache.saved?.connectedProviders ?? [];
+        const first = common.trackerComparer(common.preferredTracker(cache.saved?.DefaultTracker, linked));
+        detail.providers = [...(detail.providers ?? [])].sort((a, b) => first(a.provider, b.provider));
         const next = detail.providers.find(entry => entry.provider === selected) ?? detail.providers.find(entry => entry.personal) ?? detail.providers[0];
         await selectProvider(next?.provider ?? null, { force });
     }

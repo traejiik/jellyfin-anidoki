@@ -26,6 +26,9 @@ public interface IMatchTrackers {
     /// <summary>Each linked provider and the link's generation (D1).</summary>
     IReadOnlyDictionary<ApiName, Guid> Links(Guid userId);
 
+    /// <summary>The user's linked providers, their default first (<see cref="TrackerOrder"/>).</summary>
+    IReadOnlyList<ApiName> Order(Guid userId);
+
     /// <summary>For titles, totals and relations, never list state: the requester's own link, else any linked user's.</summary>
     /// <returns>Null when no user on this server can read the provider.</returns>
     CatalogueTracker? ForCatalogue(Guid requester, ApiName provider);
@@ -44,6 +47,8 @@ internal sealed class MatchTrackers(IHttpClientFactory httpClientFactory, ILogge
         (Users.FirstOrDefault(config => config.UserId == userId)?.UserApiAuth ?? [])
             .GroupBy(link => link.Name)
             .ToDictionary(group => group.Key, group => group.First().ConnectionGeneration);
+
+    public IReadOnlyList<ApiName> Order(Guid userId) => TrackerOrder.For(Users.FirstOrDefault(config => config.UserId == userId));
 
     public CatalogueTracker? ForCatalogue(Guid requester, ApiName provider) {
         if (ForOwner(requester, provider) is { } own)

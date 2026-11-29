@@ -68,7 +68,13 @@ export default function (view) {
     // previewRun.apply is the apply of its rows, once there is one.
     let lifetime, common, previewState, users = [], config, busy = false, lastRun, previewRun;
     const find = selector => view.querySelector(selector);
-    const links = () => (config?.UserConfig?.find(user => user.UserId === find('#selectSyncUser').value)?.UserApiAuth ?? []).map(auth => auth.Name);
+    // The user's trackers with their default first (common.preferredTracker), so it is the one picked to start with.
+    const links = () => {
+        const user = config?.UserConfig?.find(item => item.UserId === find('#selectSyncUser').value);
+        const linked = [...new Set((user?.UserApiAuth ?? []).map(auth => auth.Name))];
+        const lead = common.preferredTracker(user?.DefaultTracker, linked);
+        return lead ? [lead, ...linked.filter(key => key !== lead)] : linked;
+    };
     const options = () => ({ userId: find('#selectSyncUser').value, provider: find('#selectSyncProvider').value, trackers: find('#selectSyncTrackers').value,
         syncAction: find('input[name="syncAction"]:checked').value, completed: find('#completedStatus').checked, watching: find('#watchingStatus').checked });
     const dialog = () => find('#previewDialog');

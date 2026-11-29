@@ -138,6 +138,11 @@
 .anidoki .doki-panel-body { grid-row: 2; }
 .anidoki .doki-panel-body > .doki-check { margin-bottom: 12px; }
 .anidoki .doki-panel-feedback { grid-row: 3; }
+/* The last account needs no line under it: the panel ends there, or the default tracker draws its own line above it. An
+   empty status line would only add a gap. */
+.anidoki #linkedAccounts > .doki-account-row:not(:has(~ .doki-account-row)) { border-bottom: 0; padding-bottom: 0; }
+.anidoki #linkedAccounts > .doki-default-tracker { margin-top: 16px; padding-block: 16px 0; border-top: 1px solid var(--doki-edge); }
+.anidoki .doki-accounts-panel > .doki-panel-feedback:empty { display: none; }
 .anidoki .doki-refresh-status { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 26px; width: 26px; height: 26px; border: 1px solid currentColor; border-radius: 50%; color: var(--tjk-success); background: color-mix(in srgb, var(--tjk-success) 15%, transparent); }
 .anidoki .doki-refresh-status svg { width: 16px; height: 16px; }
 .anidoki .doki-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }

@@ -29,7 +29,8 @@
       "RewatchCompleted": false,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": false,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     },
     {
       "UserId": "33333333-3333-3333-3333-333333333333",
@@ -41,7 +42,8 @@
       "RewatchCompleted": true,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": true,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     }
   ],
   "ProviderApiAuth": [
@@ -110,7 +112,8 @@
       "RewatchCompleted": false,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": false,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     },
     {
       "UserId": "33333333-3333-3333-3333-333333333333",
@@ -122,7 +125,8 @@
       "RewatchCompleted": true,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": true,
-      "TrackerThresholdPercent": null
+      "TrackerThresholdPercent": null,
+      "DefaultTracker": null
     }
   ],
   "ProviderApiAuth": [

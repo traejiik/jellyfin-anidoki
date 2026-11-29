@@ -11,6 +11,13 @@ export const providers = [
     { key: 'Simkl', name: 'Simkl', initials: 'SK' }
 ];
 export const providerName = key => providers.find(p => p.key === key)?.name ?? key;
+// A user's default tracker: the one they chose while it is linked, else the first they linked. linked is in link order.
+export const preferredTracker = (chosen, linked = []) => linked.includes(chosen) ? chosen : linked[0] ?? null;
+// Sorts tracker keys with lead first and the rest in the order Settings lists them.
+export function trackerComparer(lead) {
+    const order = providers.map(p => p.key);
+    return (a, b) => Number(b === lead) - Number(a === lead) || order.indexOf(a) - order.indexOf(b);
+}
 // Asset URLs carry a per-load path segment so a caching proxy cannot serve another release's files;
 // relative module imports resolve inside the same segment. Entry points build the same URL before this loads.
 export const assetUrl = name => ApiClient.getUrl(`AniDoki/assets/v/${globalThis.anidokiAssetVersion ??= Date.now().toString(36)}/${name}`);

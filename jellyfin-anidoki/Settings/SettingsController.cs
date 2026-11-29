@@ -274,6 +274,8 @@ public sealed class SettingsController : ControllerBase {
 
             if (!TrackerThreshold.IsValidForUser(dto.TrackerThresholdPercent, MaxResumePct))
                 return BadRequest($"Choose a completion percentage from {TrackerThreshold.Minimum}% to {MaxResumePct}%, in steps of {TrackerThreshold.Step}.");
+            if (dto.DefaultTracker is { } defaultTracker && !Enum.IsDefined(defaultTracker))
+                return BadRequest("Choose a default tracker from the ones AniDōki supports.");
 
             if (userConfig == null) {
                 userConfig = new UserConfig {
@@ -282,7 +284,8 @@ public sealed class SettingsController : ControllerBase {
                     RewatchCompleted = dto.RewatchCompleted,
                     AddUnlistedAnime = dto.AddUnlistedAnime,
                     ShowLogNotifications = dto.ShowLogNotifications,
-                    TrackerThresholdPercent = dto.TrackerThresholdPercent
+                    TrackerThresholdPercent = dto.TrackerThresholdPercent,
+                    DefaultTracker = dto.DefaultTracker
                 };
 
                 config.UserConfig = config.UserConfig
@@ -294,6 +297,7 @@ public sealed class SettingsController : ControllerBase {
                 userConfig.AddUnlistedAnime = dto.AddUnlistedAnime;
                 userConfig.ShowLogNotifications = dto.ShowLogNotifications;
                 userConfig.TrackerThresholdPercent = dto.TrackerThresholdPercent;
+                userConfig.DefaultTracker = dto.DefaultTracker;
             }
 
             plugin.SaveConfiguration();
