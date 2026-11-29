@@ -81,6 +81,62 @@ export function refreshFeedback(node, refreshed) {
 export function status(node, text, tone = '') {
     node.textContent = text; node.dataset.tone = tone;
 }
+// A confirmation of something the user just did (saved, deleted, linked): a small card at the bottom of the page that
+// fades after a few seconds, so nothing on the page moves to make room for it. Errors and results the user asked to see
+// (an account's Test) stay in their status lines, next to what they are about. Hovering or focusing a toast keeps it.
+const toastLimit = 3;
+const topModal = doc => {
+    try {
+        return [...doc.querySelectorAll('dialog[open]')].filter(dialog => dialog.matches(':modal')).pop() ?? doc.body;
+    } catch {
+        return doc.body;
+    }
+};
+export function toast(text, { doc = document, duration = 4500 } = {}) {
+    let host = doc.querySelector('.doki-page-toasts');
+    if (!host) {
+        host = element('div', 'anidoki doki-page-toasts');
+        // Screen readers hear the message alone, not the Dismiss button beside it.
+        const spoken = element('div', 'doki-sr-only doki-page-toast-announcer');
+        spoken.setAttribute('role', 'status');
+        spoken.setAttribute('aria-live', 'polite');
+        host.append(spoken);
+    }
+    const cards = () => [...host.querySelectorAll('.doki-page-toast')];
+    // A modal dialog sits in the top layer and makes the page behind it inert, so while one is open the toasts go inside
+    // it, and back to the page when it closes.
+    const layer = topModal(doc);
+    if (host.parentElement !== layer) {
+        layer.append(host);
+        if (layer !== doc.body)
+            layer.addEventListener('close', () => { if (host.isConnected && cards().length) doc.body.append(host); else host.remove(); }, { once: true });
+    }
+    host.querySelector('.doki-page-toast-announcer').textContent = text;
+    const card = element('div', 'doki-toast doki-page-toast');
+    const message = element('p', 'doki-page-toast-text', text);
+    message.dataset.icon = 'check';
+    message.setAttribute('aria-hidden', 'true');
+    const close = element('button', 'doki-toast-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Dismiss');
+    card.append(message, close);
+    let timer = null;
+    const dismiss = () => {
+        clearTimeout(timer);
+        card.remove();
+        if (!cards().length) host.remove();
+    };
+    const wait = () => { clearTimeout(timer); timer = setTimeout(dismiss, duration); };
+    close.addEventListener('click', dismiss);
+    card.addEventListener('mouseenter', () => clearTimeout(timer));
+    card.addEventListener('mouseleave', wait);
+    card.addEventListener('focusin', () => clearTimeout(timer));
+    card.addEventListener('focusout', wait);
+    host.append(card);
+    for (const old of cards().slice(0, -toastLimit)) old.remove();
+    wait();
+    return dismiss;
+}
 // A status line that leads with an icon, such as an account's attention line. The words carry the meaning; the icon is hidden from screen readers.
 export function statusWithIcon(node, text, tone, iconName) {
     const svg = icon(iconName); svg.setAttribute('width', '14'); svg.setAttribute('height', '14');

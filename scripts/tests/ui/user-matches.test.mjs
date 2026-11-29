@@ -159,3 +159,24 @@ test('the default tracker leads while linked, else the first linked; the rest fo
     assert.deepEqual(['Simkl', 'Kitsu', 'Mal', 'AniList'].sort(trackerComparer('Kitsu')), ['Kitsu', 'AniList', 'Mal', 'Simkl']);
     assert.deepEqual(['Simkl', 'Mal', 'AniList'].sort(trackerComparer(null)), ['AniList', 'Mal', 'Simkl']);
 });
+
+test('a toast confirms in a card that leaves on its own, speaks only its message, and keeps three at most', async () => {
+    const { toast } = await import('../../../jellyfin-anidoki/Web/CommonJs.js');
+    const doc = createDocument();
+    const previous = globalThis.document;
+    globalThis.document = doc;
+    try {
+        toast('Saved.', { doc, duration: 5 });
+        const host = doc.querySelector('.doki-page-toasts');
+        assert.equal(host.querySelectorAll('.doki-page-toast').length, 1);
+        assert.equal(doc.querySelector('.doki-page-toast-announcer').textContent, 'Saved.');
+        assert.equal(doc.querySelector('.doki-page-toast-announcer').getAttribute('role'), 'status');
+        for (const text of ['One.', 'Two.', 'Three.']) toast(text, { doc, duration: 5 });
+        assert.equal(host.querySelectorAll('.doki-page-toast').length, 3, 'the oldest makes way');
+        assert.equal(doc.querySelector('.doki-page-toast-announcer').textContent, 'Three.', 'the newest is spoken');
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(doc.querySelector('.doki-page-toasts'), null, 'the host goes with its last card');
+    } finally {
+        globalThis.document = previous;
+    }
+});

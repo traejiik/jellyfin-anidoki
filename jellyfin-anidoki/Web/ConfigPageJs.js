@@ -480,7 +480,7 @@ export default function (view) {
             }
             saved = await ApiClient.getPluginConfiguration(common.pluginId);
             const message = kind === 'disconnect' ? `${common.providerName(provider)} disconnected.` : 'Account linked. Preference drafts are still unsaved.';
-            if (!signal.aborted) { renderUsers(signal); renderUser(signal); common.status(find('#accountsStatus'), message, 'success'); loadActivity(signal); }
+            if (!signal.aborted) { renderUsers(signal); renderUser(signal); common.status(find('#accountsStatus'), ''); common.toast(message); loadActivity(signal); }
             return { message };
         });
     }
@@ -512,7 +512,7 @@ export default function (view) {
                     item.ClearClientSecret = false;
                 }
                 draft = state.createDraft(baseline);
-                if (!signal.aborted) { render(signal); common.status(find('[data-page-status]'), 'Settings saved.', 'success'); }
+                if (!signal.aborted) { render(signal); common.status(find('[data-page-status]'), ''); common.toast('Settings saved.'); }
             });
         } catch (error) {
             const message = await common.errorMessage(error);

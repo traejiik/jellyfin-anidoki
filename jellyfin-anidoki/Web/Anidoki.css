@@ -437,6 +437,23 @@
     .anidoki .doki-toast-countdown-fill { transform: none !important; opacity: .5; }
 }
 
+/* A page's own confirmations (common.toast): one line each, stacked at the bottom of the screen above Jellyfin's player
+   bar, newest last. */
+.anidoki.doki-page-toasts {
+    position: fixed; left: 50%; bottom: max(24px, calc(env(safe-area-inset-bottom) + 16px)); z-index: 1090; transform: translateX(-50%);
+    width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; font-size: 14px; pointer-events: none;
+}
+.anidoki .doki-page-toast { grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; }
+.anidoki .doki-page-toast-text { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.anidoki .doki-page-toast-text[data-icon]::before {
+    content: ''; flex: none; width: 16px; height: 16px; background: var(--tjk-success);
+    -webkit-mask: var(--doki-icon) center / contain no-repeat; mask: var(--doki-icon) center / contain no-repeat;
+}
+.anidoki .doki-page-toast .doki-toast-close { min-width: 32px; width: 32px; min-height: 32px; height: 32px; font-size: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+    .anidoki .doki-page-toast { animation: doki-page-toast-in .22s cubic-bezier(.2, .8, .2, 1) both; }
+}
+@keyframes doki-page-toast-in { from { opacity: 0; transform: translateY(8px); } }
 .anidoki.doki-notification-host .doki-toast-actions { display: flex; gap: .65rem; margin-top: 1rem; flex-wrap: wrap; }
 .anidoki.doki-notification-host .doki-update-spinner { display: inline-block; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
 @keyframes doki-tracker-spin { to { transform: rotate(360deg); } }

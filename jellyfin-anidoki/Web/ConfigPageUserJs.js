@@ -197,7 +197,7 @@ export default function (view, host = view) {
             else await common.request('AniDoki/user/passwordGrant', { method: 'POST', body: { Provider: provider, User: cache.userId, ...credentials }, signal });
             cache.saved = await common.json(`AniDoki/user/configuration?user=${cache.userId}`, { signal });
             const message = kind === 'disconnect' ? `${common.providerName(provider)} disconnected.` : 'Account linked. Your preference edits are retained.';
-            if (!signal.aborted) { renderAccounts(signal); common.status(find('#accountsStatus'), message, 'success'); loadActivity(signal); }
+            if (!signal.aborted) { renderAccounts(signal); common.status(find('#accountsStatus'), ''); common.toast(message); loadActivity(signal); }
             return { message };
         });
     }
@@ -215,7 +215,7 @@ export default function (view, host = view) {
                     if (!signal.aborted) render(signal);
                 }
                 if (cache.discordDirty?.()) await cache.discordSave(signal);
-                if (!signal.aborted) { updateDirty(); common.status(find('[data-page-status]'), 'Preferences saved.', 'success'); }
+                if (!signal.aborted) { updateDirty(); common.status(find('[data-page-status]'), ''); common.toast('Preferences saved.'); }
             });
         } catch (error) {
             const message = await common.errorMessage(error);

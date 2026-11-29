@@ -497,7 +497,16 @@ export default async function (section, common, cache, signal) {
 
     // common.status takes the tone as given; 'error' and 'success' are the two it styles.
     // The editor speaks in its footer; the season, below its actions.
-    function say(text, tone = '') { fixPending = false; common.status(find(editing() ? '#userDialogStatus' : '#userEditorStatus'), text, tone); }
+    // A success is a toast (common.toast); anything else stays in the status line where it applies.
+    function say(text, tone = '') {
+        fixPending = false;
+        if (tone === 'success') {
+            common.toast(text);
+            text = '';
+            tone = '';
+        }
+        common.status(find(editing() ? '#userDialogStatus' : '#userEditorStatus'), text, tone);
+    }
 
     async function save() {
         showIncomplete = true;

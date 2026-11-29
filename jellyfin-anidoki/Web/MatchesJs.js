@@ -454,7 +454,15 @@ export default function (view) {
 
     let fixPending = false;
     // The editor speaks in its footer; the season, below its actions.
-    function say(text, tone = '') { fixPending = false; common.status(find(match ? '#editorStatus' : '#detailStatus'), text, tones[tone] ?? ''); }
+    // A success is a toast (common.toast); anything else stays in the status line where it applies.
+    function say(text, tone = '') {
+        fixPending = false;
+        if (tone === 'success') {
+            common.toast(text);
+            text = '';
+        }
+        common.status(find(match ? '#editorStatus' : '#detailStatus'), text, tones[tone] ?? '');
+    }
 
     async function save(signal) {
         showIncomplete = true;
@@ -465,7 +473,7 @@ export default function (view) {
             find('#matchEditor [data-invalid] input, #matchEditor [data-invalid] button')?.focus();
             return;
         }
-        await put(state.saveRequest(match), 'Saved.', signal);
+        await put(state.saveRequest(match), editingFor ? 'Saved the correction.' : `Saved the shared ${common.providerName(provider)} match.`, signal);
     }
 
     // From the page, with no dialog: saves what automatic matching finds as the shared match.
@@ -523,7 +531,7 @@ export default function (view) {
         }
         if (signal.aborted) return;
         await openSource(detail.sourceKey, provider, signal, { force: true });
-        say('Deleted.', 'success');
+        say(`Deleted the shared ${common.providerName(provider)} match.`, 'success');
         loadList(signal);
     }
 
@@ -728,7 +736,8 @@ export default function (view) {
             return;
         }
         if (signal.aborted) return;
-        common.status(find('#orphanStatus'), `Re-attached to ${title}.`, 'success');
+        common.status(find('#orphanStatus'), '');
+        common.toast(`Re-attached to ${title}.`);
         await Promise.all([loadOrphans(signal), loadList(signal)]);
     }
 
@@ -743,7 +752,8 @@ export default function (view) {
             return;
         }
         if (signal.aborted) return;
-        common.status(find('#orphanStatus'), `Deleted the matches saved for ${orphan.title}.`, 'success');
+        common.status(find('#orphanStatus'), '');
+        common.toast(`Deleted the matches saved for ${orphan.title}.`);
         await loadOrphans(signal);
     }
 
