@@ -150,7 +150,7 @@ export default function (view) {
                 if (user) { if (overrideOf(user)) await editCorrection(user, signal); }
                 else openEditor(signal);
             },
-            'view-correction': button => viewCorrection(button.dataset.user, signal),
+            'view-correction': button => viewCorrection(button.dataset.user, button, signal),
             'edit-correction': button => editCorrection(button.dataset.user, signal, button),
             'promote-correction': button => promote(button.dataset.user, signal),
             'delete-correction': button => deleteCorrection(button.dataset.user, signal),
@@ -262,7 +262,12 @@ export default function (view) {
             tab.dataset.provider = entry.provider;
             tab.setAttribute('aria-selected', String(entry.provider === provider));
             tab.tabIndex = entry.provider === provider ? 0 : -1;
-            if (entry.shared) tab.append(common.element('span', 'doki-badge', `r${entry.shared.revision}`));
+            // A dot marks a tracker with a shared match saved; its name says so to screen readers.
+            if (entry.shared) {
+                const dot = common.element('span', 'doki-tab-dot');
+                dot.append(common.element('span', 'doki-sr-only', ', shared match saved'));
+                tab.append(dot);
+            }
             return tab;
         }));
         const entry = current();
@@ -498,7 +503,7 @@ export default function (view) {
         closeEditor({ force: true });
         const warnings = (saved.warnings ?? []).map(issue => issue.message);
         await openSource(detail.sourceKey, provider, signal);
-        say([`${done} Revision ${saved.revision}.`, ...warnings].join(' '), warnings.length ? '' : 'success');
+        say([done, ...warnings].join(' '), warnings.length ? '' : 'success');
         loadList(signal);
     }
 
@@ -523,49 +528,62 @@ export default function (view) {
     }
 
     function drawHistory(entry) {
-        const items = [...(entry.history ?? [])].reverse().map(revision => {
+        const items = [...(entry.history ?? [])].reverse().map((revision, index) => {
             const item = common.element('li');
             const when = new Date(revision.createdUtc).toLocaleString();
-            const from = revision.promotedFrom ? ` from ${userNameOf(revision.promotedFrom.split(':')[0])}’s correction` : '';
-            item.append(common.element('strong', '', `r${revision.revision} · ${revision.action}${from}`), common.element('span', 'doki-help', ` ${revision.author}, ${when}`));
+            const from = revision.promotedFrom ? `, ${userNameOf(revision.promotedFrom.split(':')[0])}’s` : '';
+            item.append(common.element('strong', '', `${state.historyHeading(revision, index === 0 && !!entry.shared)}${from}`), common.element('span', 'doki-help', ` by ${revision.author}, ${when}`));
             const lines = common.element('ul', 'doki-help');
             lines.append(...editor.describeMapping(revision.mapping).map(line => common.element('li', '', line)));
             item.append(lines);
             return item;
         });
         find('#historyList').replaceChildren(...(items.length ? items : [common.element('li', 'doki-help', 'Nothing saved for this tracker yet.')]));
-        find('#historyCount').textContent = items.length ? `${items.length} ${items.length === 1 ? 'revision' : 'revisions'}` : 'None';
+        find('#historyCount').textContent = items.length ? `${items.length} ${items.length === 1 ? 'version' : 'versions'}` : 'None';
     }
 
     const userNameOf = id => users.find(user => user.Id.replaceAll('-', '') === String(id).replaceAll('-', ''))?.Name ?? 'a deleted user';
 
     function drawCorrections(entry) {
         const overrides = entry.overrides ?? [];
-        find('#correctionsShell').hidden = overrides.length === 0;
+        find('#correctionRows').hidden = overrides.length === 0;
         find('#correctionsCount').textContent = overrides.length ? String(overrides.length) : 'None';
         // Corrections open by themselves, since each one changes what a user syncs; an empty section stays closed.
         find('#correctionsSection').open = overrides.length > 0;
-        find('#correctionView').hidden = true;
         find('#correctionsNote').textContent = overrides.length
-            ? 'A user’s correction replaces the shared match for them alone. Promote one to make it the shared match.'
+            ? 'A user’s correction replaces the shared match for them alone. Make one shared to use it for everyone else too.'
             : 'Nobody has corrected this tracker’s match for themselves.';
+        // One row per user: who and which revision on the left, its actions on one line at the right, and the correction
+        // itself opening below the row when viewed.
         find('#correctionRows').replaceChildren(...overrides.map(override => {
-            const row = common.element('tr');
-            const actions = common.element('td');
-            const group = common.element('div', 'doki-actions');
-            for (const [action, text] of [['view-correction', 'View'], ['edit-correction', 'Edit'], ['promote-correction', 'Promote'], ['delete-correction', 'Delete']]) {
-                const button = common.element('button', 'doki-button', text);
+            const item = common.element('li', 'doki-correction');
+            item.dataset.user = override.userId;
+            const person = common.element('div', 'doki-correction-who');
+            const meta = common.element('span', 'doki-help', state.savedTimes(override.revision));
+            if (override.stale) {
+                const badge = common.element('span', 'doki-badge doki-badge-small', 'Shared match changed since');
+                badge.dataset.tone = 'warning';
+                meta.append(badge);
+            }
+            person.append(common.element('strong', 'doki-row-name', override.userName), meta);
+            const actions = common.element('div', 'doki-correction-actions');
+            const who = `${override.userName}’s correction`;
+            for (const [action, text, icon, label] of [['view-correction', 'View', 'eye', `View ${who}`], ['edit-correction', 'Edit', 'pencil', `Edit ${who}`],
+                ['promote-correction', 'Make shared', null, `Make ${who} the shared match`], ['delete-correction', 'Delete', null, `Delete ${who}`]]) {
+                const button = common.element('button', `doki-button doki-button-small${action === 'delete-correction' ? ' doki-button-danger' : ''}`);
+                if (icon) button.append(common.icon(icon));
+                button.append(text);
                 button.type = 'button';
                 button.dataset.action = action;
                 button.dataset.user = override.userId;
-                button.setAttribute('aria-label', `${text} ${override.userName}’s correction`);
-                group.append(button);
+                button.setAttribute('aria-label', label);
+                if (action === 'view-correction') button.setAttribute('aria-expanded', 'false');
+                actions.append(button);
             }
-            actions.append(group);
-            const revision = common.element('td', '', `r${override.revision}`);
-            if (override.stale) revision.append(' ', common.element('span', 'doki-badge', 'shared match changed since'));
-            row.append(common.element('td', 'doki-row-name', override.userName), revision, actions);
-            return row;
+            const view = common.element('div', 'doki-correction-view');
+            view.hidden = true;
+            item.append(person, actions, view);
+            return item;
         }));
     }
 
@@ -585,9 +603,16 @@ export default function (view) {
         openEditor(signal, { user, saved, opener });
     }
 
-    async function viewCorrection(user, signal) {
+    // Opens the correction below its row, or closes it again.
+    async function viewCorrection(user, button, signal) {
         const override = overrideOf(user);
-        if (!override) return;
+        const container = button.closest('.doki-correction')?.querySelector('.doki-correction-view');
+        if (!override || !container) return;
+        if (button.getAttribute('aria-expanded') === 'true') {
+            showingCorrection(button, override, false);
+            container.hidden = true;
+            return;
+        }
         let view;
         try {
             view = await common.json(state.routePath(base, 'users', user, detail.sourceKey, provider), { signal });
@@ -595,13 +620,20 @@ export default function (view) {
             if (!signal.aborted) say(await common.errorMessage(error), 'error');
             return;
         }
-        if (signal.aborted) return;
-        const container = find('#correctionView');
+        if (signal.aborted || !container.isConnected) return;
         const lines = common.element('ul');
         lines.append(...editor.describeMapping(view.mapping).map(line => common.element('li', '', line)));
-        container.replaceChildren(common.element('h4', '', `${override.userName}’s correction, r${view.revision}`), lines,
-            ...(view.note ? [common.element('p', 'doki-help', view.note)] : []));
+        const saved = common.element('p', 'doki-help', `Saved by ${view.updatedBy} on ${new Date(view.updatedUtc).toLocaleString()}.`);
+        container.replaceChildren(lines, ...(view.note ? [common.element('p', 'doki-help', `Note: ${view.note}`)] : []), saved);
         container.hidden = false;
+        showingCorrection(button, override, true);
+    }
+
+    // The View button says what it will do: an open eye to show the correction, a closed one and Hide to put it away.
+    function showingCorrection(button, override, open) {
+        button.replaceChildren(common.icon(open ? 'eye-off' : 'eye'), open ? 'Hide' : 'View');
+        button.setAttribute('aria-expanded', String(open));
+        button.setAttribute('aria-label', `${open ? 'Hide' : 'View'} ${override.userName}’s correction`);
     }
 
     async function promote(user, signal) {
@@ -625,7 +657,7 @@ export default function (view) {
         if (signal.aborted) return;
         await openSource(detail.sourceKey, provider, signal, { force: true });
         const others = result.differingOverrides ?? 0;
-        say(`Promoted to shared revision ${result.sharedRevision}.${others ? ` ${others} other ${others === 1 ? 'user’s correction differs' : 'users’ corrections differ'} from it.` : ''}`, 'success');
+        say(`${override.userName}’s correction is now the shared match.${others ? ` ${others} other ${others === 1 ? 'user’s correction differs' : 'users’ corrections differ'} from it.` : ''}`, 'success');
         loadList(signal);
     }
 

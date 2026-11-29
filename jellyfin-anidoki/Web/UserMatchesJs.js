@@ -288,7 +288,12 @@ export default async function (section, common, cache, signal) {
             tab.dataset.provider = entry.provider;
             tab.setAttribute('aria-selected', String(entry.provider === provider));
             tab.tabIndex = entry.provider === provider ? 0 : -1;
-            if (entry.personal) tab.append(common.element('span', 'doki-badge', 'yours'));
+            // A dot marks a tracker where your correction applies, as the admin's tabs mark a saved shared match.
+            if (entry.personal) {
+                const dot = common.element('span', 'doki-tab-dot');
+                dot.append(common.element('span', 'doki-sr-only', ', your correction applies'));
+                tab.append(dot);
+            }
             return tab;
         }));
         const entry = current();
@@ -524,7 +529,7 @@ export default async function (section, common, cache, signal) {
         const warnings = (saved?.warnings ?? []).map(issue => issue.message);
         leaveEditor();
         await openSource(detail.sourceKey, provider, { force: true });
-        say([`Saved your correction, revision ${saved?.revision}. Your next sync of this season uses it.`, ...warnings].join(' '), warnings.length ? '' : 'success');
+        say(['Saved your correction. Your next sync of this season uses it.', ...warnings].join(' '), warnings.length ? '' : 'success');
         loadList();
     }
 

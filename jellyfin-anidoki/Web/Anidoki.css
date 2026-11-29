@@ -587,9 +587,10 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 .anidoki .doki-subsection-count { margin-inline-start: auto; color: var(--doki-faint); font-size: var(--doki-type-micro); font-weight: 400; }
 .anidoki .doki-subsection-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px; }
 .anidoki .doki-subsection-body > * { margin: 0; }
-.anidoki .doki-history-list { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 10px; }
+/* Each entry names its own version, so the list adds no numbers of its own. */
+.anidoki .doki-history-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
 /* "Nothing saved yet" is a note, not revision 1. */
-.anidoki .doki-history-list > li.doki-help { list-style: none; margin: 0 0 0 -20px; }
+.anidoki .doki-history-list > li.doki-help { margin: 0; }
 .anidoki.doki-sync-page > #runPanel { margin-top: 20px; }
 .anidoki.doki-sync-page > #runPanel > h2 { margin: 0 0 16px; }
 .anidoki .doki-run { display: flex; flex-direction: column; gap: 10px; }
@@ -808,7 +809,22 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
     .anidoki .doki-tooltip::before { top: -6px; inset-inline-start: 16px; transform: rotate(135deg); }
 }
 .anidoki .doki-field-preview { max-width: 22rem; margin: 18px 0 12px; }
-.anidoki .doki-correction-view { margin-top: 12px; padding: 12px 16px; background: var(--doki-ground); border-radius: var(--tjk-radius-md); }
+/* Personal corrections: who on the left, the actions on one line at the right, the viewed correction below. */
+/* The section around it is already a box, so the rows are only divided, not boxed again. */
+.anidoki .doki-correction-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.anidoki .doki-correction { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 0; }
+.anidoki .doki-correction + .doki-correction { border-top: 1px solid var(--doki-edge); }
+.anidoki .doki-correction-who { flex: 1 1 10rem; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.anidoki .doki-correction-who .doki-row-name { flex: none; }
+.anidoki .doki-correction-who .doki-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.anidoki .doki-correction-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.anidoki .doki-correction-actions svg { width: 14px; height: 14px; }
+.anidoki .doki-correction-actions [aria-expanded="true"] { border-color: var(--doki-accent); }
+.anidoki .doki-tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--doki-accent); }
+.anidoki .doki-badge.doki-badge-small { padding: 1px 8px; font-size: var(--doki-type-micro); }
+.anidoki .doki-correction-view { flex: 1 0 100%; display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; background: var(--doki-ground); border-radius: var(--tjk-radius-md); }
+.anidoki .doki-correction-view > * { margin: 0; }
+.anidoki .doki-correction-view ul { padding-inline-start: 18px; }
 .anidoki .doki-progress-list { margin: 0; padding-inline-start: 20px; }
 .anidoki .doki-orphan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .anidoki .doki-orphan { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--tjk-warning); border-radius: var(--tjk-radius-md); }

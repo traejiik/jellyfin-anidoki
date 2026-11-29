@@ -254,17 +254,26 @@ export const savedLabel = (item, providerName) =>
 
 export function stateLabel(state) {
     const parts = [];
-    if (state.sharedRevision != null) parts.push(`Shared r${state.sharedRevision}`);
-    if (state.personalRevision != null) parts.push('Personal');
+    if (state.sharedRevision != null) parts.push('Shared match');
+    if (state.personalRevision != null) parts.push('Your correction');
     if (state.corrections) parts.push(`${state.corrections} ${state.corrections === 1 ? 'correction' : 'corrections'}`);
     return parts.join(' · ') || 'Automatic';
 }
 
-// The badge on a provider tab: what sync uses for a user with no correction of their own.
-export const resolutionBadge = shared => shared ? `Shared r${shared.revision}` : 'Automatic';
+// Revision numbers stay out of the badges and messages, where "r4" read as jargon; History numbers its versions.
+// The badge beside the episode map: what sync uses for a user with no correction of their own.
+export const resolutionBadge = shared => shared ? 'Shared match' : 'Automatic';
 
-// The badge on a user's tracker tab: what their syncs use.
-export const effectiveBadge = entry => entry.personal ? `Personal r${entry.personal.revision}` : resolutionBadge(entry.shared);
+// The badge beside a user's episode map: what their syncs use.
+export const effectiveBadge = entry => entry.personal ? 'Your correction' : resolutionBadge(entry.shared);
+
+// How often a correction was saved, in place of its revision number.
+export const savedTimes = revision => revision === 1 ? 'Saved once' : revision === 2 ? 'Saved twice' : `Saved ${revision} times`;
+
+// One History entry's heading: its version, what happened, and whether sync uses it now.
+const actionWords = { Save: 'saved', Delete: 'deleted', Promote: 'promoted from a correction' };
+export const historyHeading = (revision, latest) =>
+    `Version ${revision.revision}${latest ? ' (current)' : ''} · ${actionWords[revision.action] ?? String(revision.action ?? '').toLowerCase()}`;
 
 const automaticReasons = {
     'offset-not-representable': 'it uses an episode offset a match cannot hold',
@@ -286,7 +295,7 @@ export function saveFailure(status, body) {
     return { conflict: null, message: null };
 }
 export const conflictMessage = (revision, what = 'this match') => (revision
-    ? `Someone saved revision ${revision} of ${what} while you were editing.`
+    ? `Someone else saved ${what} while you were editing.`
     : `Someone deleted ${what} while you were editing.`) + ' Your draft is still here; reloading replaces it with what is saved now.';
 
 // One entry of a preview's progress. whose: "their" for an admin looking at a user, "your" on the user's own page.

@@ -216,11 +216,11 @@ test('source keys are encoded one segment at a time', () => {
 });
 
 test('provider states and rows read as words', () => {
-    assert.equal(editor.stateLabel({ provider: 'AniList', sharedRevision: 2, corrections: 3 }), 'Shared r2 · 3 corrections');
-    assert.equal(editor.stateLabel({ provider: 'AniList', personalRevision: 1 }), 'Personal');
+    assert.equal(editor.stateLabel({ provider: 'AniList', sharedRevision: 2, corrections: 3 }), 'Shared match · 3 corrections');
+    assert.equal(editor.stateLabel({ provider: 'AniList', personalRevision: 1 }), 'Your correction');
     assert.equal(editor.stateLabel({ provider: 'AniList' }), 'Automatic');
     assert.equal(editor.resolutionBadge(null), 'Automatic');
-    assert.equal(editor.resolutionBadge({ revision: 4 }), 'Shared r4');
+    assert.equal(editor.resolutionBadge({ revision: 4 }), 'Shared match');
 });
 
 const mapRow = (sourceEpisode, id, targetEpisode, outcome = 'mapped', entryEpisodes = 12) =>
@@ -263,7 +263,7 @@ test('a run reads as its episodes, its entry and the entry’s own numbers', () 
 
 test('an orphan reads as what was saved and when', () => {
     const orphan = { kind: 'Season', providers: [{ provider: 'AniList', sharedRevision: 2, corrections: 1 }], updatedUtc: '2026-11-07T10:00:00Z' };
-    assert.match(editor.orphanSummary(orphan, name => name === 'AniList' ? 'AniList' : name), /^Season · AniList: Shared r2 · 1 correction · last saved /);
+    assert.match(editor.orphanSummary(orphan, name => name === 'AniList' ? 'AniList' : name), /^Season · AniList: Shared match · 1 correction · last saved /);
     assert.equal(editor.orphanSummary({ kind: 'Movie' }), 'Movie · Only history is left');
 });
 
@@ -289,7 +289,7 @@ test('a refused save says why, and a conflict carries the revision now saved', (
     assert.deepEqual(editor.saveFailure(409, null), { conflict: 0, message: 'Not saved.' });
     assert.deepEqual(editor.saveFailure(422, { errors: [{ message: 'Range 1 is past the entry.' }] }), { conflict: null, message: 'Not saved. Range 1 is past the entry.' });
     assert.deepEqual(editor.saveFailure(503, null), { conflict: null, message: null });
-    assert.match(editor.conflictMessage(4), /^Someone saved revision 4 of this match while you were editing\./);
+    assert.match(editor.conflictMessage(4), /^Someone else saved this match while you were editing\./);
     assert.match(editor.conflictMessage(0, 'your correction'), /^Someone deleted your correction while you were editing\./);
 });
 
@@ -300,8 +300,8 @@ test('a progress line names the entry, the episode and the list', () => {
 });
 
 test('a user’s badge is their correction, else the shared match, else automatic', () => {
-    assert.equal(editor.effectiveBadge({ personal: { revision: 2 }, shared: { revision: 5 } }), 'Personal r2');
-    assert.equal(editor.effectiveBadge({ shared: { revision: 5 } }), 'Shared r5');
+    assert.equal(editor.effectiveBadge({ personal: { revision: 2 }, shared: { revision: 5 } }), 'Your correction');
+    assert.equal(editor.effectiveBadge({ shared: { revision: 5 } }), 'Shared match');
     assert.equal(editor.effectiveBadge({}), 'Automatic');
 });
 
@@ -333,7 +333,7 @@ test('the Season column names specials and movies, and falls back to the title f
 
 test('the Saved column lists each tracker with something saved, or says Automatic', () => {
     const name = provider => provider === 'AniList' ? 'AniList' : provider;
-    assert.equal(editor.savedLabel(listed('season:aa:1', 'A', 1, [{ provider: 'AniList', sharedRevision: 2 }]), name), 'AniList: Shared r2');
+    assert.equal(editor.savedLabel(listed('season:aa:1', 'A', 1, [{ provider: 'AniList', sharedRevision: 2 }]), name), 'AniList: Shared match');
     assert.equal(editor.savedLabel(listed('season:aa:1', 'A', 1), name), 'Automatic');
 });
 
@@ -351,4 +351,11 @@ test('the type filter narrows the list to series or movies, from the first page'
     assert.equal(editor.setKind(list, 'books'), list, 'an unknown type changes nothing');
     assert.equal(editor.opensGroups(list), false, 'movies have no headings, and the type alone opens no series');
     assert.equal(editor.opensGroups({ ...list, filter: 'matched' }), true);
+});
+
+test('revisions read as words: how often a correction was saved, and numbered versions only in History', () => {
+    assert.deepEqual([1, 2, 5].map(editor.savedTimes), ['Saved once', 'Saved twice', 'Saved 5 times']);
+    assert.equal(editor.historyHeading({ revision: 3, action: 'Save' }, true), 'Version 3 (current) · saved');
+    assert.equal(editor.historyHeading({ revision: 2, action: 'Promote' }, false), 'Version 2 · promoted from a correction');
+    assert.equal(editor.historyHeading({ revision: 4, action: 'Delete' }, false), 'Version 4 · deleted');
 });
