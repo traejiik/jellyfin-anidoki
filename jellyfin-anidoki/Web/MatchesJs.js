@@ -104,7 +104,11 @@ export default function (view) {
             edit: (action, row, value) => {
                 if (action === 'add-range') match = state.addRange(match);
                 else if (action === 'add-exception') match = state.addException(match);
-                else if (action === 'remove-row') match = state.removeRow(match, row);
+                else if (action === 'remove-row') {
+                    // The picker would otherwise go on serving a row that is gone.
+                    if (entryPicker.row === row) closePicker();
+                    match = state.removeRow(match, row);
+                }
                 else if (action === 'kind') match = state.updateRow(match, row, 'kind', value);
                 else if (action === 'choose-entry') return openPicker(row);
                 else return;
@@ -334,7 +338,7 @@ export default function (view) {
     let returnFocus = null;
 
     function drawEditor() {
-        editor.renderEditor(find('#matchEditor'), match, visibleIssues());
+        editor.renderEditor(find('#matchEditor'), match, visibleIssues(), { node: find('#entryPicker'), row: entryPicker.row });
         refreshChecks();
     }
 
@@ -705,6 +709,7 @@ export default function (view) {
 
     function openPicker(row) {
         const target = [...match.draft.ranges, ...match.draft.exceptions].find(item => item.key === row)?.target;
+        editor.placePicker(find('#matchEditor'), find('#entryPicker'), row);
         entryPicker.open(row, target?.title ?? detail.title.replace(/ · season \d+$/, ''));
     }
 

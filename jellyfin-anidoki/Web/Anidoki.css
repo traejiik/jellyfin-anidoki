@@ -744,6 +744,8 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 .anidoki .doki-entry-button[data-empty] { color: var(--doki-muted); }
 .anidoki .doki-picker { margin-top: 12px; padding: 16px; border: 1px solid var(--doki-accent); border-radius: var(--tjk-radius-md); }
 .anidoki .doki-picker h4 { margin-top: 0; }
+/* Open, the picker sits in the row it serves, below that row's fields. */
+.anidoki .doki-match-row > .doki-picker { flex: 1 0 100%; margin-top: 2px; }
 .anidoki .doki-picker-results { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .anidoki .doki-picker-result { flex-direction: column; align-items: start; width: 100%; text-align: start; }
 .anidoki .doki-issues { margin: 12px 0; padding-inline-start: 20px; color: var(--tjk-error); font-size: var(--doki-type-small); }
