@@ -144,6 +144,7 @@ const reasons = {
     'rewatch-count': 'Finishing a rewatch adds one to the rewatch count', reduction: 'The tracker is ahead',
     'already-watched': 'Already watched on the tracker', 'manual-sync-rewatch': 'Manual sync does not update rewatches',
     'completed-on-tracker': 'Already completed on the tracker', 'dropped-on-tracker': 'Marked as dropped on the tracker',
+    'ahead-of-library': 'The tracker is past the episodes in your library',
     'plan-to-watch-only': 'Your rules only update entries on Plan to watch', 'rewatch-disabled': 'Already completed, and rewatch tracking is off',
     'rewatch-unsupported': 'This tracker does not record rewatches', 'match-ignored': 'A saved match leaves this episode out',
     resolve: 'Not found on the tracker', unauthorized: 'The tracker did not accept the sign-in; link the account again',

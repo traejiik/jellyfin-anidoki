@@ -20,14 +20,21 @@ public static class ReductionCheck {
     public const string Reason = "reduction";
     public const string CompletedOnTracker = "completed-on-tracker";
     public const string DroppedOnTracker = "dropped-on-tracker";
+    public const string AheadOfLibrary = "ahead-of-library";
 
     /// <param name="read">The entry as read, before provider quirks.</param>
     /// <param name="episode">Jellyfin's progress for this entry.</param>
+    /// <param name="libraryHasMore">
+    /// False when the user has watched every episode the library holds for this season. The tracker being ahead then
+    /// only means later episodes were watched somewhere else, or are not in the library yet (One Piece at 1180 on the
+    /// tracker with files to 1178), so there is nothing to lower.
+    /// </param>
     /// <returns>Null when the tracker is not ahead, or when there is nothing to offer or say.</returns>
-    public static ReductionAnswer? Check(EntryState read, int episode, ProviderCapabilities capabilities) {
+    public static ReductionAnswer? Check(EntryState read, int episode, ProviderCapabilities capabilities, bool libraryHasMore = true) {
         if (!capabilities.TracksProgress || read.List is not { } list || list.Progress <= episode || list.Rewatching)
             return null;
         return list.Status switch {
+            TrackerStatus.Watching or TrackerStatus.OnHold when !libraryHasMore => new KeepTrackerProgress(AheadOfLibrary),
             TrackerStatus.Watching or TrackerStatus.OnHold => new LowerProgress(new EntryChange(episode, list.Status)),
             TrackerStatus.Completed => new KeepTrackerProgress(CompletedOnTracker),
             TrackerStatus.Dropped => new KeepTrackerProgress(DroppedOnTracker),

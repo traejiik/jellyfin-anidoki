@@ -124,6 +124,7 @@ test('resolver notes read as plain words; unknown ones pass through', () => {
 test('unknown reasons pass through unchanged', () => {
     assert.equal(reasonLabel('something-new'), 'something-new');
     assert.equal(reasonLabel('no-anidb-id'), 'The entry has no AniDB ID to match it with');
+    assert.equal(reasonLabel('ahead-of-library', 'NoChange'), 'The tracker is past the episodes in your library');
     assert.equal(reasonLabel('manual-sync-rewatch'), 'Manual sync does not update rewatches');
 });
 

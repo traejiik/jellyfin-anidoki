@@ -24,6 +24,11 @@ namespace jellyfin_anidoki_unit_tests.Matching;
 internal sealed class FixedWatchState(params int[] watched) : ISeasonWatchState {
     public int Calls { get; private set; }
 
+    /// <summary>The season's last episode in the library; null leaves it unknown, as for a movie.</summary>
+    public int? Last { get; init; }
+
+    public int? LastEpisode(SyncSource source, Guid userId) => Last;
+
     public IReadOnlyList<WatchedEpisode> Watched(SyncSource source, Guid userId) {
         Calls++;
         return watched.Select(episode => new WatchedEpisode(episode, null)).ToList();

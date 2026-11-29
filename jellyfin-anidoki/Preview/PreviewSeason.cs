@@ -11,13 +11,15 @@ namespace jellyfin_anidoki.Preview;
 
 /// <summary>What every row of one season on one tracker shares, and how each plan step becomes a row.</summary>
 /// <param name="MatchRevision">The effective saved match's revision when previewed; null when there is none.</param>
-internal sealed record PreviewSeason(ApiName Provider, SyncSource Source, long? MatchRevision, bool ApplySavedMatches, string Fingerprint) {
+/// <param name="LibraryHasMore">False when the user has watched every episode the season holds (<see cref="ReductionCheck"/>).</param>
+internal sealed record PreviewSeason(ApiName Provider, SyncSource Source, long? MatchRevision, bool ApplySavedMatches, string Fingerprint,
+    bool LibraryHasMore = true) {
     public PreviewRow FromTarget(PlannedTarget planned, ProviderCapabilities capabilities) {
         ResolvedTarget target = planned.Trace.Target;
         (PreviewRowKind Kind, string Reason, EntryChange? Change) row = planned.Decision switch {
             Write write => (PreviewRowKind.Change, write.Reason, write.Change),
             // D3: only a decision not to write can become a reduction; a skip keeps its own reason.
-            NoChange noChange => ReductionCheck.Check(planned.Read, target.TargetEpisode, capabilities) switch {
+            NoChange noChange => ReductionCheck.Check(planned.Read, target.TargetEpisode, capabilities, LibraryHasMore) switch {
                 LowerProgress lower => (PreviewRowKind.Reduction, ReductionCheck.Reason, lower.Change),
                 KeepTrackerProgress keep => (PreviewRowKind.NoChange, keep.Reason, (EntryChange?)null),
                 _ => (PreviewRowKind.NoChange, noChange.Reason, (EntryChange?)null)

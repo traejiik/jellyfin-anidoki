@@ -21,7 +21,7 @@ public enum PreviewRowKind { Change, Reduction, NoChange, Skipped, Unresolved, F
 /// revision and setting, the watched fingerprint, and the entry as read.
 /// </summary>
 /// <param name="Reason">An existing step string (progress, already-watched, match-ignored, rate-limited…), or reduction,
-/// completed-on-tracker, dropped-on-tracker.</param>
+/// completed-on-tracker, dropped-on-tracker, ahead-of-library.</param>
 /// <param name="MatchRevision">The effective saved match's revision for this season and tracker when previewed; null when none.</param>
 /// <param name="PlannedChange">What would be written; null unless the row is a Change or Reduction.</param>
 /// <param name="PlannedAgainst">The entry as read, before quirks and without titles; null when it was not read.</param>
