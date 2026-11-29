@@ -72,6 +72,8 @@
   <simklUpdateAllHonoured>false</simklUpdateAllHonoured>
   <applySavedMatches>false</applySavedMatches>
   <DefaultTrackerThresholdPercent>70</DefaultTrackerThresholdPercent>
+  <ToastSeconds>5</ToastSeconds>
+  <NotificationSeconds>6</NotificationSeconds>
   <LogFileDebug>false</LogFileDebug>
   <updateNsfw>true</updateNsfw>
   <authenticationLinkExpireTimeMinutes>15</authenticationLinkExpireTimeMinutes>
@@ -155,6 +157,8 @@
   <simklUpdateAllHonoured>false</simklUpdateAllHonoured>
   <applySavedMatches>false</applySavedMatches>
   <DefaultTrackerThresholdPercent>70</DefaultTrackerThresholdPercent>
+  <ToastSeconds>5</ToastSeconds>
+  <NotificationSeconds>6</NotificationSeconds>
   <LogFileDebug>false</LogFileDebug>
   <updateNsfw>true</updateNsfw>
   <authenticationLinkExpireTimeMinutes>15</authenticationLinkExpireTimeMinutes>
@@ -174,6 +178,8 @@
   <simklUpdateAllHonoured>false</simklUpdateAllHonoured>
   <applySavedMatches>true</applySavedMatches>
   <DefaultTrackerThresholdPercent xsi:nil="true" />
+  <ToastSeconds>5</ToastSeconds>
+  <NotificationSeconds>6</NotificationSeconds>
   <LogFileDebug>true</LogFileDebug>
   <updateNsfw>false</updateNsfw>
   <authenticationLinkExpireTimeMinutes>0</authenticationLinkExpireTimeMinutes>
@@ -191,6 +197,8 @@
   <simklUpdateAllHonoured>false</simklUpdateAllHonoured>
   <applySavedMatches>true</applySavedMatches>
   <DefaultTrackerThresholdPercent xsi:nil="true" />
+  <ToastSeconds>5</ToastSeconds>
+  <NotificationSeconds>6</NotificationSeconds>
   <LogFileDebug>true</LogFileDebug>
   <updateNsfw>false</updateNsfw>
   <authenticationLinkExpireTimeMinutes>0</authenticationLinkExpireTimeMinutes>

@@ -35,6 +35,7 @@ export default function (view) {
         const [loadedUsers, config] = await Promise.all([ApiClient.getUsers(), ApiClient.getPluginConfiguration(common.pluginId)]);
         if (signal.aborted) return;
         users = loadedUsers;
+        common.setToastSeconds(config.ToastSeconds);
         linked = new Set((config.UserConfig ?? []).flatMap(user => (user.UserApiAuth ?? []).map(link => link.Name)));
         find('#configurationSummary').replaceChildren(common.linkedUsersBadge(users, config.UserConfig));
         fillUsers();

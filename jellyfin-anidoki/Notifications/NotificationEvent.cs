@@ -49,4 +49,8 @@ public sealed record NotificationReadResponse(
     [property: JsonPropertyName("enabled")] bool Enabled,
     [property: JsonPropertyName("cursor")] string Cursor,
     [property: JsonPropertyName("reset")] bool Reset,
-    [property: JsonPropertyName("events")] PublicNotificationEvent[] Events);
+    [property: JsonPropertyName("events")] PublicNotificationEvent[] Events) {
+    /// <summary>Seconds each notification stays on screen, as the admin chose it.</summary>
+    [JsonPropertyName("displaySeconds")]
+    public int DisplaySeconds { get; init; } = Settings.MessageTiming.DefaultNotificationSeconds;
+}

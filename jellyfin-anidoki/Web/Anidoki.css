@@ -441,9 +441,13 @@
    bar, newest last. */
 .anidoki.doki-page-toasts {
     position: fixed; left: 50%; bottom: max(24px, calc(env(safe-area-inset-bottom) + 16px)); z-index: 1090; transform: translateX(-50%);
-    width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; font-size: 14px; pointer-events: none;
+    width: min(420px, calc(100vw - 32px)); max-width: none; margin: 0; padding: 0;
+    display: flex; flex-direction: column; gap: 8px; font-size: 14px; pointer-events: none;
 }
-.anidoki .doki-page-toast { grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; }
+.anidoki .doki-page-toast { grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 8px; padding: 8px 8px 11px 14px; }
+.anidoki .doki-page-toast .doki-toast-countdown-fill { animation: doki-toast-countdown var(--doki-toast-duration, 5s) linear forwards; }
+.anidoki .doki-page-toast.is-paused .doki-toast-countdown-fill { animation-play-state: paused; }
+@keyframes doki-toast-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .anidoki .doki-page-toast-text { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .anidoki .doki-page-toast-text[data-icon]::before {
     content: ''; flex: none; width: 16px; height: 16px; background: var(--tjk-success);
@@ -522,7 +526,7 @@
 .anidoki .doki-dialog { width: min(56rem, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-lg); background: var(--doki-solid-surface); color: var(--doki-text); font: inherit; }
 .anidoki .doki-popup-background { position: absolute; inset: 0; z-index: -1; background: Canvas; pointer-events: none; }
 .anidoki .doki-popup-background > div { position: absolute; inset: 0; }
-.anidoki :is(.doki-dialog, .doki-confirm):has(> .doki-popup-background) {
+.anidoki :is(.doki-dialog, .doki-confirm, .doki-toast):has(> .doki-popup-background) {
     isolation: isolate; background: var(--backgroundGradient, var(--doki-page));
 }
 .anidoki .doki-dialog[open] { display: flex; flex-direction: column; }

@@ -79,7 +79,7 @@ export default function (view, host = view) {
         if (!cache.saved) {
             const result = await Promise.all([common.json(`AniDoki/user/configuration?user=${cache.userId}`, { signal }), common.json('AniDoki/user/parameters', { signal })]);
             if (signal.aborted) return;
-            [cache.saved, cache.parameters] = result; cache.baseline = state.userPreferences(cache.saved); cache.draft = state.userPreferences(cache.saved);
+            [cache.saved, cache.parameters] = result; common.setToastSeconds(cache.parameters?.toastSeconds); cache.baseline = state.userPreferences(cache.saved); cache.draft = state.userPreferences(cache.saved);
         }
         if (signal.aborted) return;
         find('#TemplateConfigForm').hidden = false; common.status(find('[data-page-status]'), ''); render(signal);

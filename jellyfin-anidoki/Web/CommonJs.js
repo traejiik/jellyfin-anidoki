@@ -92,7 +92,24 @@ const topModal = doc => {
         return doc.body;
     }
 };
-export function toast(text, { doc = document, duration = 4500 } = {}) {
+// How long a toast stays, from the admin's setting (MessageTiming.cs); pages pass it on once they have read it.
+let toastMs = 5000;
+export function setToastSeconds(seconds) {
+    if (Number.isInteger(seconds) && seconds >= 2 && seconds <= 30)
+        toastMs = seconds * 1000;
+}
+// The page's own background behind a card, as the dialogs and the popup take it, so a toast looks like the theme's
+// rather than a fixed grey. Returns the card.
+export function themeSurface(card, doc = card.ownerDocument) {
+    const background = popupBackground(doc, doc.defaultView);
+    if (background)
+        card.prepend(background);
+    return card;
+}
+export function toast(text, { doc = document, duration = toastMs } = {}) {
+    // Nowhere to show it yet (no page body): there is nothing to confirm on.
+    if (!doc?.body)
+        return () => {};
     let host = doc.querySelector('.doki-page-toasts');
     if (!host) {
         host = element('div', 'anidoki doki-page-toasts');
@@ -101,40 +118,62 @@ export function toast(text, { doc = document, duration = 4500 } = {}) {
         spoken.setAttribute('role', 'status');
         spoken.setAttribute('aria-live', 'polite');
         host.append(spoken);
+        // The theme's accent colours the countdown, as on the pages themselves.
+        const watch = new AbortController();
+        host.dokiStop = () => watch.abort();
+        if (doc.defaultView) followThemeAccent(host, watch.signal, doc.defaultView);
     }
     const cards = () => [...host.querySelectorAll('.doki-page-toast')];
+    const removeHost = () => { host.dokiStop?.(); host.remove(); };
     // A modal dialog sits in the top layer and makes the page behind it inert, so while one is open the toasts go inside
     // it, and back to the page when it closes.
     const layer = topModal(doc);
     if (host.parentElement !== layer) {
         layer.append(host);
         if (layer !== doc.body)
-            layer.addEventListener('close', () => { if (host.isConnected && cards().length) doc.body.append(host); else host.remove(); }, { once: true });
+            layer.addEventListener('close', () => { if (host.isConnected && cards().length) doc.body.append(host); else removeHost(); }, { once: true });
     }
     host.querySelector('.doki-page-toast-announcer').textContent = text;
-    const card = element('div', 'doki-toast doki-page-toast');
+    const card = themeSurface(element('div', 'doki-toast doki-page-toast'), doc);
     const message = element('p', 'doki-page-toast-text', text);
     message.dataset.icon = 'check';
     message.setAttribute('aria-hidden', 'true');
     const close = element('button', 'doki-toast-close', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Dismiss');
-    card.append(message, close);
-    let timer = null;
+    // The bar runs down with the timer and stops with it while the toast is hovered or focused.
+    const track = element('div', 'doki-toast-countdown');
+    track.setAttribute('aria-hidden', 'true');
+    track.append(element('div', 'doki-toast-countdown-fill'));
+    card.style?.setProperty('--doki-toast-duration', `${duration}ms`);
+    card.append(message, close, track);
+    let left = duration, started = 0, timer = null, hovered = false;
     const dismiss = () => {
         clearTimeout(timer);
         card.remove();
-        if (!cards().length) host.remove();
+        if (!cards().length) removeHost();
     };
-    const wait = () => { clearTimeout(timer); timer = setTimeout(dismiss, duration); };
+    const run = () => {
+        if (timer != null || hovered || card.contains(doc.activeElement)) return;
+        started = Date.now();
+        timer = setTimeout(dismiss, left);
+        card.classList.remove('is-paused');
+    };
+    const hold = () => {
+        if (timer == null) return;
+        clearTimeout(timer);
+        timer = null;
+        left -= Date.now() - started;
+        card.classList.add('is-paused');
+    };
     close.addEventListener('click', dismiss);
-    card.addEventListener('mouseenter', () => clearTimeout(timer));
-    card.addEventListener('mouseleave', wait);
-    card.addEventListener('focusin', () => clearTimeout(timer));
-    card.addEventListener('focusout', wait);
+    card.addEventListener('mouseenter', () => { hovered = true; hold(); });
+    card.addEventListener('mouseleave', () => { hovered = false; run(); });
+    card.addEventListener('focusin', hold);
+    card.addEventListener('focusout', event => { if (!card.contains(event.relatedTarget)) setTimeout(run); });
     host.append(card);
     for (const old of cards().slice(0, -toastLimit)) old.remove();
-    wait();
+    run();
     return dismiss;
 }
 // A status line that leads with an icon, such as an account's attention line. The words carry the meaning; the icon is hidden from screen readers.
@@ -542,22 +581,26 @@ export function renderAccounts(container, { linked, visible, admin = false, user
         // Resolves true when the action succeeded, so a saved token can be tested straight after.
         const run = async (kind, credentials = {}) => {
             buttons.forEach(button => button.disabled = true); status(feedback, 'Working…');
+            let result;
             try {
-                const result = await action(kind, provider.key, credentials);
-                if (signal.aborted) return false;
-                if (result?.authorizationUrl) {
-                    status(feedback, '');
-                    authorizationLink(detail, result.authorizationUrl, provider.name, { again: connected, userName: admin ? userName : undefined, onCancel: closeLink });
-                    detail.hidden = false;
-                }
-                else status(feedback, result?.message ?? (kind === 'test' ? 'Connection verified.' : 'Account updated.'), 'success');
-                return true;
+                result = await action(kind, provider.key, credentials);
             } catch (error) {
                 const message = await errorMessage(error);
                 if (!signal.aborted) status(feedback, message, 'error');
                 return false;
             }
             finally { if (!signal.aborted) buttons.forEach(button => button.disabled = false); }
+            if (signal.aborted) return false;
+            if (result?.authorizationUrl) {
+                status(feedback, '');
+                authorizationLink(detail, result.authorizationUrl, provider.name, { again: connected, userName: admin ? userName : undefined, onCancel: closeLink });
+                detail.hidden = false;
+            } else {
+                // A success is a toast; the row's line is kept for errors and what needs attention.
+                status(feedback, '');
+                toast(result?.message ?? (kind === 'test' ? 'Connection verified.' : 'Account updated.'));
+            }
+            return true;
         };
         const closeLink = () => {
             detail.hidden = true; detail.replaceChildren(); detail.className = 'doki-account-detail';

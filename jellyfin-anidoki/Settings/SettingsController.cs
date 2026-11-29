@@ -318,7 +318,8 @@ public sealed class SettingsController : ControllerBase {
     private Parameters GetFrontendParameters(ParameterInclude[]? includes, bool onlyConfiguredProviders, bool onlyLibrariesUserHasAccessTo) {
         Parameters toReturn = new Parameters {
             maxResumePct = MaxResumePct,
-            defaultThresholdPercent = TrackerThreshold.Effective(Plugin.Instance?.PluginConfiguration.DefaultTrackerThresholdPercent, MaxResumePct)
+            defaultThresholdPercent = TrackerThreshold.Effective(Plugin.Instance?.PluginConfiguration.DefaultTrackerThresholdPercent, MaxResumePct),
+            toastSeconds = MessageTiming.ToastSeconds(Plugin.Instance?.PluginConfiguration)
         };
 
         if (includes == null || includes.Contains(ParameterInclude.ProviderList)) {
