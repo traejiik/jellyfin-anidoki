@@ -52,7 +52,8 @@ public sealed class LibraryProgress(ProgressSources sources, IMatchTrackers trac
     internal async Task<LibraryProgressView?> Read(Guid userId, ApiName? requested, bool refresh, bool applySaved, CancellationToken cancellationToken,
         bool afterChange = false) {
         var links = trackers.Links(userId);
-        var providers = links.Keys.Order().Select(provider => new LibraryProvider(provider, Supports(provider))).ToList();
+        // The user's default comes first, so with nothing asked for the list opens on it.
+        var providers = TrackerOrder.Sort(links.Keys, trackers.Order(userId)).Select(provider => new LibraryProvider(provider, Supports(provider))).ToList();
         ApiName? selected = requested ?? providers.FirstOrDefault(provider => provider.Available)?.Provider;
         if (selected is not { } provider || !Supports(provider) || !links.TryGetValue(provider, out var generation))
             return new LibraryProgressView(providers, null, [], [], 0);

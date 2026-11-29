@@ -86,7 +86,10 @@ function exceptionRow(row, issues) {
 }
 
 // Redraws the rows. Typing does not redraw (see bindEditor), so this runs only when rows are added, removed or change shape.
-export function renderEditor(container, state, issues = []) {
+// picker: { node, row }, the entry picker and the row it serves, which it is drawn inside again.
+export function renderEditor(container, state, issues = [], picker = null) {
+    // The picker lives inside a row while open; it steps out first so the redraw cannot drop it.
+    if (picker?.node && container.contains(picker.node)) container.after(picker.node);
     const invalid = new Set(issues.map(issue => issue.row).filter(Boolean));
     const ranges = element('ol', 'doki-match-rows');
     state.draft.ranges.forEach((row, index) => ranges.append(rangeRow(row, index, invalid)));
@@ -116,6 +119,14 @@ export function renderEditor(container, state, issues = []) {
         state.draft.exceptions.length ? exceptions : element('p', 'doki-help', 'No exceptions. Add one to send a single episode elsewhere, or to ignore it.'),
         add('add-exception', 'Add exception'),
         note);
+    if (picker?.node) placePicker(container, picker.node, picker.row);
+}
+
+// Moves the entry picker into the row it serves, below that row's fields, so the search sits where the entry is chosen.
+// Call it before the picker opens: moving a focused field would take its focus away.
+export function placePicker(container, picker, row) {
+    const item = row != null && [...container.querySelectorAll('.doki-match-row')].find(node => node.dataset.row === String(row));
+    if (item) item.append(picker);
 }
 
 // Marks rows with issues and lists the issues, without redrawing the inputs.
@@ -133,7 +144,7 @@ export function renderIssues(container, list, issues) {
 export function renderPicker(container, picker, providerName) {
     container.hidden = !picker;
     if (!picker) return container.replaceChildren();
-    const heading = element('h4', '', `Choose a ${providerName} entry`);
+    const heading = element('h4', '', `Choose ${/^[AEIOU]/i.test(providerName) ? 'an' : 'a'} ${providerName} entry`);
     heading.id = id('picker');
     const form = element('form', 'doki-actions');
     form.dataset.action = 'search-entries';
@@ -158,7 +169,7 @@ export function renderPicker(container, picker, providerName) {
         choose.type = 'button';
         choose.dataset.action = 'pick-entry';
         choose.dataset.index = String(index);
-        const details = [candidate.english, candidate.totalEpisodes ? `${candidate.totalEpisodes} episodes` : 'length unknown', `ID ${candidate.entry.id}`].filter(Boolean);
+        const details = [candidate.english, candidate.totalEpisodes ? `${candidate.totalEpisodes} ${candidate.totalEpisodes === 1 ? 'episode' : 'episodes'}` : 'length unknown', `ID ${candidate.entry.id}`].filter(Boolean);
         choose.append(element('strong', '', candidate.entry.title || `ID ${candidate.entry.id}`), element('span', 'doki-help', details.join(' · ')));
         const item = element('li');
         item.append(choose);
@@ -172,17 +183,21 @@ export function renderPicker(container, picker, providerName) {
 // handlers: change(row, field, value) for typing, which redraws nothing; edit(action, row) for structure; picker
 // actions search(query), pick(index) and close(). Bound once per lifetime; signal removes them all.
 export function bindEditor(container, picker, handlers, signal) {
+    // The open picker sits inside a row; its own listeners below handle it.
+    const inPicker = event => picker.contains(event.target);
     container.addEventListener('input', event => {
+        if (inPicker(event)) return;
         const field = event.target.dataset?.field;
         if (!field || event.target.tagName === 'SELECT') return;
         handlers.change(event.target.dataset.row ?? null, field, event.target.value);
     }, { signal });
     container.addEventListener('change', event => {
+        if (inPicker(event)) return;
         if (event.target.tagName === 'SELECT' && event.target.dataset.field) handlers.edit('kind', event.target.dataset.row, event.target.value);
     }, { signal });
     container.addEventListener('click', event => {
         const button = event.target.closest?.('[data-action]');
-        if (!button || !container.contains(button)) return;
+        if (!button || !container.contains(button) || picker.contains(button)) return;
         handlers.edit(button.dataset.action, button.dataset.row ?? null);
     }, { signal });
     picker.addEventListener('submit', event => {

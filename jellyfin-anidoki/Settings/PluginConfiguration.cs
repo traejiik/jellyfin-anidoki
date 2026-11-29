@@ -75,6 +75,12 @@ public class PluginConfiguration : BasePluginConfiguration {
     /// </summary>
     public int? DefaultTrackerThresholdPercent { get; set; }
 
+    /// <summary>Seconds a confirmation toast stays on the settings and Matches pages (<see cref="MessageTiming"/>).</summary>
+    public int ToastSeconds { get; set; } = MessageTiming.DefaultToastSeconds;
+
+    /// <summary>Seconds a tracker-update notification stays after playback (<see cref="MessageTiming"/>).</summary>
+    public int NotificationSeconds { get; set; } = MessageTiming.DefaultNotificationSeconds;
+
     /// <summary>
     /// True (the default) to write AniDoki's Debug lines to its own log file as well as Information and above.
     /// Jellyfin's log keeps its own level either way.

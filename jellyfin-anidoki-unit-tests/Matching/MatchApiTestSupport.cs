@@ -93,6 +93,11 @@ internal sealed class FakeMatchTrackers : IMatchTrackers {
     public IReadOnlyDictionary<ApiName, Guid> Links(Guid userId) =>
         Linked.Where(link => link.Key.User == userId).ToDictionary(link => link.Key.Provider, link => link.Value.Generation);
 
+    /// <summary>Each user's order, as Settings would give it; a user without one gets the order of <see cref="ApiName"/>.</summary>
+    public Dictionary<Guid, List<ApiName>> Orders { get; } = new();
+
+    public IReadOnlyList<ApiName> Order(Guid userId) => Orders.TryGetValue(userId, out var order) ? order : Links(userId).Keys.Order().ToList();
+
     public CatalogueTracker? ForCatalogue(Guid requester, ApiName provider) {
         if (ForOwner(requester, provider) is { } own)
             return new CatalogueTracker(own, false);

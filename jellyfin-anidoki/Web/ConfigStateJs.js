@@ -1,12 +1,12 @@
 // Only editable fields enter a draft. Credentials refreshed by account actions
 // and fields from newer plugin versions stay in the freshly loaded configuration.
 const serverFields = ['callbackUrl', 'callbackRedirectUrl', 'animeListSaveLocation',
-    'watchedTickboxUpdatesProvider', 'shikimoriAppName', 'simklUpdateAll', 'updateNsfw', 'applySavedMatches', 'LogFileDebug', 'DefaultTrackerThresholdPercent',
+    'watchedTickboxUpdatesProvider', 'shikimoriAppName', 'simklUpdateAll', 'updateNsfw', 'applySavedMatches', 'LogFileDebug', 'DefaultTrackerThresholdPercent', 'ToastSeconds', 'NotificationSeconds',
     'authenticationLinkExpireTimeMinutes', 'armServerBaseUrl', 'enableUserPages', 'shikimoriDomain', 'AnimeLibraries', 'AnimeLibrarySeeds'];
 const providerFields = ['ClientId'];
 // Client secrets are write-only: the server never returns them, so a draft holds only a replacement or a clear request.
 const secretDefaults = { ClientSecret: '', ClearClientSecret: false };
-const preferenceFields = ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'TrackerThresholdPercent'];
+const preferenceFields = ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'TrackerThresholdPercent', 'DefaultTracker'];
 const clone = value => value === undefined ? undefined : structuredClone(value);
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -18,7 +18,9 @@ export function userPreferences(saved = {}) {
         RewatchCompleted: saved.RewatchCompleted ?? true,
         ShowLogNotifications: saved.ShowLogNotifications ?? true,
         // Null updates trackers on player exit at Jellyfin's own percentage, the default.
-        TrackerThresholdPercent: saved.TrackerThresholdPercent ?? null
+        TrackerThresholdPercent: saved.TrackerThresholdPercent ?? null,
+        // Null leads with the first tracker linked.
+        DefaultTracker: saved.DefaultTracker ?? null
     };
 }
 

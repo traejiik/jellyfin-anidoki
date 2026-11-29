@@ -11,6 +11,13 @@ export const providers = [
     { key: 'Simkl', name: 'Simkl', initials: 'SK' }
 ];
 export const providerName = key => providers.find(p => p.key === key)?.name ?? key;
+// A user's default tracker: the one they chose while it is linked, else the first they linked. linked is in link order.
+export const preferredTracker = (chosen, linked = []) => linked.includes(chosen) ? chosen : linked[0] ?? null;
+// Sorts tracker keys with lead first and the rest in the order Settings lists them.
+export function trackerComparer(lead) {
+    const order = providers.map(p => p.key);
+    return (a, b) => Number(b === lead) - Number(a === lead) || order.indexOf(a) - order.indexOf(b);
+}
 // Asset URLs carry a per-load path segment so a caching proxy cannot serve another release's files;
 // relative module imports resolve inside the same segment. Entry points build the same URL before this loads.
 export const assetUrl = name => ApiClient.getUrl(`AniDoki/assets/v/${globalThis.anidokiAssetVersion ??= Date.now().toString(36)}/${name}`);
@@ -73,6 +80,101 @@ export function refreshFeedback(node, refreshed) {
 }
 export function status(node, text, tone = '') {
     node.textContent = text; node.dataset.tone = tone;
+}
+// A confirmation of something the user just did (saved, deleted, linked): a small card at the bottom of the page that
+// fades after a few seconds, so nothing on the page moves to make room for it. Errors and results the user asked to see
+// (an account's Test) stay in their status lines, next to what they are about. Hovering or focusing a toast keeps it.
+const toastLimit = 3;
+const topModal = doc => {
+    try {
+        return [...doc.querySelectorAll('dialog[open]')].filter(dialog => dialog.matches(':modal')).pop() ?? doc.body;
+    } catch {
+        return doc.body;
+    }
+};
+// How long a toast stays, from the admin's setting (MessageTiming.cs); pages pass it on once they have read it.
+let toastMs = 5000;
+export function setToastSeconds(seconds) {
+    if (Number.isInteger(seconds) && seconds >= 2 && seconds <= 30)
+        toastMs = seconds * 1000;
+}
+// The page's own background behind a card, as the dialogs and the popup take it, so a toast looks like the theme's
+// rather than a fixed grey. Returns the card.
+export function themeSurface(card, doc = card.ownerDocument) {
+    const background = popupBackground(doc, doc.defaultView);
+    if (background)
+        card.prepend(background);
+    return card;
+}
+export function toast(text, { doc = document, duration = toastMs } = {}) {
+    // Nowhere to show it yet (no page body): there is nothing to confirm on.
+    if (!doc?.body)
+        return () => {};
+    let host = doc.querySelector('.doki-page-toasts');
+    if (!host) {
+        host = element('div', 'anidoki doki-page-toasts');
+        // Screen readers hear the message alone, not the Dismiss button beside it.
+        const spoken = element('div', 'doki-sr-only doki-page-toast-announcer');
+        spoken.setAttribute('role', 'status');
+        spoken.setAttribute('aria-live', 'polite');
+        host.append(spoken);
+        // The theme's accent colours the countdown, as on the pages themselves.
+        const watch = new AbortController();
+        host.dokiStop = () => watch.abort();
+        if (doc.defaultView) followThemeAccent(host, watch.signal, doc.defaultView);
+    }
+    const cards = () => [...host.querySelectorAll('.doki-page-toast')];
+    const removeHost = () => { host.dokiStop?.(); host.remove(); };
+    // A modal dialog sits in the top layer and makes the page behind it inert, so while one is open the toasts go inside
+    // it, and back to the page when it closes.
+    const layer = topModal(doc);
+    if (host.parentElement !== layer) {
+        layer.append(host);
+        if (layer !== doc.body)
+            layer.addEventListener('close', () => { if (host.isConnected && cards().length) doc.body.append(host); else removeHost(); }, { once: true });
+    }
+    host.querySelector('.doki-page-toast-announcer').textContent = text;
+    const card = themeSurface(element('div', 'doki-toast doki-page-toast'), doc);
+    const message = element('p', 'doki-page-toast-text', text);
+    message.dataset.icon = 'check';
+    message.setAttribute('aria-hidden', 'true');
+    const close = element('button', 'doki-toast-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Dismiss');
+    // The bar runs down with the timer and stops with it while the toast is hovered or focused.
+    const track = element('div', 'doki-toast-countdown');
+    track.setAttribute('aria-hidden', 'true');
+    track.append(element('div', 'doki-toast-countdown-fill'));
+    card.style?.setProperty('--doki-toast-duration', `${duration}ms`);
+    card.append(message, close, track);
+    let left = duration, started = 0, timer = null, hovered = false;
+    const dismiss = () => {
+        clearTimeout(timer);
+        card.remove();
+        if (!cards().length) removeHost();
+    };
+    const run = () => {
+        if (timer != null || hovered || card.contains(doc.activeElement)) return;
+        started = Date.now();
+        timer = setTimeout(dismiss, left);
+        card.classList.remove('is-paused');
+    };
+    const hold = () => {
+        if (timer == null) return;
+        clearTimeout(timer);
+        timer = null;
+        left -= Date.now() - started;
+        card.classList.add('is-paused');
+    };
+    close.addEventListener('click', dismiss);
+    card.addEventListener('mouseenter', () => { hovered = true; hold(); });
+    card.addEventListener('mouseleave', () => { hovered = false; run(); });
+    card.addEventListener('focusin', hold);
+    card.addEventListener('focusout', event => { if (!card.contains(event.relatedTarget)) setTimeout(run); });
+    host.append(card);
+    for (const old of cards().slice(0, -toastLimit)) old.remove();
+    run();
+    return dismiss;
 }
 // A status line that leads with an icon, such as an account's attention line. The words carry the meaning; the icon is hidden from screen readers.
 export function statusWithIcon(node, text, tone, iconName) {
@@ -205,6 +307,46 @@ export function showThemedDialog(dialog) {
     if (background)
         dialog.prepend(background);
     dialog.showModal();
+}
+
+/**
+ * Asks before something the user cannot take back, in a themed dialog in place of the browser's confirm. Resolves true
+ * when they choose confirm; Cancel, Escape or any other close resolves false. root is the page's .anidoki element, so the
+ * dialog takes its theme and sits outside any dialog the page already has open, whose Escape handling it must not reach.
+ * danger draws the confirm button as destructive. Focus starts on Cancel and returns to where it was.
+ */
+export function confirmDialog(root, { title, message, confirm, cancel = 'Cancel', danger = false }) {
+    const doc = root.ownerDocument;
+    const returnTo = doc.activeElement;
+    const dialog = element('dialog', 'doki-confirm');
+    dialog.setAttribute('role', 'alertdialog');
+    const body = element('div', 'doki-confirm-body');
+    const heading = element('h2', '', title);
+    heading.id = `doki-confirm-title-${Date.now().toString(36)}`;
+    const text = element('p', 'doki-help', message);
+    text.id = `${heading.id}-text`;
+    dialog.setAttribute('aria-labelledby', heading.id);
+    dialog.setAttribute('aria-describedby', text.id);
+    body.append(heading, text);
+    const footer = element('div', 'doki-confirm-footer');
+    const no = element('button', 'doki-button', cancel);
+    const yes = element('button', `doki-button ${danger ? 'doki-button-danger' : 'doki-button-primary'}`, confirm);
+    no.type = yes.type = 'button';
+    footer.append(no, yes);
+    dialog.append(body, footer);
+    root.append(dialog);
+    return new Promise(resolve => {
+        let answer = false;
+        no.addEventListener('click', () => dialog.close());
+        yes.addEventListener('click', () => { answer = true; dialog.close(); });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            if (returnTo?.isConnected) returnTo.focus();
+            resolve(answer);
+        }, { once: true });
+        showThemedDialog(dialog);
+        no.focus();
+    });
 }
 
 export function followThemeAccent(root, signal, win = window) {
@@ -439,22 +581,26 @@ export function renderAccounts(container, { linked, visible, admin = false, user
         // Resolves true when the action succeeded, so a saved token can be tested straight after.
         const run = async (kind, credentials = {}) => {
             buttons.forEach(button => button.disabled = true); status(feedback, 'Working…');
+            let result;
             try {
-                const result = await action(kind, provider.key, credentials);
-                if (signal.aborted) return false;
-                if (result?.authorizationUrl) {
-                    status(feedback, '');
-                    authorizationLink(detail, result.authorizationUrl, provider.name, { again: connected, userName: admin ? userName : undefined, onCancel: closeLink });
-                    detail.hidden = false;
-                }
-                else status(feedback, result?.message ?? (kind === 'test' ? 'Connection verified.' : 'Account updated.'), 'success');
-                return true;
+                result = await action(kind, provider.key, credentials);
             } catch (error) {
                 const message = await errorMessage(error);
                 if (!signal.aborted) status(feedback, message, 'error');
                 return false;
             }
             finally { if (!signal.aborted) buttons.forEach(button => button.disabled = false); }
+            if (signal.aborted) return false;
+            if (result?.authorizationUrl) {
+                status(feedback, '');
+                authorizationLink(detail, result.authorizationUrl, provider.name, { again: connected, userName: admin ? userName : undefined, onCancel: closeLink });
+                detail.hidden = false;
+            } else {
+                // A success is a toast; the row's line is kept for errors and what needs attention.
+                status(feedback, '');
+                toast(result?.message ?? (kind === 'test' ? 'Connection verified.' : 'Account updated.'));
+            }
+            return true;
         };
         const closeLink = () => {
             detail.hidden = true; detail.replaceChildren(); detail.className = 'doki-account-detail';

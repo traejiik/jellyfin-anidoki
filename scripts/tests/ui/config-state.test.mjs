@@ -114,7 +114,8 @@ test('new user preference record uses effective defaults', () => {
     assert.equal(result.value.UserConfig[0].RewatchCompleted, true);
 });
 test('old user preferences default on but explicit false stays false', () => {
-    assert.deepEqual(userPreferences(), { PlanToWatchOnly: true, AddUnlistedAnime: false, RewatchCompleted: true, ShowLogNotifications: true, TrackerThresholdPercent: null });
+    assert.deepEqual(userPreferences(), { PlanToWatchOnly: true, AddUnlistedAnime: false, RewatchCompleted: true, ShowLogNotifications: true, TrackerThresholdPercent: null, DefaultTracker: null });
+    assert.equal(userPreferences({ DefaultTracker: 'AniList' }).DefaultTracker, 'AniList');
     assert.equal(userPreferences({ ShowLogNotifications: false }).ShowLogNotifications, false);
 });
 test('preference save preserves a remotely changed untouched option', () => {

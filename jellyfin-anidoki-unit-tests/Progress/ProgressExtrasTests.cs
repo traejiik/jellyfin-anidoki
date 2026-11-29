@@ -156,6 +156,28 @@ public class ProgressExtrasTests {
     }
 
     [Test]
+    public async Task LibraryOpensOnTheUsersDefaultTrackerAndListsItFirst() {
+        using var fixture = new ProgressFixture();
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var aniList = new Mock<ITrackerProvider>(MockBehavior.Strict);
+        aniList.SetupGet(provider => provider.Name).Returns(ApiName.AniList);
+        aniList.As<ITrackerLibraryList>().Setup(provider => provider.ReadLibraryList(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var mal = new Mock<ITrackerProvider>(MockBehavior.Strict);
+        mal.SetupGet(provider => provider.Name).Returns(ApiName.Mal);
+        fixture.Match.Trackers.Link(fixture.Alice, mal.Object);
+        fixture.Match.Trackers.Link(fixture.Alice, aniList.Object);
+        fixture.Match.Trackers.Orders[fixture.Alice] = [ApiName.AniList, ApiName.Mal];
+        var reader = new LibraryProgress(Sources(fixture), fixture.Match.Trackers, new TrackerLibraryCache(memory, TimeProvider.System),
+            TimeProvider.System, NullLogger<LibraryProgress>.Instance);
+
+        var result = await reader.Read(fixture.Alice, null, false, true, CancellationToken.None);
+
+        // MyAnimeList sorts first by name; the user's default comes first instead, and nothing asked for opens on it.
+        Assert.That(result?.SelectedProvider, Is.EqualTo(ApiName.AniList));
+        Assert.That(result?.Providers.Select(provider => provider.Provider), Is.EqualTo(new[] { ApiName.AniList, ApiName.Mal }));
+    }
+
+    [Test]
     public async Task LibraryKeepsTheAutomaticCrossIdEpisodeOffset() {
         using var fixture = new ProgressFixture();
         using var memory = new MemoryCache(new MemoryCacheOptions());
