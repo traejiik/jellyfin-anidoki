@@ -73,17 +73,21 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 
 /* --- Body: backdrop, poster, title --- */
 .anidoki .doki-popup-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* The backdrop stays where it is while the content scrolls over it, as on Jellyfin's item page: sticky at the top of the
+   body, with a negative margin as tall as itself so the layout still starts at the top. */
 .anidoki .doki-popup-hero {
-    position: absolute; inset: 0 0 auto; height: 300px; background: center 25% / cover no-repeat;
+    position: sticky; top: 0; height: 300px; margin-bottom: -300px; background: center 25% / cover no-repeat;
     mask-image: linear-gradient(to bottom, black calc(100% - 200px), transparent);
 }
 .anidoki .doki-popup-hero::after {
     content: ''; position: absolute; inset: 0;
     background: linear-gradient(to bottom, rgb(0 0 0 / .45), transparent 90px);
 }
+/* One scroll for the whole popup: the layout is as tall as its taller column, at least the popup's height, so the body
+   scrolls both columns together and keeps the bottom padding below whichever ends lower. */
 .anidoki .doki-popup-layout {
-    position: relative; z-index: 1; display: grid; grid-template-columns: 184px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 28px;
-    height: 100%; min-height: 550px; padding: 150px 36px 20px;
+    position: relative; z-index: 1; display: grid; grid-template-columns: 184px minmax(0, 1fr); align-items: start; gap: 28px;
+    min-height: 100%; padding: 150px 36px 40px;
 }
 /* The side column is as tall as its boxes, so an airing show's longer details cannot squeeze the Seasons box shut; the body scrolls instead. */
 .anidoki .doki-popup-side { display: grid; grid-template-rows: auto auto auto; align-content: start; align-self: start; gap: 20px; }
@@ -109,7 +113,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-details-skeleton .doki-skeleton-line:nth-child(2n) { width: 75%; }
 .anidoki .doki-popup-box-title { margin-bottom: 8px; font-size: var(--doki-type-small); font-weight: 700; }
 .anidoki .doki-popup-seasons { display: flex; flex-direction: column; align-self: start; max-height: 100%; }
-.anidoki .doki-popup-seasons .doki-popup-season-list { max-height: 220px; overflow: auto; margin: 0 -8px; }
+.anidoki .doki-popup-seasons .doki-popup-season-list { position: relative; max-height: 220px; overflow: auto; margin: 0 -8px; }
 .anidoki .doki-popup-season {
     display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: var(--tjk-radius-sm); cursor: pointer;
 }
@@ -129,8 +133,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-popup-tab[aria-selected="true"] { color: var(--doki-text); box-shadow: inset 0 -2px var(--doki-accent); }
 .anidoki .doki-popup-panel {
-    flex: 1; min-height: 0; display: grid; align-content: start; gap: 14px; overflow-y: auto; overscroll-behavior: contain;
-    padding: 16px 0 4px; animation: doki-rise .26s ease both;
+    display: grid; align-content: start; gap: 14px; padding: 16px 0 4px; animation: doki-rise .26s ease both;
 }
 .anidoki .doki-popup-panel:empty { display: none; }
 .anidoki .doki-popup-description { max-width: var(--doki-measure); color: var(--doki-muted); font-size: var(--doki-type-body); }
@@ -371,10 +374,10 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 @media (max-width: 899px) {
     .anidoki.doki-popup-scrim { padding: 0; }
     .anidoki .doki-popup { width: 100%; height: 100%; border: 0; border-radius: 0; }
-    .anidoki .doki-popup-hero { height: 220px; }
+    .anidoki .doki-popup-hero { height: 220px; margin-bottom: -220px; }
     .anidoki .doki-popup-layout {
         grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto; gap: 0 16px;
-        height: auto; min-height: 0; padding: 150px 16px 24px;
+        min-height: 0; padding: 150px 16px 32px;
         grid-template-areas: "poster title" "poster meta" "tabs tabs" "status status" "overview overview" "details details";
     }
     .anidoki :is(.doki-popup-side, .doki-popup-main) { display: contents; }
@@ -384,7 +387,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-popup-main .doki-popup-meta { grid-area: meta; margin-bottom: 0; }
     .anidoki .doki-popup-tabs { grid-area: tabs; margin-top: 14px; }
     .anidoki .doki-popup-status { grid-area: status; }
-    .anidoki .doki-popup-panel { grid-area: overview; overflow: visible; }
+    .anidoki .doki-popup-panel { grid-area: overview; }
     .anidoki .doki-popup-details { grid-area: details; margin-top: 20px; }
     /* Here the details box ends the Overview (D10), so it leaves with it; beside the poster on desktop it stays for both tabs. */
     .anidoki .doki-popup-layout:has(.doki-popup-panel[data-region="overview"][hidden]) .doki-popup-details { display: none; }

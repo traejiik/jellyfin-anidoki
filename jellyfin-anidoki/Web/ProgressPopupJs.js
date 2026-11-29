@@ -589,8 +589,21 @@ export function startProgressPopup(win = window, doc = document) {
         main.append(titleBlock, meta, tabs, status, overview, matches);
         layout.append(side, main);
         body.append(hero, layout);
+        dimOnScroll(body, hero, signal);
         Object.assign(current, { crumb, unsaved, openOn, hero, poster, details, detailsSkeleton, seasons, logo, title, meta, seasonMenu, overview, matches, related, status });
         mountLevel(current, header, body, title, transition);
+    }
+
+    // The content scrolls over a backdrop that stays still (ProgressPopup.css), so the backdrop dims as it does, as
+    // Jellyfin's item page dims its own, and text over it stays readable.
+    function dimOnScroll(body, hero, signal) {
+        let frame = 0;
+        const dim = () => {
+            frame = 0;
+            hero.style.opacity = String(1 - .75 * Math.min(1, body.scrollTop / 220));
+        };
+        body.addEventListener('scroll', () => { if (!frame) frame = win.requestAnimationFrame(dim); }, { signal, passive: true });
+        signal.addEventListener('abort', () => { if (frame) win.cancelAnimationFrame(frame); }, { once: true });
     }
 
     function mountLevel(current, header, body, title, transition) {
@@ -1074,7 +1087,13 @@ export function startProgressPopup(win = window, doc = document) {
             return;
         }
         current.seasons.replaceChildren(node('h3', 'doki-popup-box-title', 'Seasons'), seasonList(current, 'Seasons'));
-        current.seasons.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' });
+        // The chosen season is scrolled into view inside its list only; scrollIntoView would also scroll the popup's body.
+        const box = current.seasons.querySelector('.doki-popup-season-list'), chosen = box?.querySelector('[aria-selected=true]');
+        if (box && chosen) {
+            const top = chosen.offsetTop, bottom = top + chosen.offsetHeight;
+            if (top < box.scrollTop) box.scrollTop = top;
+            else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+        }
         // Below 900px the box becomes a "Season" menu: a button and a listbox, not a native select (D6).
         const row = selectedRow(current);
         const toggle = button('doki-popup-season-button');
