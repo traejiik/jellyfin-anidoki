@@ -85,7 +85,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     position: relative; z-index: 1; display: grid; grid-template-columns: 184px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 28px;
     height: 100%; min-height: 550px; padding: 150px 36px 20px;
 }
-.anidoki .doki-popup-side { display: grid; grid-template-rows: auto auto minmax(0, 1fr); align-content: start; gap: 20px; }
+/* The side column is as tall as its boxes, so an airing show's longer details cannot squeeze the Seasons box shut; the body scrolls instead. */
+.anidoki .doki-popup-side { display: grid; grid-template-rows: auto auto auto; align-content: start; align-self: start; gap: 20px; }
 .anidoki .doki-popup-poster { width: 184px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--tjk-radius-md); background: var(--doki-ground); box-shadow: 0 12px 32px rgb(0 0 0 / .4); }
 .anidoki .doki-popup-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .anidoki .doki-popup-main { display: flex; flex-direction: column; min-width: 0; }
