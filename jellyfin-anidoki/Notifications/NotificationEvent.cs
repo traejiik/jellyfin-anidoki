@@ -34,7 +34,7 @@ public sealed record PublicNotificationEvent(
     [property: JsonPropertyName("outcomes")] PublicOutcome[] Outcomes,
     [property: JsonPropertyName("summarized")] bool Summarized,
     [property: JsonPropertyName("attention"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Attention) {
-    private static readonly Regex Code = new("^[a-z0-9-]{1,64}$", RegexOptions.CultureInvariant);
+    private static readonly Regex Code = new(@"\A[a-z0-9-]{1,64}\z", RegexOptions.CultureInvariant);
     /// <summary>A reason code as it may reach the browser, or null: anything that is not a short code is dropped, never cut.</summary>
     internal static string? ReasonCode(string? reason) => reason != null && Code.IsMatch(reason) ? reason : null;
     internal static string Bounded(string? text) => string.IsNullOrEmpty(text) ? string.Empty : text[..Math.Min(256, text.Length)];

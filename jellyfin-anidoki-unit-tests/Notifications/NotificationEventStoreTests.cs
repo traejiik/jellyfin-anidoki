@@ -147,6 +147,7 @@ public class NotificationEventStoreTests {
     [TestCase("Free text, with spaces", null)]
     [TestCase("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null)]
     [TestCase("", null)]
+    [TestCase("not-found\n", null)]
     [TestCase(null, null)]
     public void ReasonIsACodeOrNothing(string? reason, string? expected) {
         var item = Event();
