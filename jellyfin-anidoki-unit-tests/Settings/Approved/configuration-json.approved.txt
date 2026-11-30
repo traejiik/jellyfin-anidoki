@@ -29,6 +29,7 @@
       "RewatchCompleted": false,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": false,
+      "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "DefaultTracker": null
     },
@@ -42,6 +43,7 @@
       "RewatchCompleted": true,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": true,
+      "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "DefaultTracker": null
     }
@@ -114,6 +116,7 @@
       "RewatchCompleted": false,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": false,
+      "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "DefaultTracker": null
     },
@@ -127,6 +130,7 @@
       "RewatchCompleted": true,
       "AddUnlistedAnime": false,
       "ShowLogNotifications": true,
+      "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "DefaultTracker": null
     }

@@ -73,6 +73,12 @@ public class UserEditableConfig {
     public bool ShowLogNotifications { get; set; } = true;
 
     /// <summary>
+    /// Phase 7 D4: also toast when a tracker was not updated (skipped, no match, failed). On by default; has no effect
+    /// while <see cref="ShowLogNotifications"/> is off.
+    /// </summary>
+    public bool ShowAttentionNotifications { get; set; } = true;
+
+    /// <summary>
     /// The percentage at which playback updates the trackers while the video plays (60 to the server's
     /// <c>MaxResumePct</c>, in steps of 5); 0 updates them on player exit at Jellyfin's own percentage; null follows the
     /// admin's <see cref="PluginConfiguration.DefaultTrackerThresholdPercent"/>.
