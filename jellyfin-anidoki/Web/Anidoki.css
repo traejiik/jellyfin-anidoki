@@ -323,11 +323,6 @@
     .anidoki .doki-section-nav a:focus-visible { outline-offset: -2px; }
     .anidoki .doki-stack { width: 100%; }
 }
-@media (max-width: 600px) {
-    /* The completion percentage row wraps, and its select takes the full width. */
-    .anidoki .doki-threshold-row { flex-wrap: wrap; }
-    .anidoki .doki-threshold-row .doki-setting-select { flex: 1 1 100%; width: 100%; min-width: 0; }
-}
 @media (max-width: 35rem) {
     .anidoki .doki-user-panel { padding: 16px; }
     .anidoki .doki-sync-footer > .doki-actions { flex-direction: column; align-items: stretch; }
@@ -345,6 +340,9 @@
     .anidoki .doki-accounts-panel { grid-template-columns: minmax(0, 1fr); }
     .anidoki .doki-panel-actions { grid-column: 1; grid-row: 3; justify-content: start; }
     .anidoki .doki-panel-actions > .doki-button { flex: 1; }
+    /* Below the accounts, Refresh is a panel-wide action, not part of the last account or the default tracker: a rule
+       sets it apart. */
+    .anidoki #doki-accounts > .doki-panel-actions { padding-top: 22px; border-top: 1px solid var(--doki-edge); }
     .anidoki .doki-panel-feedback { grid-row: 4; }
     /* History's filter stays above the table it narrows, at full width. */
     .anidoki #doki-history > .doki-panel-actions { grid-row: 2; }
@@ -533,6 +531,16 @@
 .anidoki .doki-threshold-row { margin-top: 12px; margin-bottom: 10px; }
 /* The admin's default follows the anime libraries' divider; give it the room a new group gets. */
 .anidoki #defaultThreshold > .doki-threshold-row { margin-top: 24px; }
+/* Next to the rules it overrides, which would otherwise win by coming later. */
+@media (max-width: 600px) {
+    /* A setting row stacks: its text keeps the full width, and the select below takes it too, rather than both squeezing
+       side by side. */
+    .anidoki .doki-setting-row { flex-wrap: wrap; row-gap: 12px; }
+    .anidoki .doki-setting-row .doki-setting-select { flex: 1 1 100%; width: 100%; min-width: 0; }
+    /* Stacked, the full-width percentage select runs into the switches under it; a rule closes the row off, like the
+       one above the default tracker. Every page puts switches after it. */
+    .anidoki .doki-threshold-row { padding-bottom: 20px; margin-bottom: 12px; border-bottom: 1px solid var(--doki-edge); }
+}
 /* Mixed with the text colour so the theme's warning stays readable on light and dark panels. */
 .anidoki .doki-setting-alert { color: color-mix(in srgb, var(--tjk-warning) 70%, var(--doki-text)); font-size: var(--doki-type-small); font-weight: 600; }
 .anidoki .doki-dialog { width: min(56rem, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-lg); background: var(--doki-solid-surface); color: var(--doki-text); font: inherit; }
