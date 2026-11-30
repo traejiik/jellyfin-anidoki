@@ -65,6 +65,14 @@ public class DiscordFormattingTests {
     }
 
     [Test]
+    public void CaptureKeepsThePlayingSession() {
+        var episode = new MediaBrowser.Controller.Entities.TV.Episode { Id = Guid.NewGuid(), SeriesId = Guid.NewGuid(), SeriesName = "Show", IndexNumber = 1 };
+        var played = SyncOperationSummary.Capture(episode, Guid.NewGuid(), Guid.NewGuid(), SyncNotificationTrigger.Playback, new(), "session-1");
+        var toggled = SyncOperationSummary.Capture(episode, Guid.NewGuid(), Guid.NewGuid(), SyncNotificationTrigger.LegacyManual, new());
+        Assert.That((played.SessionId, toggled.SessionId), Is.EqualTo(("session-1", (string?)null)));
+    }
+
+    [Test]
     public void DensePartialResultsKeepUncertaintyVisibleAndLabelOmittedDetails() {
         var outcomes = System.Linq.Enumerable.Range(0, 8).Select(i => new ProviderWriteOutcome(
             jellyfin_anidoki.Trackers.ApiName.AniList, i.ToString(), "A long target title " + new string('x', 200),

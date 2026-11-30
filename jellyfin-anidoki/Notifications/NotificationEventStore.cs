@@ -25,8 +25,10 @@ public class NotificationEventStore {
     private string Cursor => _epoch + ":" + _sequence.ToString(CultureInfo.InvariantCulture);
 
     public virtual void Publish(NotificationEvent item) {
-        if (item.UserId == Guid.Empty || string.IsNullOrWhiteSpace(item.SessionId) ||
-            !item.ProviderOutcomes.Any(o => o.Kind == OutcomeKind.Confirmed && o.MeaningfulChange))
+        if (item.UserId == Guid.Empty || string.IsNullOrWhiteSpace(item.SessionId))
+            return;
+        ToastVerdict verdict = ToastWorthiness.Classify(item.ProviderOutcomes);
+        if (verdict.Kind == ToastKind.Silent)
             return;
         lock (_gate) {
             PruneLocked();
@@ -38,7 +40,12 @@ public class NotificationEventStore {
             }
             if (partition.Events.Any(e => e.OperationId == item.OperationId))
                 return;
-            partition.Events.Add(item with { Sequence = ++_sequence, CreatedUtc = _clock(), ProviderOutcomes = item.ProviderOutcomes.ToArray() });
+            partition.Events.Add(item with {
+                Sequence = ++_sequence,
+                CreatedUtc = _clock(),
+                ProviderOutcomes = verdict.Shown,
+                Attention = verdict.Kind == ToastKind.Attention
+            });
             partition.LastSequence = _sequence;
             while (partition.Events.Count > 100)
                 RemoveOldest(partition);

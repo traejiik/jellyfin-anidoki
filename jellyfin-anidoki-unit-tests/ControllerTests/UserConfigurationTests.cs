@@ -175,6 +175,7 @@ public partial class UserConfigurationTests {
             Assert.That(planToWatchOnly.GetBoolean(), Is.True);
             Assert.That(json.GetProperty("RewatchCompleted").GetBoolean(), Is.True);
             Assert.That(json.GetProperty("ShowLogNotifications").GetBoolean(), Is.True);
+            Assert.That(json.GetProperty("ShowAttentionNotifications").GetBoolean(), Is.True);
             Assert.That(json.TryGetProperty("LibraryToCheck", out _), Is.False, "libraries are the admin's alone since 2.0.0");
             Assert.That(json.GetProperty("ConnectedProviders").GetArrayLength(), Is.Zero);
             Assert.That(_plugin.Configuration.UserConfig, nullConfiguration ? Is.Null : Is.EqualTo(new[] { _targetConfig }));
@@ -200,6 +201,26 @@ public partial class UserConfigurationTests {
             Assert.That(JsonSerializer.SerializeToElement(result.Value).GetProperty("ShowLogNotifications").GetBoolean(), Is.EqualTo(notifications));
             Assert.That(_plugin.Configuration.UserConfig!.Single(config => config.UserId == _target.Id), Is.SameAs(_targetConfig));
         });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UserSavePersistsAttentionPreference(bool attention) {
+        _requesterConfig.ShowAttentionNotifications = !attention;
+
+        var result = (OkObjectResult)_settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { ShowAttentionNotifications = attention });
+
+        Assert.That(_requesterConfig.ShowAttentionNotifications, Is.EqualTo(attention));
+        Assert.That(((UserConfigurationResponse)result.Value!).ShowAttentionNotifications, Is.EqualTo(attention));
+    }
+
+    [Test]
+    public void UserSaveWithoutAttentionFieldKeepsItOn() {
+        var dto = JsonSerializer.Deserialize<UserEditableConfig>("{\"PlanToWatchOnly\":true,\"ShowLogNotifications\":true}")!;
+
+        _settings.UpdateConfigurationUser(_requester.Id, dto);
+
+        Assert.That(_requesterConfig.ShowAttentionNotifications, Is.True);
     }
 
     [TestCase(true)]

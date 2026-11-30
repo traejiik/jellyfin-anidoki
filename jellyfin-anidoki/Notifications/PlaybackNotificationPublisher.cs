@@ -20,13 +20,20 @@ internal sealed record PlaybackNotificationContext(Guid OperationId, Guid UserId
 internal static class PlaybackNotificationPublisher {
     internal static void Publish(PlaybackOutcomeCollector collector, PlaybackNotificationContext context, Guid user,
         NotificationEventStore store, ILogger logger) {
-        if (context.UserId != user || user == Guid.Empty || string.IsNullOrWhiteSpace(context.SessionId) || !collector.HasConfirmedChange)
+        if (context.UserId != user || user == Guid.Empty || string.IsNullOrWhiteSpace(context.SessionId))
+            return;
+        ProviderWriteOutcome[] outcomes = collector.Outcomes;
+        ToastKind kind = ToastWorthiness.Classify(outcomes).Kind;
+        if (kind == ToastKind.Silent)
             return;
         try {
-            if (Plugin.Instance?.PluginConfiguration.UserConfig?.FirstOrDefault(c => c.UserId == user)?.ShowLogNotifications == false)
+            var config = Plugin.Instance?.PluginConfiguration.UserConfig?.FirstOrDefault(c => c.UserId == user);
+            if (config?.ShowLogNotifications == false)
+                return;
+            if (kind == ToastKind.Attention && config?.ShowAttentionNotifications == false)
                 return;
             store.Publish(new(Guid.NewGuid(), context.OperationId, 0, DateTimeOffset.UtcNow, user, context.SessionId,
-                context.SourceItemId, context.SourceTitle, context.SourceEpisode, context.IsMovie, collector.Outcomes));
+                context.SourceItemId, context.SourceTitle, context.SourceEpisode, context.IsMovie, outcomes));
         } catch (Exception error) { logger.LogWarning(error, "Could not deliver a playback update notification; tracker writes are unaffected"); }
     }
 }
