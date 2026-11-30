@@ -428,9 +428,9 @@ export const matchesSettingsRequest = 'anidoki.openTrackerMatches';
 
 export function bindNavigation(root, signal) {
     const links = [...root.querySelectorAll('.doki-section-nav a')];
-    const revealPill = link => {
+    const revealTab = link => {
         const nav = link.parentElement;
-        // The pill clears the 40px edge fade, unless it is the first or last.
+        // The tab clears the 40px edge fade, unless it is the first or last.
         const edge = nav.getBoundingClientRect(), item = link.getBoundingClientRect();
         const start = link === links[0] ? 0 : 40, end = link === links.at(-1) ? 0 : 40;
         if (item.left < edge.left + start) nav.scrollLeft += item.left - edge.left - start;
@@ -439,18 +439,18 @@ export function bindNavigation(root, signal) {
     const activate = link => {
         links.forEach(item => item.removeAttribute('aria-current'));
         link.setAttribute('aria-current', 'location');
-        revealPill(link);
+        revealTab(link);
     };
     links.forEach(link => {
         link.addEventListener('click', event => {
             event.preventDefault(); const section = root.querySelector(link.dataset.section);
             section?.scrollIntoView({ block: 'start', behavior: 'instant' }); activate(link);
-            revealPill(link);
+            revealTab(link);
         }, { signal });
-        link.addEventListener('focus', () => revealPill(link), { signal });
+        link.addEventListener('focus', () => revealTab(link), { signal });
     });
     if (links.length) activate(links[0]);
-    // The pill row's edge fades and the stuck band (CSS) follow its scroll position and the page's.
+    // The tab row's edge fades and the stuck band (CSS) follow its scroll position and the page's.
     const nav = links[0]?.parentElement, rail = root.querySelector('.doki-rail');
     const edges = () => {
         if (!nav) return;
@@ -465,7 +465,7 @@ export function bindNavigation(root, signal) {
             else delete rail.dataset.stuck;
         }
     };
-    // Stuck, the pills sit on a copy of Jellyfin's own page background (colour, gradient or image) instead of a fixed
+    // Stuck, the tabs sit on a copy of Jellyfin's own page background (colour, gradient or image) instead of a fixed
     // colour, so the band matches whatever theme is active. It is taken again when the theme changes.
     if (rail && globalThis.getComputedStyle) {
         const paintBand = () => {
@@ -487,9 +487,9 @@ export function bindNavigation(root, signal) {
     const observer = new IntersectionObserver(entries => {
         const entry = entries.filter(item => item.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
         if (entry) { const link = links.find(item => item.dataset.section === `#${entry.target.id}`); if (link) activate(link); }
-        // Where the rail is a row of pills (up to 50rem), the header and the sticky pills cover about 144px, where a section
-        // reached from a pill lands just below.
-    }, { rootMargin: `-${globalThis.matchMedia?.('(max-width: 50rem)').matches ? 172 : 90}px 0px -55% 0px` });
+        // Where the rail is a row of tabs (up to 50rem), the header and the sticky tabs cover about 93px, where a section
+        // reached from a tab lands just below.
+    }, { rootMargin: `-${globalThis.matchMedia?.('(max-width: 50rem)').matches ? 116 : 90}px 0px -55% 0px` });
     links.forEach(link => { const section = root.querySelector(link.dataset.section); if (section) observer.observe(section); });
     signal.addEventListener('abort', () => observer.disconnect(), { once: true });
 }

@@ -290,25 +290,37 @@
 .anidoki legend { font-weight: 600; margin-bottom: 8px; }
 @media (max-width: 50rem) {
     .anidoki .doki-layout { display: flex; flex-direction: column; gap: 20px; }
-    /* The section pills stay in reach while scrolling, below Jellyfin's fixed header. In place they sit straight on the page. */
-    .anidoki .doki-rail { order: 0; position: sticky; top: 48px; z-index: 3; width: 100%; min-width: 0; padding-block: 8px; }
-    /* A section reached from a pill lands below the header, the pills (about 144px) and their fade, not under them. */
-    .anidoki .doki-stack > .doki-panel { scroll-margin-top: 168px; }
-    .anidoki .doki-section-nav { flex-direction: row; gap: .5rem; overflow-x: auto; max-width: 100%; padding-block: .25rem .5rem; scrollbar-width: none;
+    /* Where section tabs follow the page tabs (admin settings), the two rows sit close, as one block of navigation. */
+    .anidoki:has(.doki-rail) .doki-tabs { margin-bottom: 4px; }
+    /* The sections become a row of underline tabs that stays in reach while scrolling, below Jellyfin's fixed header. The
+       nav's aria-label names it, so the "On this page" heading goes. */
+    .anidoki .doki-rail { order: 0; position: sticky; top: 48px; z-index: 3; width: 100%; min-width: 0; padding-bottom: 1px; }
+    .anidoki .doki-rail > p { display: none; }
+    /* The bottom rule is drawn over the stuck band (z-index -1), which would paint over the rail's own border. */
+    .anidoki .doki-rail::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--doki-edge); pointer-events: none; }
+    /* A section reached from a tab lands below the header and the tabs (about 93px), not under them. */
+    .anidoki .doki-stack > .doki-panel { scroll-margin-top: 112px; }
+    .anidoki .doki-section-nav { flex-direction: row; gap: 4px; overflow-x: auto; max-width: 100%; scrollbar-width: none;
         --doki-fade-start: 0px; --doki-fade-end: 0px;
         mask-image: linear-gradient(to right, transparent, #000 var(--doki-fade-start), #000 calc(100% - var(--doki-fade-end)), transparent); }
-    /* Pills slide into a fade at whichever end has more to scroll to; the fade shows the page behind, so it suits any theme. */
+    /* Tabs slide into a fade at whichever end has more to scroll to; the fade shows the page behind, so it suits any theme. */
     .anidoki .doki-section-nav[data-more~="start"] { --doki-fade-start: 40px; }
     .anidoki .doki-section-nav[data-more~="end"] { --doki-fade-end: 40px; }
     .anidoki .doki-section-nav::-webkit-scrollbar { display: none; }
     /* Stuck under Jellyfin's header, the band is a full-screen copy of the page background (CommonJs bindNavigation),
        so it lines up with the theme's colour, gradient or image exactly. A mask shows it from the top of the screen, behind
-       the header, to the pills' bottom edge (--doki-band-end), where content fades in under it. Being fixed, it never
+       the header, to the tabs' bottom rule (--doki-band-end), where content passes under it. Being fixed, it never
        widens the page. */
     .anidoki .doki-rail[data-stuck] > .doki-popup-background { display: block; position: fixed;
-        mask-image: linear-gradient(#000 var(--doki-band-end, 100%), transparent calc(var(--doki-band-end, 100%) + 16px)); }
-    .anidoki .doki-section-nav > a { flex: 0 0 auto; padding: 8px 14px; background: var(--doki-pill); border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-pill); }
-    .anidoki .doki-section-nav a[aria-current="location"] { border-color: var(--doki-selection); }
+        mask-image: linear-gradient(#000 var(--doki-band-end, 100%), transparent var(--doki-band-end, 100%)); }
+    /* Like the plugin's page tabs (.doki-tabs), a step smaller so the two rows read apart where both show. */
+    .anidoki .doki-section-nav > a { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 10px 12px; font-size: var(--doki-type-small); border-radius: 0; border-bottom: 2px solid transparent; }
+    /* The current section is underlined in the text colour, not the accent: these tabs move within the page, and the
+       accent stays with the page tabs above, so the two rows read as levels rather than one component twice. No bolder
+       weight: the current tab changes as the page scrolls, and a wider label would nudge the row each time. */
+    .anidoki .doki-section-nav a[aria-current="location"] { background: none; color: var(--doki-text); border-color: currentColor; }
+    /* The row clips overflow, so the focus ring sits inside the tab. */
+    .anidoki .doki-section-nav a:focus-visible { outline-offset: -2px; }
     .anidoki .doki-stack { width: 100%; }
 }
 @media (max-width: 600px) {
