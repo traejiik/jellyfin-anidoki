@@ -846,4 +846,58 @@ public class ExecutorTests {
         Assert.That(fake.Writes, Has.Count.EqualTo(1));
         Assert.That(recorded.Single().Outcome.Kind, Is.EqualTo(OutcomeKind.Confirmed));
     }
+
+    [TestCase("no-cour-covers-episode")]
+    [TestCase("past-entry-end")]
+    [TestCase("no-title-match")]
+    public async Task UnresolvedOutcomeCarriesTheResolverReason(string code) {
+        var (tracker, _) = Seed(ApiName.AniList);
+
+        var outcome = (await Run(tracker, new Unresolved(code, new UnresolvedRecord("5", "Title"), [], Note: "free text note"))).Outcomes.Single();
+
+        Assert.That((outcome.Kind, outcome.Step, outcome.Reason), Is.EqualTo((OutcomeKind.Unresolved, "resolve", code)));
+    }
+
+    [Test]
+    public async Task UnreadableEntryCarriesNotFound() {
+        var (tracker, _) = Seed(ApiName.AniList, Entry(500, 12, ListStatus(Status.Watching, 3)));
+        tracker.ScriptedReads.Enqueue(null);
+
+        var outcome = (await Run(tracker, Played(ApiName.AniList, 5))).Outcomes.Single();
+
+        Assert.That((outcome.Kind, outcome.Reason), Is.EqualTo((OutcomeKind.Unresolved, "not-found")));
+    }
+
+    [Test]
+    public async Task NotFoundFailureCarriesNotFound() {
+        var (tracker, _) = Seed(ApiName.AniList, Entry(500, 12, ListStatus(Status.Watching, 3)));
+        tracker.ReadFailure = TrackerFailureKind.NotFound;
+
+        var outcome = (await Run(tracker, Played(ApiName.AniList, 5))).Outcomes.Single();
+
+        Assert.That((outcome.Kind, outcome.Step, outcome.Reason), Is.EqualTo((OutcomeKind.Unresolved, "resolve", "not-found")));
+    }
+
+    [Test]
+    public void NotFoundBeforeAnyTargetCarriesNotFound() {
+        var (tracker, _) = Seed(ApiName.AniList);
+        var collector = new PlaybackOutcomeCollector();
+
+        new Executor(tracker, Off, PlanPolicy.Automatic, collector, new FixedTime(Now), NullLogger.Instance)
+            .RecordResolutionFailure(new TrackerFailureException(TrackerFailureKind.NotFound), "Fixture Show");
+
+        Assert.That(collector.Outcomes.Single().Reason, Is.EqualTo("not-found"));
+    }
+
+    [Test]
+    public async Task OtherOutcomesCarryNoReason() {
+        var (written, _) = Seed(ApiName.AniList, Entry(500, 12, ListStatus(Status.Watching, 3)));
+        var (limited, _) = Seed(ApiName.AniList, Entry(500, 12, ListStatus(Status.Watching, 3)));
+        limited.ReadFailure = TrackerFailureKind.RateLimited;
+
+        var confirmed = (await Run(written, Played(ApiName.AniList, 5))).Outcomes.Single();
+        var failed = (await Run(limited, Played(ApiName.AniList, 5))).Outcomes.Single();
+
+        Assert.That((confirmed.Kind, confirmed.Reason, failed.Kind, failed.Reason), Is.EqualTo((OutcomeKind.Confirmed, "", OutcomeKind.Failed, "")));
+    }
 }

@@ -74,7 +74,7 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
     /// <summary>What <see cref="RecordResolutionFailure"/> records, for a caller that collects outcomes instead.</summary>
     public PlannedOutcome ResolutionFailureOutcome(TrackerFailureException failure, string title) {
         var (kind, step) = FailureKindOutcome(failure.Kind);
-        return new PlannedOutcome(Outcome("", title, kind, step), new OutcomeDetail(source?.ItemId, source?.Episode, null, null,
+        return new PlannedOutcome(Outcome("", title, kind, step, reason: NotFoundReason(failure.Kind)), new OutcomeDetail(source?.ItemId, source?.Episode, null, null,
             failure.Kind == TrackerFailureKind.NotFound ? "not-found" : null, null, null), true);
     }
 
@@ -88,7 +88,7 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
     }
 
     private PlannedOutcome? ResolutionOutcome(SourceResolution resolution) => resolution switch {
-        Unresolved { Record: { } record } unresolved => new PlannedOutcome(Outcome(record.TargetId, record.Title, OutcomeKind.Unresolved, "resolve"),
+        Unresolved { Record: { } record } unresolved => new PlannedOutcome(Outcome(record.TargetId, record.Title, OutcomeKind.Unresolved, "resolve", reason: unresolved.Reason),
             new OutcomeDetail(source?.ItemId, source?.Episode, null, null, unresolved.Note ?? unresolved.Reason, null, null), false),
         Ignored ignored => new PlannedOutcome(Outcome("", ignored.Title, OutcomeKind.Skipped, "match-ignored"),
             new OutcomeDetail(source?.ItemId, source?.Episode, null, ignored.By, null, null, null, ignored.MatchRevision), false),
@@ -270,7 +270,7 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
         logger.LogDebug("({Provider}) Could not read the matched entry {EntryId}; not updating", tracker.Name, trace.Target.Entry.Id);
         EntryRef entry = trace.Target.Entry;
         return new PlannedOutcome(Outcome(entry.AlternativeId ?? (entry.Lookup == null ? entry.Id.ToString() : ""), entry.Lookup?.Title ?? "",
-            OutcomeKind.Unresolved, "resolve"), Detail(trace, note: "not-found"), false);
+            OutcomeKind.Unresolved, "resolve", reason: NotFound), Detail(trace, note: NotFound), false);
     }
 
     /// <param name="change">The change being written when it failed; null when it failed while reading.</param>
@@ -279,9 +279,9 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
         EntryRef entry = trace.Target.Entry;
         string targetId = entry.AlternativeId ?? (entry.Lookup == null ? entry.Id.ToString() : "");
         var (kind, step) = FailureKindOutcome(failure.Kind);
-        string? note = failure.Kind == TrackerFailureKind.NotFound ? "not-found" : null;
+        string? note = failure.Kind == TrackerFailureKind.NotFound ? NotFound : null;
         // Only a missing entry leaves the provider usable.
-        return new PlannedOutcome(Outcome(targetId, trace.Target.Title, kind, step), Detail(trace, change, read, note),
+        return new PlannedOutcome(Outcome(targetId, trace.Target.Title, kind, step, reason: note ?? ""), Detail(trace, change, read, note),
             failure.Kind != TrackerFailureKind.NotFound);
     }
 
@@ -306,9 +306,14 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
     private void RecordDecision(EntryState state, OutcomeKind kind, string step, ActionTrace trace) =>
         Emit(Outcome(TargetId(state), TitleMatching.Display(state.Titles), kind, step), Detail(trace, read: state));
 
+    private const string NotFound = "not-found";
+
+    private static string NotFoundReason(TrackerFailureKind failure) => failure == TrackerFailureKind.NotFound ? NotFound : "";
+
+    /// <param name="reason">An Unresolved outcome's resolver reason code; see <see cref="ProviderWriteOutcome.Reason"/>.</param>
     private ProviderWriteOutcome Outcome(string targetId, string title, OutcomeKind kind, string step, int? progress = null, Status? status = null,
-        bool changed = false) =>
-        new(tracker.Name, targetId, title, kind, StatusOnly ? null : progress, status, StatusOnly, step, changed);
+        bool changed = false, string reason = "") =>
+        new(tracker.Name, targetId, title, kind, StatusOnly ? null : progress, status, StatusOnly, step, changed, reason);
 
     private void Emit(PlannedOutcome planned) => Emit(planned.Outcome, planned.Detail);
 
