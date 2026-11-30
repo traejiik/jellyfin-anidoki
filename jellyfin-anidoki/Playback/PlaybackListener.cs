@@ -219,7 +219,7 @@ public sealed class PlaybackListener(
         } finally {
             if (collector.HasConfirmedChange)
                 manualMarks?.Supersede(userId, item.Id);
-            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, SyncNotificationTrigger.Playback, collector));
+            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, SyncNotificationTrigger.Playback, collector, context.SessionId));
             PlaybackNotificationPublisher.Publish(collector, context, userId, notifications, _logger);
             if (_logger.IsEnabled(LogLevel.Debug))
                 _logger.LogDebug("Finished the playback update for {ItemName} {ElapsedMs} ms after the watch counted; a toast is published only for a result worth showing", item.Name, LogText.ElapsedMs(counted));
