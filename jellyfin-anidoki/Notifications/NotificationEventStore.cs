@@ -41,7 +41,10 @@ public class NotificationEventStore {
             if (partition.Events.Any(e => e.OperationId == item.OperationId))
                 return;
             partition.Events.Add(item with {
-                Sequence = ++_sequence, CreatedUtc = _clock(), ProviderOutcomes = verdict.Shown, Attention = verdict.Kind == ToastKind.Attention
+                Sequence = ++_sequence,
+                CreatedUtc = _clock(),
+                ProviderOutcomes = verdict.Shown,
+                Attention = verdict.Kind == ToastKind.Attention
             });
             partition.LastSequence = _sequence;
             while (partition.Events.Count > 100)
