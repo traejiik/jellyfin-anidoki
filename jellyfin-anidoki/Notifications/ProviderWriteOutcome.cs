@@ -8,6 +8,8 @@ public enum OutcomeKind { Confirmed, NoChange, Skipped, Unresolved, Failed, Unco
 
 /// <param name="Reason">An Unresolved outcome's resolver reason code (no-cour-covers-episode, not-found…), for the toast's
 /// wording; empty otherwise. Never free text, and not stored in history, which keeps the resolver's note instead.</param>
+/// <param name="EarlierPart">The outcome is for a part of the sequel walk before the played entry, so the toast can tell its
+/// skip from the played entry's own. Not stored in history.</param>
 public sealed record ProviderWriteOutcome(ApiName Provider, string TargetId, string TargetTitle,
     OutcomeKind Kind, int? ConfirmedProgress, Status? ConfirmedStatus, bool StatusOnly,
-    string Step, bool MeaningfulChange, string Reason = "");
+    string Step, bool MeaningfulChange, string Reason = "", bool EarlierPart = false);

@@ -211,26 +211,26 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
         try {
             receipt = await tracker.Apply(planned, write.Change, cancellationToken);
         } catch (Exception error) when (error is not TrackerFailureException) {
-            RecordWrite(planned, OutcomeKind.Unconfirmed, write.Reason, null, false, detail);
+            RecordWrite(trace, planned, OutcomeKind.Unconfirmed, write.Reason, null, false, detail);
             throw;
         }
 
         if (receipt == null) {
             logger.LogWarning("({Provider}) The tracker did not acknowledge the update of {Title}", tracker.Name, TitleMatching.Display(planned.Titles));
-            RecordWrite(planned, OutcomeKind.Unconfirmed, write.Reason, null, false, detail);
+            RecordWrite(trace, planned, OutcomeKind.Unconfirmed, write.Reason, null, false, detail);
             return;
         }
 
         bool changed = meaningful && Changed(receipt, planned, write.Change);
         if (receipt.Complete) {
-            RecordWrite(planned, changed ? OutcomeKind.Confirmed : OutcomeKind.NoChange, write.Reason, receipt, changed, detail);
+            RecordWrite(trace, planned, changed ? OutcomeKind.Confirmed : OutcomeKind.NoChange, write.Reason, receipt, changed, detail);
             return;
         }
 
         // the first call was acknowledged and a later one was not: record both, as the per-call writes did
         logger.LogWarning("({Provider}) The tracker acknowledged only part of the update of {Title}", tracker.Name, TitleMatching.Display(planned.Titles));
-        RecordWrite(planned, changed ? OutcomeKind.Confirmed : OutcomeKind.NoChange, StatusOnly ? "status" : "progress", receipt, changed, detail);
-        RecordWrite(planned, OutcomeKind.Unconfirmed, write.Reason, null, false, detail);
+        RecordWrite(trace, planned, changed ? OutcomeKind.Confirmed : OutcomeKind.NoChange, StatusOnly ? "status" : "progress", receipt, changed, detail);
+        RecordWrite(trace, planned, OutcomeKind.Unconfirmed, write.Reason, null, false, detail);
     }
 
     /// <summary>Whether the change differs from the state it was planned against (was ObserveAnimeWrite's meaningfulChange).</summary>
@@ -269,8 +269,8 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
     private PlannedOutcome UnreadableOutcome(ActionTrace trace) {
         logger.LogDebug("({Provider}) Could not read the matched entry {EntryId}; not updating", tracker.Name, trace.Target.Entry.Id);
         EntryRef entry = trace.Target.Entry;
-        return new PlannedOutcome(Outcome(entry.AlternativeId ?? (entry.Lookup == null ? entry.Id.ToString() : ""), entry.Lookup?.Title ?? "",
-            OutcomeKind.Unresolved, "resolve", reason: NotFound), Detail(trace, note: NotFound), false);
+        return new PlannedOutcome(For(trace, Outcome(entry.AlternativeId ?? (entry.Lookup == null ? entry.Id.ToString() : ""), entry.Lookup?.Title ?? "",
+            OutcomeKind.Unresolved, "resolve", reason: NotFound)), Detail(trace, note: NotFound), false);
     }
 
     /// <param name="change">The change being written when it failed; null when it failed while reading.</param>
@@ -281,7 +281,7 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
         var (kind, step) = FailureKindOutcome(failure.Kind);
         string? note = failure.Kind == TrackerFailureKind.NotFound ? NotFound : null;
         // Only a missing entry leaves the provider usable.
-        return new PlannedOutcome(Outcome(targetId, trace.Target.Title, kind, step, reason: note ?? ""), Detail(trace, change, read, note),
+        return new PlannedOutcome(For(trace, Outcome(targetId, trace.Target.Title, kind, step, reason: note ?? "")), Detail(trace, change, read, note),
             failure.Kind != TrackerFailureKind.NotFound);
     }
 
@@ -293,18 +293,18 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
         _ => (OutcomeKind.Failed, "rejected")
     };
 
-    private void RecordWrite(EntryState planned, OutcomeKind kind, string step, WriteReceipt? receipt, bool changed, OutcomeDetail detail) {
+    private void RecordWrite(ActionTrace trace, EntryState planned, OutcomeKind kind, string step, WriteReceipt? receipt, bool changed, OutcomeDetail detail) {
         Status? status = receipt?.Status switch {
             null => null,
             TrackerStatus.Completed when receipt.Rewatching == true => Status.Rewatching,
             { } acknowledged => TrackerProvider.ToClientStatus(acknowledged)
         };
         // write outcomes have always used the main title, else the English one
-        Emit(Outcome(TargetId(planned), planned.Titles?.Main ?? planned.Titles?.English ?? "", kind, step, receipt?.Progress, status, changed), detail);
+        Emit(For(trace, Outcome(TargetId(planned), planned.Titles?.Main ?? planned.Titles?.English ?? "", kind, step, receipt?.Progress, status, changed)), detail);
     }
 
     private void RecordDecision(EntryState state, OutcomeKind kind, string step, ActionTrace trace) =>
-        Emit(Outcome(TargetId(state), TitleMatching.Display(state.Titles), kind, step), Detail(trace, read: state));
+        Emit(For(trace, Outcome(TargetId(state), TitleMatching.Display(state.Titles), kind, step)), Detail(trace, read: state));
 
     private const string NotFound = "not-found";
 
@@ -314,6 +314,9 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
     private ProviderWriteOutcome Outcome(string targetId, string title, OutcomeKind kind, string step, int? progress = null, Status? status = null,
         bool changed = false, string reason = "") =>
         new(tracker.Name, targetId, title, kind, StatusOnly ? null : progress, status, StatusOnly, step, changed, reason);
+
+    private static ProviderWriteOutcome For(ActionTrace trace, ProviderWriteOutcome outcome) =>
+        outcome with { EarlierPart = trace.Target.Role == TargetRole.EarlierPart };
 
     private void Emit(PlannedOutcome planned) => Emit(planned.Outcome, planned.Detail);
 
