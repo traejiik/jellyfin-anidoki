@@ -99,6 +99,12 @@ test('an unresolved result on the card says why',()=>{
 test('the card links to settings when they are where to fix the result',()=>{
  const link=(state,...outcomes)=>buildManualMarkPresentation({state,outcomes}).settingsLink;
  const rejected={provider:'AniList',kind:'Failed',step:'unauthorized'};
- assert.equal(link('Skipped'),true);assert.equal(link('Unresolved'),true);assert.equal(link('Failed',rejected),true);assert.equal(link('Partial',rejected),true);
+ assert.equal(link('Skipped',{provider:'AniList',kind:'Skipped',step:'rewatch-disabled'}),true);assert.equal(link('Unresolved'),true);assert.equal(link('Failed',rejected),true);assert.equal(link('Partial',rejected),true);
  assert.equal(link('Failed',{...rejected,step:'transient'}),false);assert.equal(link('Confirmed'),false);assert.equal(link('Pending'),false);
+});
+
+test('a bulk or movie mark that trackers never saw says why and offers no settings',()=>{
+ const reason='This mark changes Jellyfin only. Use manual sync for bulk marks, movies or another user\u2019s trackers.';
+ const p=buildManualMarkPresentation({state:'Skipped',outcomes:[],reason});
+ assert.equal(p.detail,reason);assert.equal(p.settingsLink,false);assert.deepEqual(p.lines,[]);
 });
