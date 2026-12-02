@@ -18,8 +18,7 @@ export function startNotifications(win = window, doc = document) {
             const row = node('li', 'doki-toast-line'); row.dataset.tone = line.tone; row.dataset.icon = line.icon;
             const body = node('span', 'doki-toast-line-body');
             body.append(node('span', 'doki-sr-only', `${line.spoken}: `), node('span', 'doki-toast-line-main', line.entry || line.text));
-            const sub = line.entry ? line.text : line.note;
-            if (sub) body.append(node('span', 'doki-toast-line-sub', sub));
+            for (const sub of [line.entry && line.text, line.note]) if (sub) body.append(node('span', 'doki-toast-line-sub', sub));
             row.append(body); list.append(row);
         }
         return list;
@@ -30,6 +29,16 @@ export function startNotifications(win = window, doc = document) {
         if (presentation.icon) element.dataset.icon = presentation.icon;
         return element;
     }
+    // Plugin Pages' route to the viewer's settings, as AuthController links to it. Without data-plugin-pages, or the
+    // progress popup would open in its place.
+    function settingsActions(close) {
+        const actions = node('div', 'doki-toast-actions'), link = node('a', 'doki-button', 'Tracking settings');
+        link.href = '#/userpluginsettings.html?pageUrl=/AniDoki/settings';
+        // After the click, so the link is still on the page when the browser follows it.
+        link.addEventListener('click', () => win.setTimeout(close, 0), { signal: lifetime.signal });
+        actions.append(link);
+        return actions;
+    }
     win[runtimeKey]?.dispose();
     const lifetime = new AbortController(), state = createNotificationState(), rendered = new Map();
     const manual = createManualMarkState(), manualRendered = new Map(), commands = new Map();
@@ -38,6 +47,8 @@ export function startNotifications(win = window, doc = document) {
     // displayMs: how long each notification stays, from the admin's setting in every events response (MessageTiming.cs).
     // hostWatch follows the theme's accent for the current host only.
     let displayMs = 6000, hostWatch = null;
+    // Whether the viewer has a settings page to link to, from every events response.
+    let userPages = false;
     let host, announcement, request, requestTimer, bootstrapTimer, pollTimer, renderTimer, userKey, blockedIdentity, failures = 0, stopped = false, suspended = false, ready = false, nativeVideoFullscreen = false, bootAttempts = 0, transitionUntil = 0;
     const clearToasts = () => {
         for (const entry of rendered.values()) entry.root.remove();
@@ -48,7 +59,7 @@ export function startNotifications(win = window, doc = document) {
     function mount() {
         const full = doc.fullscreenElement ?? doc.webkitFullscreenElement;
         const unsupported = nativeVideoFullscreen || (full && ['VIDEO', 'AUDIO', 'IFRAME'].includes(full.tagName));
-        if (host) { host.dataset.fullscreen = String(!!full); host.hidden = !!unsupported; if (!unsupported) (full ?? doc.body).append(host); }
+        if (host) { host.dataset.fullscreen = String(!!full); host.hidden = !!unsupported; if (!unsupported && host.parentElement !== (full ?? doc.body)) (full ?? doc.body).append(host); }
         for (const item of [...rendered.values(), ...manualRendered.values()]) unsupported ? item.timer.pause('fullscreen') : item.timer.resume('fullscreen');
     }
     function createHost() {
@@ -79,6 +90,7 @@ export function startNotifications(win = window, doc = document) {
             if (presentation.detail) content.append(node('p', 'doki-toast-detail', presentation.detail));
             if (presentation.lines.length) content.append(resultLines(presentation.lines));
             if (presentation.note) content.append(node('p', 'doki-toast-detail', presentation.note));
+            if (presentation.settingsLink && userPages) content.append(settingsActions(() => dismiss(event.eventId)));
             const close = node('button', 'doki-toast-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Dismiss tracker update');
             close.addEventListener('click', () => dismiss(event.eventId), { signal: lifetime.signal });
             const track = node('div', 'doki-toast-countdown'); track.setAttribute('aria-hidden', 'true'); const bar = node('div', 'doki-toast-countdown-fill'); track.append(bar);
@@ -92,8 +104,11 @@ export function startNotifications(win = window, doc = document) {
             host.append(root); announcement.textContent = [presentation.heading, presentation.title, presentation.detail, ...spokenLines(presentation.lines), presentation.note].filter(Boolean).join('. ');
         }
         const space = 2 - manualRendered.size;
-        state.visible.forEach((event, index) => { const entry = rendered.get(event.eventId); if (entry) { entry.root.hidden = index >= space; index >= space ? entry.timer.pause('manual-priority') : entry.timer.resume('manual-priority'); host.append(entry.root); } });
-        for (const entry of manualRendered.values()) host.append(entry.root);
+        state.visible.forEach((event, index) => { const entry = rendered.get(event.eventId); if (entry) { entry.root.hidden = index >= space; index >= space ? entry.timer.pause('manual-priority') : entry.timer.resume('manual-priority'); } });
+        // After the announcement: playback toasts newest first, then manual cards. Only what is out of place moves, because
+        // moving an element blurs a focused button or link in it and its countdown would run on.
+        const ordered = [...state.visible.map(event => rendered.get(event.eventId)), ...manualRendered.values()].filter(Boolean);
+        ordered.forEach(({ root }, index) => { const at = host.children[index + 1]; if (at !== root) host.insertBefore(root, at ?? null); });
         mount();
         if (!renderTimer) renderTimer = win.setInterval(() => {
             if (identity(win.ApiClient) !== userKey) { resetIdentity(); return; }
@@ -126,6 +141,7 @@ export function startNotifications(win = window, doc = document) {
             if (detail && !p.detailAfterLines) content.append(detail);
             if (p.lines.length) content.append(resultLines(p.lines));
             if (detail && p.detailAfterLines) content.append(detail);
+            if (p.settingsLink && userPages) content.append(settingsActions(() => { manual.hide(id); render(); }));
             if (operation.state === 'Pending') {
                 const actions = node('div','doki-toast-actions');
                 for (const [text, action] of [['Update trackers','confirm'],['Dismiss','dismiss']]) {
@@ -206,7 +222,7 @@ export function startNotifications(win = window, doc = document) {
             if (!result.ok) throw result;
             const response = await result.json();
             if (stopped || controller.signal.aborted || identity(win.ApiClient) !== key) return;
-            state.receive(response); failures = 0;
+            state.receive(response); failures = 0; userPages = response.userPages === true;
             if (Number.isInteger(response.displaySeconds) && response.displaySeconds >= 2 && response.displaySeconds <= 30) displayMs = response.displaySeconds * 1000;
             if (response.events?.some(event => event.outcomes?.some(outcome => outcome.kind === 'Confirmed' && outcome.meaningfulChange)))
                 doc.dispatchEvent(new Event('anidoki:progress-changed'));

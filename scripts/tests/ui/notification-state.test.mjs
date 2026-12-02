@@ -25,14 +25,15 @@ test('partial and mapped progress name the result and the entry it landed on',()
  assert.equal(mapped.heading,'Logged to AniList'); assert.equal(mapped.detail,'Episode 13');
  assert.deepEqual(lines(mapped),[['Second season','AniList · Episode 1 · Watching']]);
 });
-test('no-change/skips alone never yield success and never become lines',()=> {
+test('no-change alone yields no toast, and a skip beside a success is a line',()=>{
  assert.equal(buildPresentation(event({outcomes:[outcome('Mal',{kind:'NoChange'})]})),null);
- assert.deepEqual(lines(buildPresentation(event({outcomes:[outcome(),outcome('Mal',{kind:'Skipped',step:'rewatch-disabled',meaningfulChange:false})]}))),[['','AniList · Episode 3 · Watching']]);
+ const p=buildPresentation(event({outcomes:[outcome(),outcome('Kitsu',{kind:'Skipped',step:'rewatch-disabled',meaningfulChange:false,progress:null})]}));
+ assert.equal(p.heading,'Logged to AniList');assert.equal(p.tone,'success');
+ assert.deepEqual(lines(p),[['','AniList · Episode 3 · Watching'],['','Kitsu · Completed, and rewatching is off']]);
 });
 test('the Steel Ball Run sequel walk logs the 2nd - 3rd STAGE entry by name',()=> {
- const first='STEEL BALL RUN JoJo\'s Bizarre Adventure 1st STAGE', sequel='STEEL BALL RUN JoJo\'s Bizarre Adventure 2nd - 3rd STAGE';
+ const sequel='STEEL BALL RUN JoJo\'s Bizarre Adventure 2nd - 3rd STAGE';
  const p=buildPresentation(event({sourceTitle:'JoJo\'s Bizarre Adventure',outcomes:[
-  outcome('AniList',{targetId:'a',targetTitle:first,kind:'Skipped',step:'rewatch-disabled',meaningfulChange:false,progress:null}),
   outcome('AniList',{targetId:'b',targetTitle:sequel,progress:2})]}));
  assert.equal(p.heading,'Logged to AniList'); assert.deepEqual(lines(p),[[sequel,'AniList · Episode 2 · Watching']]);
 });
@@ -82,4 +83,43 @@ test('raw outcome names and enum provider names never reach the toast',()=> {
  const p=buildPresentation(event({outcomes:[outcome('Mal'),outcome('Kitsu',{kind:'Failed',meaningfulChange:false,progress:null})]}));
  assert.doesNotMatch(p.lines.map(l=>`${l.entry} ${l.text}`).join('\n'),/\bMal\b|Unconfirmed|NoChange/);
  assert.equal(p.lines[1].text,'Kitsu · Update failed'); assert.equal(p.lines[1].tone,'error'); assert.equal(p.lines[1].icon,'cross');
+});
+
+const missed=(provider,kind,step='progress',extra={})=>outcome(provider,{kind,step,meaningfulChange:false,progress:null,status:null,...extra});
+const only=(...outcomes)=>buildPresentation(event({attention:true,outcomes}));
+test('a toast names the worst result first',()=>{
+ for(const [kind,one,several,tone,icon] of [
+  ['Failed','AniList update failed','AniList and Kitsu update failed','error','cross'],
+  ['Unconfirmed','AniList update not confirmed','AniList and Kitsu update not confirmed','attention','triangle'],
+  ['Unresolved','No AniList match','No match on AniList and Kitsu','attention','question'],
+  ['Skipped','Skipped on AniList','Skipped on AniList and Kitsu','attention','skip']]){
+  const p=only(missed('AniList',kind));
+  assert.equal(p.heading,one);assert.equal(p.tone,tone);assert.equal(p.icon,icon);assert.equal(p.detail,'Episode 3');
+  assert.equal(only(missed('AniList',kind),missed('Kitsu',kind)).heading,several);
+ }
+ const mixed=only(missed('Kitsu','Skipped','rewatch-disabled'),missed('AniList','Failed','transient'));
+ assert.equal(mixed.heading,'AniList update failed');assert.equal(mixed.lines.length,2);
+});
+test('unresolved lines say why',()=>{
+ for(const [reason,text] of [['no-cour-covers-episode','No entry covers this episode'],['past-entry-end','No entry covers this episode'],
+  ['no-ids','No tracker IDs for this series'],['no-anidb-id','No tracker IDs for this series'],['no-season','Season not recognised'],
+  ['sequel-fetch-failed',"Couldn't read the next season"],['no-title-match','No matching entry found'],[undefined,'No matching entry found']])
+  assert.equal(only(missed('AniList','Unresolved','resolve',{reason})).lines[0].text,`AniList · ${text}`);
+});
+test('failed lines say whether AniDōki retries',()=>{
+ for(const [step,note] of [['rate-limited','Will retry automatically.'],['transient','Will retry automatically.'],
+  ['unauthorized','Sign in to MyAnimeList again.'],['rejected','Not retried automatically.']])
+  assert.equal(only(missed('Mal','Failed',step)).lines[0].note,note);
+});
+test('a named entry keeps its failure note',()=>{
+ const [line]=only(missed('AniList','Failed','transient',{targetTitle:'Second season'})).lines;
+ assert.equal(line.entry,'Second season');assert.equal(line.text,'AniList · Update failed');assert.equal(line.note,'Will retry automatically.');
+});
+test('the settings link follows the results',()=>{
+ assert.equal(only(missed('AniList','Skipped','rewatch-disabled')).settingsLink,true);
+ assert.equal(only(missed('AniList','Unresolved','resolve')).settingsLink,true);
+ assert.equal(only(missed('AniList','Failed','unauthorized')).settingsLink,true);
+ assert.equal(only(missed('AniList','Failed','transient')).settingsLink,false);
+ assert.equal(only(outcome(),missed('Kitsu','Skipped','rewatch-disabled')).settingsLink,false);
+ assert.equal(only(outcome(),missed('Kitsu','Failed','unauthorized')).settingsLink,true);
 });

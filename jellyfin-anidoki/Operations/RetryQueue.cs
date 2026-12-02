@@ -47,7 +47,9 @@ public sealed class RetryQueue(AniDokiDatabase database, TimeProvider clock, Fun
     /// <summary>How long a running retry is held back; one cut off by a restart runs again after it, at the same attempt.</summary>
     public static readonly TimeSpan LeaseTime = TimeSpan.FromMinutes(30);
 
-    private static readonly string[] RetryableSteps = ["rate-limited", "transient"];
+    /// <summary>Whether an original update that ended this way is tried again; the toast, the manual card and Discord say so.</summary>
+    internal static bool Retries(ProviderWriteOutcome outcome) =>
+        outcome is { Kind: OutcomeKind.Failed, Step: "rate-limited" or "transient" };
 
     /// <summary>
     /// Schedules, moves on, or clears each tracker's retry after an operation finished. An original update always takes
@@ -66,7 +68,7 @@ public sealed class RetryQueue(AniDokiDatabase database, TimeProvider clock, Fun
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         foreach (var (provider, results) in byProvider) {
-            ProviderWriteOutcome? failure = results.FirstOrDefault(outcome => outcome.Kind == OutcomeKind.Failed && RetryableSteps.Contains(outcome.Step));
+            ProviderWriteOutcome? failure = results.FirstOrDefault(Retries);
             string title = failure?.TargetTitle ?? results.FirstOrDefault()?.TargetTitle ?? string.Empty;
             int next = subject.Attempt + 1;
             if (failure == null || next > MaxAttempts) {

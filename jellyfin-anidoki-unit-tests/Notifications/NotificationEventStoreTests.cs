@@ -74,10 +74,10 @@ public class NotificationEventStoreTests {
     public void LargeAggregateRetainsLateMeaningfulConfirmationAndUnconfirmedProvider() {
         var cursor = _store.Read(_user, "session", null).Cursor;
         var item = Event();
-        var noChanges = Enumerable.Range(0, 30).Select(i => item.ProviderOutcomes[0] with { TargetId = i.ToString(), MeaningfulChange = false }).ToArray();
+        var skips = Enumerable.Range(0, 30).Select(i => item.ProviderOutcomes[0] with { TargetId = i.ToString(), Kind = OutcomeKind.Skipped, Step = "rewatch-disabled", MeaningfulChange = false }).ToArray();
         var confirmation = item.ProviderOutcomes[0] with { TargetId = "confirmed-last" };
         var failed = confirmation with { Provider = ApiName.Mal, Kind = OutcomeKind.Unconfirmed, MeaningfulChange = false };
-        _store.Publish(item with { ProviderOutcomes = [.. noChanges, confirmation, failed] });
+        _store.Publish(item with { ProviderOutcomes = [.. skips, confirmation, failed] });
         var result = _store.Read(_user, "session", cursor).Events.Single();
         Assert.That(result.Outcomes, Has.Length.LessThanOrEqualTo(24));
         Assert.That(result.Outcomes.Any(o => o.Kind == "Confirmed" && o.MeaningfulChange), Is.True);

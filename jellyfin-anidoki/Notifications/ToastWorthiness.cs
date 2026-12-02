@@ -6,7 +6,7 @@ namespace jellyfin_anidoki.Notifications;
 /// <summary>What a playback toast is about: a confirmed change, a tracker left unchanged, or nothing worth showing.</summary>
 public enum ToastKind { Silent, Confirmed, Attention }
 
-/// <param name="Shown">The outcomes the toast lists: all of them for a confirmed change, only the unchanged trackers' otherwise.</param>
+/// <param name="Shown">The outcomes the toast lists: confirmed changes and every tracker that was not updated.</param>
 public sealed record ToastVerdict(ToastKind Kind, ProviderWriteOutcome[] Shown);
 
 /// <summary>
@@ -20,21 +20,18 @@ internal static class ToastWorthiness {
     internal static ToastVerdict Classify(IReadOnlyList<ProviderWriteOutcome> outcomes) {
         if (outcomes.Count == 0)
             return Silent;
-        if (outcomes.Any(outcome => outcome.Kind == OutcomeKind.Confirmed && outcome.MeaningfulChange))
-            return new(ToastKind.Confirmed, outcomes.ToArray());
 
-        ProviderWriteOutcome[] shown = outcomes.Where(outcome => IsShown(outcome, outcomes)).ToArray();
-        return shown.Length == 0 ? Silent : new(ToastKind.Attention, shown);
+        ProviderWriteOutcome[] shown = outcomes.Where(IsShown).ToArray();
+        if (shown.Length == 0)
+            return Silent;
+        return new(shown.Any(outcome => outcome.Kind == OutcomeKind.Confirmed) ? ToastKind.Confirmed : ToastKind.Attention, shown);
     }
 
-    private static bool IsShown(ProviderWriteOutcome outcome, IReadOnlyList<ProviderWriteOutcome> outcomes) => outcome.Kind switch {
+    private static bool IsShown(ProviderWriteOutcome outcome) => outcome.Kind switch {
+        OutcomeKind.Confirmed => outcome.MeaningfulChange,
         OutcomeKind.Failed or OutcomeKind.Unconfirmed or OutcomeKind.Unresolved => true,
-        OutcomeKind.Skipped => outcome.Step != MatchIgnoredStep && !IsWalkSkip(outcome, outcomes),
+        // The sequel walk passing an earlier part is not news; the played entry's own skip is.
+        OutcomeKind.Skipped => outcome.Step != MatchIgnoredStep && !outcome.EarlierPart,
         _ => false
     };
-
-    // The sequel walk skipped an earlier part, while the same tracker updated, or found nothing to change on, another entry.
-    private static bool IsWalkSkip(ProviderWriteOutcome skip, IReadOnlyList<ProviderWriteOutcome> outcomes) =>
-        outcomes.Any(other => other.Provider == skip.Provider && other.TargetId != skip.TargetId &&
-            other.Kind is OutcomeKind.Confirmed or OutcomeKind.NoChange);
 }

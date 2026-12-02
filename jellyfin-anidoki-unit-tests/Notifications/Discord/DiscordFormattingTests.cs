@@ -172,4 +172,51 @@ public class DiscordFormattingTests {
         Assert.That(DiscordOutcomeText.Result(outcome, isMovie: false), Is.EqualTo("Skipped · ignored by a saved match"));
     }
 
+    private static ProviderWriteOutcome Missed(OutcomeKind kind, string step, string reason = "", string title = "Show") =>
+        new(ApiName.Mal, "1", title, kind, null, null, false, step, false, reason);
+
+    [TestCase("no-cour-covers-episode", "No entry covers this episode")]
+    [TestCase("past-entry-end", "No entry covers this episode")]
+    [TestCase("no-ids", "No tracker IDs for this series")]
+    [TestCase("no-anidb-id", "No tracker IDs for this series")]
+    [TestCase("no-season", "Season not recognised")]
+    [TestCase("sequel-fetch-failed", "Couldn't read the next season")]
+    [TestCase("no-title-match", "No matching entry found")]
+    [TestCase("", "No matching entry found")]
+    public void UnresolvedLinesSayWhy(string reason, string expected) =>
+        Assert.That(DiscordOutcomeText.Line(Missed(OutcomeKind.Unresolved, "resolve", reason), "Show", false), Is.EqualTo(expected));
+
+    [TestCase("rate-limited", "Will retry automatically.")]
+    [TestCase("transient", "Will retry automatically.")]
+    [TestCase("unauthorized", "Sign in to MyAnimeList again.")]
+    [TestCase("rejected", "Not retried automatically.")]
+    public void FailedLinesSayWhetherAniDokiRetries(string step, string note) {
+        Assert.That(DiscordOutcomeText.Line(Missed(OutcomeKind.Failed, step), "Show", false), Is.EqualTo("Update failed\n-# " + note));
+        Assert.That(DiscordOutcomeText.Line(Missed(OutcomeKind.Failed, step, title: "Second season"), "Show", false),
+            Is.EqualTo("Update failed\n-# Second season\n-# " + note));
+    }
+
+    [Test]
+    public void ARetryNeverPromisesAnotherRetry() {
+        Assert.That(DiscordOutcomeText.Line(Missed(OutcomeKind.Failed, "transient"), "Show", false, isRetry: true), Is.EqualTo("Update failed"));
+        Assert.That(DiscordOutcomeText.Line(Missed(OutcomeKind.Failed, "unauthorized"), "Show", false, isRetry: true),
+            Is.EqualTo("Update failed\n-# Sign in to MyAnimeList again."));
+        var summary = new SyncOperationSummary(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Show", 1, null, "Pilot", false,
+            DateTimeOffset.UtcNow, SyncNotificationTrigger.Playback, [Missed(OutcomeKind.Failed, "transient")], IsRetry: true);
+        Assert.That(JsonSerializer.Serialize(DiscordEmbedBuilder.Build(summary, "https://jf.example", "server", true)), Does.Not.Contain("Will retry"));
+    }
+
+    [Test]
+    public void CaptureMarksARetry() {
+        var movie = new MediaBrowser.Controller.Entities.Movies.Movie { Id = Guid.NewGuid(), Name = "Movie" };
+        Assert.That(SyncOperationSummary.Capture(movie, Guid.NewGuid(), Guid.NewGuid(), SyncNotificationTrigger.Playback, new(), isRetry: true).IsRetry, Is.True);
+        Assert.That(SyncOperationSummary.Capture(movie, Guid.NewGuid(), Guid.NewGuid(), SyncNotificationTrigger.Playback, new()).IsRetry, Is.False);
+    }
+
+    [Test]
+    public void ManyFailedLinesStayWithinDiscordsFieldLimit() {
+        var outcomes = Enumerable.Range(0, 8).Select(i => new ProviderWriteOutcome(ApiName.AniList, i.ToString(), $"{i} " + new string('x', 200),
+            OutcomeKind.Failed, null, null, false, "transient", false)).ToArray();
+        Assert.That(Fields("Show", false, outcomes)[0].GetProperty("value").GetString(), Has.Length.LessThanOrEqualTo(1024));
+    }
 }

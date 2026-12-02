@@ -60,7 +60,7 @@ public sealed class TriggerReplay(
         } finally {
             if (collector.HasConfirmedChange)
                 manualMarks?.Supersede(userId, item.Id);
-            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, notification, collector));
+            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, notification, collector, isRetry: only != null));
         }
     }
 }

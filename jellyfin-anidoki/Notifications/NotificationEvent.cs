@@ -61,4 +61,8 @@ public sealed record NotificationReadResponse(
     /// <summary>Seconds each notification stays on screen, as the admin chose it.</summary>
     [JsonPropertyName("displaySeconds")]
     public int DisplaySeconds { get; init; } = Settings.MessageTiming.DefaultNotificationSeconds;
+
+    /// <summary>Whether the viewer has a tracking settings page, so a toast or manual card may link to it.</summary>
+    [JsonPropertyName("userPages")]
+    public bool UserPages { get; init; }
 }

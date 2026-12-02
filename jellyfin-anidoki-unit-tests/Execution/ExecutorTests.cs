@@ -575,6 +575,28 @@ public class ExecutorTests {
         Assert.That(Summary(collector), Is.EqualTo(new[] { "Confirmed:progress@500", "Confirmed:progress@501", "Confirmed:progress@502" }));
     }
 
+    [TestCase(OutcomeKind.Confirmed)]
+    [TestCase(OutcomeKind.Skipped)]
+    [TestCase(OutcomeKind.Unresolved)]
+    [TestCase(OutcomeKind.Failed)]
+    public async Task OutcomesOfAnEarlierPartAreTagged(OutcomeKind earlier) {
+        var (tracker, _) = Seed(ApiName.AniList,
+            Entry(500, 12, earlier == OutcomeKind.Skipped ? ListStatus(Status.Completed, 12) : ListStatus(Status.Watching, 0)),
+            Entry(501, 12, ListStatus(Status.Watching, 0)));
+        if (earlier == OutcomeKind.Failed)
+            tracker.OnApply = (_, _) => throw new TrackerFailureException(TrackerFailureKind.Rejected);
+        int earlierId = earlier == OutcomeKind.Unresolved ? 999 : 500;
+        var resolution = new Resolved(Target(ApiName.AniList, 2, 501), ResolvedBy.SequelChain,
+            [Target(ApiName.AniList, 12, earlierId, role: TargetRole.EarlierPart)]);
+
+        var collector = await Run(tracker, resolution);
+
+        Assert.That(collector.Outcomes[0].Kind, Is.EqualTo(earlier));
+        Assert.That(collector.Outcomes.Select(outcome => (outcome.TargetId, outcome.EarlierPart)), Is.EqualTo(earlier == OutcomeKind.Failed
+            ? new[] { ("500", true) } // a rejected write stops the provider before the played entry
+            : new[] { (earlierId.ToString(), true), ("501", false) }));
+    }
+
     [Test]
     public async Task UnresolvedRecordsAfterItsEarlierParts() {
         var (tracker, _) = Seed(ApiName.AniList, Entry(500, 12, ListStatus(Status.Watching, 0)));

@@ -74,7 +74,7 @@ public class UserEditableConfig {
 
     /// <summary>
     /// Phase 7 D4: also toast when a tracker was not updated (skipped, no match, failed). On by default; has no effect
-    /// while <see cref="ShowLogNotifications"/> is off.
+    /// while <see cref="ShowLogNotifications"/> is off. A save without it, from a page opened before 2.3.0, turns it on.
     /// </summary>
     public bool ShowAttentionNotifications { get; set; } = true;
 

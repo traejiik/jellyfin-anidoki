@@ -480,14 +480,15 @@ export default function (view) {
             choices: state.thresholdChoices(maxResumePct), fallsBack: state.thresholdFallsBack(prefs.TrackerThresholdPercent, maxResumePct),
             onChange: percent => { prefs.TrackerThresholdPercent = percent; updateDirty(); } }));
         const nested = {};
-        for (const [field, title, help] of [['PlanToWatchOnly', 'Only update anime on Plan to watch', 'Limit changes to titles already on the user’s plan-to-watch list.'], ['AddUnlistedAnime', 'Also add anime that isn’t on their list', 'A title they watch that isn’t on their list at all is added as Watching. Titles already on another list are still left alone.'], ['RewatchCompleted', 'Rewatch completed anime', 'Automatically treat completed titles as rewatches. Simkl and Annict do not support this option.'], ['ShowLogNotifications', 'Show tracker update toasts', 'Show confirmed updates after playback stops in the originating Jellyfin web session. Requires compatible File Transformation and a web refresh.']]) {
-            const label = common.element('label', field === 'AddUnlistedAnime' ? 'doki-check doki-check-nested' : 'doki-check'); const input = common.element('input', 'doki-switch'); input.type = 'checkbox'; input.setAttribute('role', 'switch'); input.checked = prefs[field];
+        for (const [field, title, help] of [['PlanToWatchOnly', 'Only update anime on Plan to watch', 'Limit changes to titles already on the user’s plan-to-watch list.'], ['AddUnlistedAnime', 'Also add anime that isn’t on their list', 'A title they watch that isn’t on their list at all is added as Watching. Titles already on another list are still left alone.'], ['RewatchCompleted', 'Rewatch completed anime', 'Automatically treat completed titles as rewatches. Simkl and Annict do not support this option.'], ['ShowLogNotifications', 'Show tracker update toasts', 'Show confirmed updates after playback stops in the originating Jellyfin web session. Requires compatible File Transformation and a web refresh.'], ['ShowAttentionNotifications', 'Also tell them when a tracker wasn’t updated', 'Show a toast when an update was skipped, failed or found no match.']]) {
+            const label = common.element('label', ['AddUnlistedAnime', 'ShowAttentionNotifications'].includes(field) ? 'doki-check doki-check-nested' : 'doki-check'); const input = common.element('input', 'doki-switch'); input.type = 'checkbox'; input.setAttribute('role', 'switch'); input.checked = prefs[field];
             input.addEventListener('change', () => { prefs[field] = input.checked; nest(); updateDirty(); }, { signal });
             const text = common.element('span'); text.append(common.element('strong', '', title), common.element('span', 'doki-help', help)); label.append(input, text); find('#userPreferences').append(label);
             nested[field] = label;
         }
-        // Adding unlisted anime only applies with Plan to watch only on, so it is hidden otherwise; its value is kept.
-        function nest() { nested.AddUnlistedAnime.hidden = !prefs.PlanToWatchOnly; }
+        // Adding unlisted anime only applies with Plan to watch only on, so it is hidden otherwise; the not-updated toasts only
+        // with toasts on, so their switch is disabled otherwise. Both keep their value.
+        function nest() { nested.AddUnlistedAnime.hidden = !prefs.PlanToWatchOnly; nested.ShowAttentionNotifications.children[0].disabled = !prefs.ShowLogNotifications; }
         nest();
     }
     async function accountAction(userId, kind, provider, credentials, signal) {
