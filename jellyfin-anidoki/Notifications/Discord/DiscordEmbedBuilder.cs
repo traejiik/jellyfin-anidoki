@@ -21,7 +21,7 @@ public static class DiscordEmbedBuilder {
             OutcomeKind.Confirmed => 4,
             _ => 5
         }).Take(6).ToArray();
-        var lines = selected.Select(outcome => DiscordOutcomeText.Line(outcome, summary.ShowTitle, summary.IsMovie));
+        var lines = selected.Select(outcome => DiscordOutcomeText.Line(outcome, summary.ShowTitle, summary.IsMovie, summary.IsRetry));
         var omitted = results.Length - selected.Length;
         return (object)new {
             name = DiscordOutcomeText.ProviderName(group.Key),

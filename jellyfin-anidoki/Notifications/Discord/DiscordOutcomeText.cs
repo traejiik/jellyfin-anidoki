@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 
@@ -9,6 +10,8 @@ namespace jellyfin_anidoki.Notifications.Discord;
 /// The Discord embed's tracker lines, worded as Web/OutcomeLinesJs.js words the web toasts.
 /// </summary>
 internal static class DiscordOutcomeText {
+    internal const string SignInStep = "unauthorized";
+
     internal static string ProviderName(ApiName provider) => provider switch {
         ApiName.Mal => "MyAnimeList",
         _ => provider.ToString()
@@ -24,12 +27,28 @@ internal static class DiscordOutcomeText {
         _ => null
     };
 
+    /// <summary>The resolver's reason codes for an unresolved result; any other code reads as no match.</summary>
+    private static string Unresolved(string reason) => reason switch {
+        "no-cour-covers-episode" or "past-entry-end" => "No entry covers this episode",
+        "no-ids" or "no-anidb-id" => "No tracker IDs for this series",
+        "no-season" => "Season not recognised",
+        "sequel-fetch-failed" => "Couldn't read the next season",
+        _ => "No matching entry found"
+    };
+
+    /// <summary>What happens next after a failed original update.</summary>
+    internal static string FailureNote(ProviderWriteOutcome outcome) {
+        if (outcome.Step == SignInStep)
+            return $"Sign in to {ProviderName(outcome.Provider)} again.";
+        return RetryQueue.Retries(outcome) ? "Will retry automatically." : "Not retried automatically.";
+    }
+
     internal static string Result(ProviderWriteOutcome outcome, bool isMovie) {
         if (outcome.Kind != OutcomeKind.Confirmed)
             return Reason(outcome.Step) ?? outcome.Kind switch {
                 OutcomeKind.NoChange => "Already up to date",
                 OutcomeKind.Skipped => "Skipped",
-                OutcomeKind.Unresolved => "No matching entry found",
+                OutcomeKind.Unresolved => Unresolved(outcome.Reason),
                 OutcomeKind.Failed => "Update failed",
                 _ => "Update not confirmed"
             };
@@ -54,10 +73,14 @@ internal static class DiscordOutcomeText {
         return (space > max / 2 ? cut[..space] : cut).TrimEnd() + "…";
     }
 
-    /// <summary>One result: the outcome on its own line, with the entry it applied to as Discord subtext below it.</summary>
-    internal static string Line(ProviderWriteOutcome outcome, string showTitle, bool isMovie) {
+    /// <summary>One result: the outcome on its own line, with the entry it applied to and a failure's note as Discord subtext below it.</summary>
+    /// <param name="isRetry">Leaves out the promise of another retry, since this one may have been the last.</param>
+    internal static string Line(ProviderWriteOutcome outcome, string showTitle, bool isMovie, bool isRetry = false) {
         var named = !string.IsNullOrWhiteSpace(outcome.TargetTitle) &&
             !string.Equals(outcome.TargetTitle, showTitle, StringComparison.OrdinalIgnoreCase);
-        return Result(outcome, isMovie) + (named ? "\n-# " + DiscordEmbedBuilder.Escape(Shorten(outcome.TargetTitle, 100)) : "");
+        var noted = outcome.Kind == OutcomeKind.Failed && !(isRetry && RetryQueue.Retries(outcome));
+        return Result(outcome, isMovie) +
+            (named ? "\n-# " + DiscordEmbedBuilder.Escape(Shorten(outcome.TargetTitle, 100)) : "") +
+            (noted ? "\n-# " + FailureNote(outcome) : "");
     }
 }
