@@ -95,3 +95,10 @@ test('an unresolved result on the card says why',()=>{
  const [line]=buildManualMarkPresentation({state:'Unresolved',outcomes:[{provider:'Simkl',kind:'Unresolved',step:'resolve',reason:'past-entry-end'}]}).lines;
  assert.equal(line.text,'Simkl · No entry covers this episode');
 });
+
+test('the card links to settings when they are where to fix the result',()=>{
+ const link=(state,...outcomes)=>buildManualMarkPresentation({state,outcomes}).settingsLink;
+ const rejected={provider:'AniList',kind:'Failed',step:'unauthorized'};
+ assert.equal(link('Skipped'),true);assert.equal(link('Unresolved'),true);assert.equal(link('Failed',rejected),true);assert.equal(link('Partial',rejected),true);
+ assert.equal(link('Failed',{...rejected,step:'transient'}),false);assert.equal(link('Confirmed'),false);assert.equal(link('Pending'),false);
+});

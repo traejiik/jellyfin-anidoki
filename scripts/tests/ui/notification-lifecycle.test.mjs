@@ -167,3 +167,43 @@ test('a playback toast puts each tracker result in the results box, with tone an
  assert.ok(elements(rows[0]).some(e=>e.className==='doki-sr-only'&&e.textContent==='Updated: '));
  runtime.dispose();
 });
+
+const settingsHref='#/userpluginsettings.html?pageUrl=/AniDoki/settings';
+const missed={...event.outcomes[0],kind:'Skipped',step:'rewatch-disabled',progress:null,status:null,meaningfulChange:false};
+const links=env=>elements(env.doc.body).filter(e=>e.tagName==='A');
+const showAttention=async(outcomes,extra)=>{
+ let calls=0;const attention={...event,eventId:'missed',operationId:'missed',attention:true,outcomes};
+ const env=setup(async()=>response({...extra,events:++calls===1?[]:[attention]}));
+ const runtime=startNotifications(env.win,env.doc);await flush();await env.tick();
+ return {env,runtime};
+};
+test('an attention toast links to tracking settings only with user pages on',async()=>{
+ const on=await showAttention([missed],{userPages:true});
+ assert.deepEqual(links(on.env).map(a=>[a.href,a.textContent]),[[settingsHref,'Tracking settings']]);
+ assert.equal(elements(on.env.doc.body).find(e=>e.className==='doki-toast').dataset.tone,'attention');
+ links(on.env)[0].dispatchEvent(new Event('click'));
+ for(const [id,{fn,delay}] of [...on.env.win.timeouts])if(delay===0){on.env.win.timeouts.delete(id);await fn();}
+ assert.equal(elements(on.env.doc.body).some(e=>e.className==='doki-toast'),false,'following the link closes the toast');
+ on.runtime.dispose();
+ for(const extra of [{userPages:false},{}]){
+  const off=await showAttention([missed],extra);
+  assert.equal(elements(off.env.doc.body).filter(e=>e.className==='doki-toast').length,1);assert.equal(links(off.env).length,0);off.runtime.dispose();
+ }
+});
+test('a named failure shows its note under the result',async()=>{
+ const {env,runtime}=await showAttention([{...missed,kind:'Failed',step:'transient',targetTitle:'Second season'}],{userPages:true});
+ assert.deepEqual(elements(env.doc.body).filter(e=>e.className==='doki-toast-line-sub').map(e=>e.textContent),['AniList · Update failed','Will retry automatically.']);
+ assert.equal(links(env).length,0,'a failure that retries needs no settings');runtime.dispose();
+});
+test('an attention toast does not report a progress change',async()=>{
+ let changes=0;const attention={...event,attention:true,outcomes:[missed]};
+ const env=setup(async()=>response({events:[attention]}));env.doc.addEventListener('anidoki:progress-changed',()=>{changes+=1;});
+ const runtime=startNotifications(env.win,env.doc);await flush();await flush();
+ assert.equal(elements(env.doc.body).filter(e=>e.className==='doki-toast').length,1);assert.equal(changes,0);runtime.dispose();
+});
+test('a skipped manual card links to tracking settings',async()=>{
+ const card={...manualOperation('Skipped',2),outcomes:[missed]};
+ const env=setup(async()=>response({enabled:false,userPages:true}),async url=>url.endsWith('/capability')?{ok:true,status:204}:{ok:true,status:200,json:async()=>({operations:[card]})});
+ const runtime=startNotifications(env.win,env.doc);await flush();await flush();
+ assert.deepEqual(links(env).map(a=>a.href),[settingsHref]);runtime.dispose();
+});

@@ -1,4 +1,4 @@
-import { outcomeLines } from './outcome-lines.js';
+import { needsSignIn, outcomeLines } from './outcome-lines.js';
 
 const active = new Set(['Pending', 'Queued', 'Sending']);
 const headings = { Pending: 'Update trackers?', Queued: 'Tracker update queued', Sending: 'Updating trackers…', Confirmed: 'Trackers updated', Partial: 'Some trackers updated', NoChange: 'No tracker changes', Skipped: 'Tracker update skipped', Unresolved: 'Tracker match unresolved', Failed: 'Tracker update failed', Unconfirmed: 'Tracker response unconfirmed', Cancelled: 'Tracker update cancelled', Dismissed: 'Tracker update dismissed', Expired: 'Confirmation expired', Superseded: 'Updated by completed playback' };
@@ -14,6 +14,8 @@ export function buildManualMarkPresentation(operation) {
     return { lines: outcomeLines(operation.outcomes, operation.sourceTitle), heading: headings[state] ?? 'Tracker update',
         tone: tones[state] ?? 'neutral', icon: icons[state] ?? '', terminal: !active.has(state), spinner: state === 'Sending',
         detailAfterLines: afterLines.has(state),
+        // The viewer's tracking settings are where to fix these.
+        settingsLink: state === 'Skipped' || state === 'Unresolved' || (['Failed', 'Partial'].includes(state) && (operation.outcomes ?? []).some(needsSignIn)),
         detail: linesSpeak.has(state) ? '' : operation.reason || (state === 'Pending' ? 'Jellyfin is marked watched. Confirm within two minutes to update trackers.' : state === 'Sending' ? 'Updating has already started. Closing this card does not undo a transmitted update.' : '') };
 }
 export function createManualMarkState() {

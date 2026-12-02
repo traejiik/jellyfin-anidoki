@@ -90,6 +90,13 @@ public class NotificationFlowTests {
         var json = JsonSerializer.Serialize(response);
         Assert.That(json, Does.Not.Contain("private-fixture-token").And.Not.Contain("sessionId").And.Not.Contain("userId"));
     }
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ResponseSaysWhetherUserPagesAreOn(bool enabled) {
+        _plugin.Configuration.enableUserPages = enabled;
+        var json = JsonSerializer.SerializeToElement((await _controller.Read()).Value!);
+        Assert.That(json.GetProperty("userPages").GetBoolean(), Is.EqualTo(enabled));
+    }
     [Test]
     public async Task DisabledPreferenceSuppressesPublicationAndReadsAndReenableStartsAtTail() {
         var tail = (await _controller.Read()).Value!.Cursor;
