@@ -114,7 +114,7 @@ test('new user preference record uses effective defaults', () => {
     assert.equal(result.value.UserConfig[0].RewatchCompleted, true);
 });
 test('old user preferences default on but explicit false stays false', () => {
-    assert.deepEqual(userPreferences(), { PlanToWatchOnly: true, AddUnlistedAnime: false, RewatchCompleted: true, ShowLogNotifications: true, TrackerThresholdPercent: null, DefaultTracker: null });
+    assert.deepEqual(userPreferences(), { PlanToWatchOnly: true, AddUnlistedAnime: false, RewatchCompleted: true, ShowLogNotifications: true, ShowAttentionNotifications: true, TrackerThresholdPercent: null, DefaultTracker: null });
     assert.equal(userPreferences({ DefaultTracker: 'AniList' }).DefaultTracker, 'AniList');
     assert.equal(userPreferences({ ShowLogNotifications: false }).ShowLogNotifications, false);
 });
@@ -237,6 +237,14 @@ test('adding unlisted anime is off by default, and saves and merges like the oth
     assert.deepEqual([merged.value.AddUnlistedAnime, merged.conflicts], [true, []]);
 });
 
+test('the not-updated switch is on by default, and saves and merges like the other switches', () => {
+    assert.equal(userPreferences({ ShowAttentionNotifications: false }).ShowAttentionNotifications, false);
+    const saved = { UserConfig: [{ UserId: 'u', ...userPreferences() }] };
+    const draft = createDraft(saved); draft.UserConfig[0].ShowAttentionNotifications = false;
+    assert.equal(mergeChanges(saved, saved, draft).value.UserConfig[0].ShowAttentionNotifications, false);
+    const merged = mergePreferences({ ...userPreferences(), RewatchCompleted: false }, userPreferences(), { ...userPreferences(), ShowAttentionNotifications: false });
+    assert.deepEqual([merged.value.ShowAttentionNotifications, merged.value.RewatchCompleted], [false, false]);
+});
 test('provider apps are listed configured first, then problems, then no app needed, then not set up; ties keep their order', () => {
     const tones = { AniList: 'missing', Mal: 'success', Kitsu: 'neutral', Annict: 'neutral', Shikimori: 'warning', Simkl: 'success' };
     const order = orderByReadiness(Object.keys(tones).map(key => ({ key })), provider => tones[provider.key]).map(provider => provider.key);

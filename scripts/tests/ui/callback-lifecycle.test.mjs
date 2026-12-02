@@ -292,6 +292,19 @@ test('adding unlisted anime sits under Plan to watch only and hides while it is 
     await waitFor(() => page.nodes.adminHistory.children.length > 0);
 });
 
+test('the not-updated switch is disabled while toasts are off, keeping its value', async t => {
+    const page = await setupAdmin(t, [{ Id: 'u1', Name: 'test user' }]);
+    page.nodes.userRows.children[0].children[3].children[0].emit('click');
+    const [toasts, missed] = page.nodes.userPreferences.children.slice(-2).map(row => row.children[0]);
+    assert.match(page.nodes.userPreferences.children.at(-1).className, /doki-check-nested/);
+    assert.deepEqual([toasts.checked, missed.checked, missed.disabled], [true, true, false]);
+    toasts.checked = false; toasts.emit('change');
+    assert.deepEqual([missed.checked, missed.disabled], [true, true]);
+    toasts.checked = true; toasts.emit('change');
+    assert.deepEqual([missed.checked, missed.disabled], [true, false]);
+    await waitFor(() => page.nodes.adminHistory.children.length > 0);
+});
+
 test('closing and reopening the user editor retains drafts and restores focus', async t => {
     const page = await setupAdmin(t, [{ Id: 'u1', Name: 'test user' }]);
     // Name, Linked to, Last update, then the edit button.

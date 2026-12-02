@@ -22,6 +22,7 @@
                     </section>
                     <section class="doki-panel" id="doki-notifications"><h2>Notifications</h2><p class="doki-help">Feedback after your tracker updates.</p>
                         <label class="doki-check"><input class="doki-switch" type="checkbox" role="switch" id="ShowLogNotifications"><span><strong>Show tracker update toasts</strong><span class="doki-help">Show confirmed updates after playback stops in this Jellyfin web session. Requires compatible File Transformation and a web refresh.</span></span></label>
+                        <label class="doki-check doki-check-nested"><input class="doki-switch" type="checkbox" role="switch" id="ShowAttentionNotifications"><span><strong>Also tell me when a tracker wasn’t updated</strong><span class="doki-help">Show a toast when an update was skipped, failed or found no match.</span></span></label>
                         <label class="doki-check"><input id="discordEnabled" class="doki-switch" type="checkbox" role="switch" aria-controls="discordDetail"><span><strong>Send updates to Discord</strong><span class="doki-help">Post each confirmed update to a Discord channel through a webhook.</span></span></label>
                         <!-- Shown only while Discord is on. Saved with the rest of the page. -->
                         <div id="discordDetail" class="doki-account-detail doki-discord-settings" hidden>
