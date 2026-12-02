@@ -59,7 +59,7 @@ export function startNotifications(win = window, doc = document) {
     function mount() {
         const full = doc.fullscreenElement ?? doc.webkitFullscreenElement;
         const unsupported = nativeVideoFullscreen || (full && ['VIDEO', 'AUDIO', 'IFRAME'].includes(full.tagName));
-        if (host) { host.dataset.fullscreen = String(!!full); host.hidden = !!unsupported; if (!unsupported) (full ?? doc.body).append(host); }
+        if (host) { host.dataset.fullscreen = String(!!full); host.hidden = !!unsupported; if (!unsupported && host.parentElement !== (full ?? doc.body)) (full ?? doc.body).append(host); }
         for (const item of [...rendered.values(), ...manualRendered.values()]) unsupported ? item.timer.pause('fullscreen') : item.timer.resume('fullscreen');
     }
     function createHost() {
@@ -104,8 +104,11 @@ export function startNotifications(win = window, doc = document) {
             host.append(root); announcement.textContent = [presentation.heading, presentation.title, presentation.detail, ...spokenLines(presentation.lines), presentation.note].filter(Boolean).join('. ');
         }
         const space = 2 - manualRendered.size;
-        state.visible.forEach((event, index) => { const entry = rendered.get(event.eventId); if (entry) { entry.root.hidden = index >= space; index >= space ? entry.timer.pause('manual-priority') : entry.timer.resume('manual-priority'); host.append(entry.root); } });
-        for (const entry of manualRendered.values()) host.append(entry.root);
+        state.visible.forEach((event, index) => { const entry = rendered.get(event.eventId); if (entry) { entry.root.hidden = index >= space; index >= space ? entry.timer.pause('manual-priority') : entry.timer.resume('manual-priority'); } });
+        // After the announcement: playback toasts newest first, then manual cards. Only what is out of place moves, because
+        // moving an element blurs a focused button or link in it and its countdown would run on.
+        const ordered = [...state.visible.map(event => rendered.get(event.eventId)), ...manualRendered.values()].filter(Boolean);
+        ordered.forEach(({ root }, index) => { const at = host.children[index + 1]; if (at !== root) host.insertBefore(root, at ?? null); });
         mount();
         if (!renderTimer) renderTimer = win.setInterval(() => {
             if (identity(win.ApiClient) !== userKey) { resetIdentity(); return; }
