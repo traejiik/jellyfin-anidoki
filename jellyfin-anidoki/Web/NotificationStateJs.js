@@ -1,25 +1,42 @@
-import { list, outcomeLines, providerName } from './outcome-lines.js';
+import { list, needsSignIn, outcomeLines, providerName } from './outcome-lines.js';
 
 const text = value => String(value ?? '').slice(0, 256);
 export const eventLifetime = 120000;
+// Worst first: the heading of a toast without a confirmed change names the first of these that occurred.
+const attention = [
+    { kind: 'Failed', tone: 'error', icon: 'cross', heading: names => `${list(names)} update failed` },
+    { kind: 'Unconfirmed', tone: 'attention', icon: 'triangle', heading: names => `${list(names)} update not confirmed` },
+    { kind: 'Unresolved', tone: 'attention', icon: 'question', heading: names => names.length > 1 ? `No match on ${list(names)}` : `No ${names[0]} match` },
+    { kind: 'Skipped', tone: 'attention', icon: 'skip', heading: names => `Skipped on ${list(names)}` }
+];
+const names = outcomes => [...new Set(outcomes.map(o => providerName(o.provider)))];
+function summarize(outcomes) {
+    const changed = outcomes.filter(o => o.kind === 'Confirmed' && o.meaningfulChange);
+    if (changed.length) {
+        const providers = list(names(changed));
+        const completed = changed.every(o => !o.statusOnly && o.status === 'Completed');
+        const statusOnly = changed.every(o => o.statusOnly);
+        return { tone: 'success', icon: 'check', settingsLink: outcomes.some(needsSignIn),
+            heading: completed ? `Completed on ${providers}` : statusOnly ? `Status updated on ${providers}` : `Logged to ${providers}` };
+    }
+    const worst = attention.find(({ kind }) => outcomes.some(o => o.kind === kind));
+    if (!worst) return null;
+    return { tone: worst.tone, icon: worst.icon, heading: worst.heading(names(outcomes.filter(o => o.kind === worst.kind))),
+        settingsLink: outcomes.some(o => o.kind === 'Skipped' || o.kind === 'Unresolved' || needsSignIn(o)) };
+}
 /**
  * The top says what was watched in Jellyfin; `lines` (the results box) say what each tracker recorded.
- * Only a confirmed change produces a toast. Skips stay out of the box until skip toasts arrive.
+ * The server sends only results worth showing (Notifications/ToastWorthiness.cs), so every outcome is a line.
+ * `settingsLink` is true when the viewer's tracking settings are where to fix a result.
  */
 export function buildPresentation(event) {
     const outcomes = Array.isArray(event.outcomes) ? event.outcomes : [];
-    const changed = outcomes.filter(o => o.kind === 'Confirmed' && o.meaningfulChange);
-    if (!changed.length) return null;
-    const providers = [...new Set(changed.map(o => providerName(o.provider)))];
-    const completed = changed.every(o => !o.statusOnly && o.status === 'Completed');
-    const statusOnly = changed.every(o => o.statusOnly);
-    const heading = completed ? `Completed on ${list(providers)}` : statusOnly ? `Status updated on ${list(providers)}` : `Logged to ${list(providers)}`;
-    const shown = outcomes.filter(o => o.kind !== 'NoChange' && o.kind !== 'Skipped' && (o.kind !== 'Confirmed' || o.meaningfulChange));
-    return {
-        tone: 'success', icon: 'check', heading,
+    const summary = summarize(outcomes);
+    return summary && {
+        ...summary,
         title: text(event.sourceTitle) || 'Tracker update',
         detail: !event.isMovie && Number.isInteger(event.sourceEpisode) ? `Episode ${event.sourceEpisode}` : '',
-        lines: outcomeLines(shown, event.sourceTitle, { isMovie: Boolean(event.isMovie), withNotes: true }),
+        lines: outcomeLines(outcomes, event.sourceTitle, { isMovie: Boolean(event.isMovie), withNotes: true }),
         note: event.summarized ? 'Additional tracker results omitted.' : ''
     };
 }

@@ -90,3 +90,8 @@ test('an episode a saved match ignores says so',()=>{
  const lines=buildManualMarkPresentation({state:'Partial',outcomes:[{provider:'AniList',kind:'Skipped',step:'match-ignored'}]}).lines.map(l=>l.text);
  assert.deepEqual(lines,['AniList · Ignored by a saved match']);
 });
+
+test('an unresolved result on the card says why',()=>{
+ const [line]=buildManualMarkPresentation({state:'Unresolved',outcomes:[{provider:'Simkl',kind:'Unresolved',step:'resolve',reason:'past-entry-end'}]}).lines;
+ assert.equal(line.text,'Simkl · No entry covers this episode');
+});
