@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Settings;
 using MediaBrowser.Controller.Entities.TV;
@@ -16,7 +17,7 @@ namespace jellyfin_anidoki.ManualMarks;
 
 public sealed class ManualMarkRequestFilter(AuthenticatedSessionResolver resolver, ManualMarkCapabilityRegistry registry,
     ManualMarkStore store, ILibraryManager library, AnimeListIndex animeList, IUserManager users, IUserDataManager data,
-    TimeProvider clock, ILogger<ManualMarkRequestFilter> logger, IAuthorizationContext authorization) : IAsyncActionFilter {
+    TimeProvider clock, ILogger<ManualMarkRequestFilter> logger, IAuthorizationContext authorization, IMatchTrackers trackers) : IAsyncActionFilter {
     internal static bool IsPlayedAction(string? controller, string method, string verb) =>
         controller == "Jellyfin.Api.Controllers.PlaystateController" &&
         ((method is "MarkPlayedItem" or "MarkPlayedItemLegacy") && verb == "POST" ||
@@ -74,7 +75,8 @@ public sealed class ManualMarkRequestFilter(AuthenticatedSessionResolver resolve
                 var request = new ManualMarkRequest(Guid.NewGuid(), identity.UserId, identity.AuthenticationKey, itemId,
                     item is Episode episode ? episode.Series?.Name ?? episode.SeriesName ?? episode.Name : item.Name,
                     item is Episode ? item.IndexNumber : null, item is Episode ? item.Name : "",
-                    clock.GetUtcNow(), ManualMarkAccounts.Fingerprint(identity.UserId));
+                    clock.GetUtcNow(), ManualMarkAccounts.Fingerprint(identity.UserId),
+                    [.. trackers.Links(identity.UserId).Keys.Order().Select(provider => provider.ToString())]);
                 if (capture.ShouldPrompt) {
                     if (store.CreateOrGet(request) == null)
                         logger.LogWarning("Manual confirmation capacity reached; tracker update withheld");

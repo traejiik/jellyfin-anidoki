@@ -17,7 +17,7 @@ public sealed class ManualMarkStore(TimeProvider clock) {
         public DateTimeOffset ExpiresUtc => Request.CreatedUtc.AddMinutes(2);
         public PublicManualMarkOperation Public() => new(Request.OperationId, Revision, Request.SourceItemId,
             PublicNotificationEvent.Bounded(Request.SourceTitle), Request.SourceEpisode,
-            PublicNotificationEvent.Bounded(Request.EpisodeTitle), State, ExpiresUtc, Outcomes.ToArray(), Reason);
+            PublicNotificationEvent.Bounded(Request.EpisodeTitle), State, ExpiresUtc, Outcomes.ToArray(), Reason, Request.Trackers?.ToArray() ?? []);
     }
     private readonly object _lock = new();
     private readonly Dictionary<Guid, Entry> _entries = new();
