@@ -3,6 +3,22 @@ import { createDiscordDraft, discordCommand, discordDirty } from '../../../jelly
 test('blank input keeps the saved webhook without becoming dirty',()=>{const saved={enabled:false,hasWebhook:true,revision:3};const draft=createDiscordDraft(saved);assert.equal(discordCommand(draft,saved).webhookAction,'Keep');assert.equal(discordDirty(draft,saved),false);});
 test('replacement and explicit removal remain separate actions',()=>{const saved={enabled:true,hasWebhook:true,revision:3};const draft=createDiscordDraft(saved);draft.webhook='https://discord.com/example';assert.equal(discordCommand(draft,saved).webhookAction,'Replace');draft.clear=true;assert.equal(discordCommand(draft,saved).webhookAction,'Clear');assert.equal(discordCommand(draft,saved).enabled,false);});
 
+test('the delivery choice is drafted, sent and makes the page dirty',()=>{
+ const saved={enabled:true,hasWebhook:true,revision:3,onlyWhenUnseen:false};const draft=createDiscordDraft(saved);
+ assert.equal(draft.onlyWhenUnseen,false);assert.equal(discordCommand(draft,saved).onlyWhenUnseen,false);
+ draft.onlyWhenUnseen=true;assert.equal(discordDirty(draft,saved),true);
+ assert.deepEqual(discordCommand(draft,saved),{enabled:true,webhookAction:'Keep',webhook:null,expectedRevision:3,onlyWhenUnseen:true});
+ assert.equal(createDiscordDraft({...saved,onlyWhenUnseen:true}).onlyWhenUnseen,true);
+ assert.equal(discordDirty(createDiscordDraft({enabled:false,revision:1}),{enabled:false,revision:1}),false,'an older server sends no choice: Always');
+});
+test('the page shows the saved choice and a change marks it unsaved',async()=>{
+ const env=fixture(()=>({}));const cache={};let changes=0;
+ await mountDiscord(env.root,env.common,cache,new AbortController().signal,()=>false,()=>{changes+=1;});
+ assert.equal(env.nodes.discordAlways.checked,true);assert.equal(env.nodes.discordUnseen.checked,false);
+ env.nodes.discordUnseen.checked=true;env.nodes.discordUnseen.dispatchEvent(new Event('change'));
+ assert.equal(cache.discordDraft.onlyWhenUnseen,true);assert.equal(cache.discordDirty(),true);assert.equal(changes,1);
+});
+
 import { secretInput } from '../../../jellyfin-anidoki/Web/CommonJs.js';
 import mountDiscord from '../../../jellyfin-anidoki/Web/DiscordSettingsJs.js';
 class Element extends EventTarget {
@@ -16,7 +32,7 @@ class Element extends EventTarget {
 const flatten = node => [node,...node.children.flatMap(flatten)];
 const flush = () => new Promise(resolve=>setImmediate(resolve));
 function fixture(preview) {
-    const ids=['discordEnabled','discordWebhook','discordWebhookControl','discordHelp','discordDetail','clearDiscord','testDiscord','discordStatus','discordPreview','discordPreviewToggle'];
+    const ids=['discordEnabled','discordWebhook','discordWebhookControl','discordHelp','discordDetail','clearDiscord','testDiscord','discordStatus','discordPreview','discordPreviewToggle','discordAlways','discordUnseen'];
     const nodes=Object.fromEntries(ids.map(id=>[id,new Element()]));
     nodes.discordWebhook.type='password';nodes.discordWebhookControl.append(nodes.discordWebhook);
     globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)};
