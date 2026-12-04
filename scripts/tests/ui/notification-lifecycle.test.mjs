@@ -7,13 +7,15 @@ class Element extends EventTarget {
  append(...items){for(const item of items){if(!item)continue;item.remove();item.parent=this;this.children.push(item);}}
  prepend(...items){for(const item of [...items].reverse()){item.remove();item.parent=this;this.children.unshift(item);}}
  get parentElement(){return this.parent??null;}
- insertBefore(item,before){if(before===item)return;item.remove();item.parent=this;this.children.splice(before?this.children.indexOf(before):this.children.length,0,item);}
+ insertBefore(item,before){if(before===item)return;if(Element.doc?.activeElement&&item.contains(Element.doc.activeElement))Element.doc.activeElement=null;item.remove();item.parent=this;this.children.splice(before?this.children.indexOf(before):this.children.length,0,item);}
+ // A real element loses focus when it moves; the fixture's document follows that, so tests can see focus given back.
+ focus(){if(Element.doc)Element.doc.activeElement=this;}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null;}
  setAttribute(name,value){this[name]=value;}
  contains(element){return this===element||this.children.some(x=>x.contains(element));}
 }
 function setup(ajax, manualFetch){
- const doc=new EventTarget();doc.head=new Element('head');doc.body=new Element('body');doc.activeElement=null;doc.hidden=false;doc.fullscreenElement=null;doc.createElement=tag=>new Element(tag);
+ const doc=new EventTarget();Element.doc=doc;doc.head=new Element('head');doc.body=new Element('body');doc.activeElement=null;doc.hidden=false;doc.fullscreenElement=null;doc.createElement=tag=>new Element(tag);
  doc.querySelector=()=>null;doc.querySelectorAll=()=>[];
  const win=new EventTarget();win.timeouts=new Map();win.intervals=new Map();let serial=0;
  win.setTimeout=(fn,delay)=>{const id=++serial;win.timeouts.set(id,{fn,delay});return id;};win.clearTimeout=id=>win.timeouts.delete(id);
@@ -146,7 +148,7 @@ test('a dismissed manual prompt shows a visible countdown only after the decisio
  });
  const runtime=startNotifications(env.win,env.doc);await flush();await flush();
  assert.equal(elements(env.doc.body).some(e=>e.className==='doki-toast-countdown-fill'),false);
- elements(env.doc.body).find(e=>e.textContent==='Dismiss').dispatchEvent(new Event('click'));await flush();
+ elements(env.doc.body).find(e=>e['aria-label']==='Dismiss tracker confirmation').dispatchEvent(new Event('click'));await flush();
  const bar=elements(env.doc.body).find(e=>e.className==='doki-toast-countdown-fill');
  assert.ok(bar);
  for(const {fn} of env.win.intervals.values())fn();
@@ -161,11 +163,12 @@ test('a playback toast puts each tracker result in the results box, with tone an
  const all=elements(env.doc.body), toast=all.find(e=>e.className==='doki-toast');
  assert.equal(toast.dataset.tone,'success');
  const label=all.find(e=>e.className==='doki-toast-label');
- assert.equal(label.textContent,'Logged to AniList and MyAnimeList');assert.equal(label.dataset.icon,'check');
+ assert.equal(label.textContent,'Logged');assert.equal(label.dataset.icon,'check');
  const rows=all.filter(e=>e.className==='doki-toast-line');
  assert.equal(all.filter(e=>e.className==='doki-toast-lines').length,1);assert.equal(rows.length,2);
  assert.deepEqual(rows.map(r=>r.dataset.icon),['check','check']);
- assert.deepEqual(elements(rows[1]).filter(e=>e.className==='doki-toast-line-main').map(e=>e.textContent),['MyAnimeList · Episode 3 · Watching']);
+ assert.deepEqual(elements(rows[1]).filter(e=>e.className==='doki-toast-line-name').map(e=>e.textContent),['MyAnimeList'],'the tracker has its own column');
+ assert.deepEqual(elements(rows[1]).filter(e=>e.className==='doki-toast-line-main').map(e=>e.textContent),['Episode 3 · Watching']);
  assert.ok(elements(rows[0]).some(e=>e.className==='doki-sr-only'&&e.textContent==='Updated: '));
  runtime.dispose();
 });
@@ -181,7 +184,9 @@ const showAttention=async(outcomes,extra)=>{
 };
 test('an attention toast links to tracking settings only with user pages on',async()=>{
  const on=await showAttention([missed],{userPages:true});
- assert.deepEqual(links(on.env).map(a=>[a.href,a.textContent]),[[settingsHref,'Tracking settings']]);
+ assert.deepEqual(links(on.env).map(a=>[a.href,a['aria-label']]),[[settingsHref,'Tracking settings']]);
+ assert.equal(links(on.env)[0].dataset.icon,'gear');
+ assert.ok(elements(links(on.env)[0]).some(e=>e.className==='doki-toast-tip'&&e.textContent==='Tracking settings'&&e['aria-hidden']==='true'),'its name shows as a tooltip');
  assert.equal(elements(on.env.doc.body).find(e=>e.className==='doki-toast').dataset.tone,'attention');
  links(on.env)[0].dispatchEvent(new Event('click'));
  for(const [id,{fn,delay}] of [...on.env.win.timeouts])if(delay===0){on.env.win.timeouts.delete(id);await fn();}
@@ -194,7 +199,7 @@ test('an attention toast links to tracking settings only with user pages on',asy
 });
 test('a named failure shows its note under the result',async()=>{
  const {env,runtime}=await showAttention([{...missed,kind:'Failed',step:'transient',targetTitle:'Second season'}],{userPages:true});
- assert.deepEqual(elements(env.doc.body).filter(e=>e.className==='doki-toast-line-sub').map(e=>e.textContent),['AniList · Update failed','Will retry automatically.']);
+ assert.deepEqual(elements(env.doc.body).filter(e=>e.className==='doki-toast-line-sub').map(e=>e.textContent),['Update failed','Will retry automatically.']);
  assert.equal(links(env).length,0,'a failure that retries needs no settings');runtime.dispose();
 });
 test('an attention toast does not report a progress change',async()=>{
@@ -219,5 +224,98 @@ test('a poll leaves the toasts and their host in place, so a focused link keeps 
  await env.tick();assert.equal(moved,0);
  await env.tick();assert.equal(moved,0,'a newer toast is put before it, without moving it');
  assert.deepEqual(elements(host).filter(e=>e.className==='doki-toast-title').map(e=>e.textContent),['Later','Literal <script>']);
+ runtime.dispose();
+});
+
+// ---- 7.3: Undo and Edit progress ----
+const undoable={...event,eventId:'undo-me',operationId:'played',sourceItemId:'episode-item',sourceTitle:'Anime',outcomes:[{...event.outcomes[0],targetTitle:'Anime',undoable:true}]};
+const buttons=env=>elements(env.doc.body).filter(e=>e.className==='doki-toast-icon');
+const named=(env,name)=>buttons(env).find(e=>e['aria-label']===name);
+// Events first, then the undo's POST and the read of its result.
+function undoServer({result='Saved',refuse=false,userPages=true}={}){
+ const calls=[];let polls=0;
+ const ajax=async args=>{
+  calls.push(args);
+  if(args.url.endsWith('AniDoki/user/progress/undo')){if(refuse)throw {status:409};return {operationId:'edit',restored:[{provider:'AniList',targetId:'1',status:'Watching',progress:2}]};}
+  if(args.url.includes('AniDoki/user/progress/undo/'))return {operationId:'edit',finished:true,results:[{provider:'AniList',entryId:'1',result}]};
+  return response({userPages,events:++polls===1?[]:[undoable]});
+ };
+ return {ajax,calls};
+}
+const settle=async env=>{for(let i=0;i<6;i++)await flush();for(const [id,{fn,delay}] of [...env.win.timeouts])if(delay===1000){env.win.timeouts.delete(id);await fn();}for(let i=0;i<6;i++)await flush();};
+test('Undo on a playback toast restores the entry and says so',async()=>{
+ const server=undoServer();const env=setup(server.ajax);let changes=0;env.doc.addEventListener('anidoki:progress-changed',()=>{changes+=1;});
+ const runtime=startNotifications(env.win,env.doc);await flush();await env.tick();
+ assert.deepEqual(buttons(env).map(e=>e['aria-label']),['Undo','Edit progress']);assert.equal(changes,1,'the update itself');
+ named(env,'Undo').dispatchEvent(new Event('click'));
+ const busy=named(env,'Undoing…');assert.equal(busy.disabled,true,'one undo at a time');
+ await settle(env);
+ const post=server.calls.find(c=>c.method==='POST');
+ assert.deepEqual(JSON.parse(post.body),{operationId:'played',targets:[{provider:'AniList',targetId:'1'}]});
+ assert.equal(elements(env.doc.body).find(e=>e.className==='doki-toast-label').textContent,'Undone update to AniList');
+ assert.deepEqual(elements(env.doc.body).filter(e=>/doki-toast-line-(main|sub)/.test(e.className)).map(e=>e.textContent),['Undone · Episode 2','Jellyfin still shows it watched.']);
+ assert.equal(named(env,'Undo'),undefined,'nothing left to undo');assert.equal(changes,2,'the popup and library refresh');
+ runtime.dispose();
+});
+test('Undo of an entry changed on the tracker since writes nothing and says why',async()=>{
+ const env=setup(undoServer({result:'Stale'}).ajax);let changes=0;env.doc.addEventListener('anidoki:progress-changed',()=>{changes+=1;});
+ const runtime=startNotifications(env.win,env.doc);await flush();await env.tick();
+ named(env,'Undo').dispatchEvent(new Event('click'));await settle(env);
+ assert.equal(elements(env.doc.body).find(e=>e.className==='doki-toast-label').textContent,'Logged to AniList');
+ assert.deepEqual(elements(env.doc.body).filter(e=>/doki-toast-line-(main|sub)/.test(e.className)).map(e=>e.textContent),['Not undone','Changed on AniList since.']);
+ assert.equal(changes,1);runtime.dispose();
+});
+test('A refused Undo says where to change the entry',async()=>{
+ const env=setup(undoServer({refuse:true,userPages:false}).ajax);
+ const runtime=startNotifications(env.win,env.doc);await flush();await env.tick();
+ assert.deepEqual(buttons(env).map(e=>e['aria-label']),['Undo'],'without user pages there is no popup to open');
+ named(env,'Undo').dispatchEvent(new Event('click'));await settle(env);
+ assert.deepEqual(elements(env.doc.body).filter(e=>/doki-toast-line-(main|sub)/.test(e.className)).map(e=>e.textContent),["Couldn't undo",'Change it on AniList.']);
+ runtime.dispose();
+});
+test('Edit progress closes the toast and opens the popup for the played item',async()=>{
+ const env=setup(undoServer().ajax);const opened=[];env.win.__anidokiProgressPopup={open:id=>opened.push(id)};
+ const runtime=startNotifications(env.win,env.doc);await flush();await env.tick();
+ named(env,'Edit progress').dispatchEvent(new Event('click'));
+ assert.deepEqual(opened,['episode-item']);assert.equal(elements(env.doc.body).some(e=>e.className==='doki-toast'),false);
+ runtime.dispose();
+});
+test('Edit progress falls back to the deep link when the popup has not loaded',async()=>{
+ const env=setup(undoServer().ajax);let assigned;env.win.location={href:'https://media.example/web/index.html#/home.html',assign:url=>{assigned=url;}};
+ const runtime=startNotifications(env.win,env.doc);await flush();await env.tick();
+ named(env,'Edit progress').dispatchEvent(new Event('click'));
+ assert.equal(assigned,'https://media.example/web/index.html?anidoki=episode-item#/home.html');runtime.dispose();
+});
+test('a waiting card has one button, named for its tracker, and the × dismisses',async()=>{
+ const card={...manualOperation(),trackers:['AniList']};
+ const env=setup(async()=>response({enabled:false}),async url=>url.endsWith('/capability')?{ok:true,status:204}:{ok:true,status:200,json:async()=>({operations:[card]})});
+ const runtime=startNotifications(env.win,env.doc);await flush();await flush();
+ const confirm=elements(env.doc.body).filter(e=>e.tagName==='BUTTON'&&e.className.includes('doki-button'));
+ assert.deepEqual(confirm.map(e=>[e.textContent,e.dataset.icon]),[['Update AniList','up']]);
+ assert.equal(elements(env.doc.body).find(e=>e.className==='doki-toast-label').textContent,'Update AniList?');
+ assert.equal(elements(env.doc.body).some(e=>e.textContent==='Dismiss'),false);runtime.dispose();
+});
+test('a partial manual card can undo its write',async()=>{
+ const card={...manualOperation('Partial',3),sourceItemId:'episode-item',outcomes:[{provider:'AniList',targetId:'1',targetTitle:'Own show',kind:'Confirmed',progress:1,status:'Watching',meaningfulChange:true,undoable:true},
+  {provider:'Kitsu',targetId:'2',targetTitle:'Own show',kind:'Failed',step:'transient'}]};
+ const server=undoServer();
+ const env=setup(async args=>args.url.includes('progress/undo')?server.ajax(args):response({enabled:false,userPages:true}),
+  async url=>url.endsWith('/capability')?{ok:true,status:204}:{ok:true,status:200,json:async()=>({operations:[card]})});
+ const runtime=startNotifications(env.win,env.doc);await flush();await flush();
+ assert.deepEqual(buttons(env).map(e=>e['aria-label']),['Undo','Edit progress']);
+ named(env,'Undo').dispatchEvent(new Event('click'));await settle(env);
+ assert.equal(elements(env.doc.body).find(e=>e.className==='doki-toast-label').textContent,'Undone');
+ assert.ok(elements(env.doc.body).some(e=>e.className==='doki-toast-line-main'&&e.textContent==='Undone · Episode 2'));
+ runtime.dispose();
+});
+test('a card rebuilt while focused keeps focus when it is put back in order',async()=>{
+ let first=manualOperation(),second={...manualOperation(),operationId:'manual-two',sourceTitle:'Second show'};
+ const env=setup(async()=>response({enabled:false}),async url=>url.endsWith('/capability')?{ok:true,status:204}:{ok:true,status:200,json:async()=>({operations:[first,second]})});
+ const runtime=startNotifications(env.win,env.doc);await flush();await flush();
+ const host=env.doc.body.children[0];const card=()=>host.children.find(e=>elements(e).some(x=>x.className==='doki-toast-title'&&x.textContent==='Own show'));
+ elements(card()).find(e=>e.textContent==='Update trackers').focus();
+ first=manualOperation('Queued',2);await env.tick();await flush();
+ assert.equal(host.children.indexOf(card()),1,'still first after the announcement');
+ assert.ok(card().contains(env.doc.activeElement),'focus stays in the card');
  runtime.dispose();
 });

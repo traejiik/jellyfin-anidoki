@@ -1,46 +1,124 @@
 import { buildPresentation, createNotificationState, createVisibleTimer } from './notification-state.js';
 import { buildManualMarkPresentation, createManualMarkState } from './manual-mark-state.js';
+import { withUndo } from './outcome-lines.js';
 import { guardPluginPagesEntry } from './plugin-pages-guard.js';
 import { followThemeAccent, themeSurface } from './common.js';
 
 // Independent from settings-page initialization; one runtime survives route changes.
 const runtimeKey = '__anidokiNotifications';
+// The progress popup's runtime (ProgressPopupJs.js), which Edit progress opens.
+const popupKey = '__anidokiProgressPopup';
 export function startNotifications(win = window, doc = document) {
+    // Appends only what exists: a real element's append writes "null" as text.
+    const append = (parent, child) => { if (child) parent.append(child); };
     function node(tag, className, text) {
         const element = doc.createElement(tag); element.className = className;
         if (text !== undefined) element.textContent = text;
         return element;
     }
-    // The results box: one row per tracker result. The icon is CSS (data-icon) and is read out as the hidden word.
+    // The results: one row per tracker, the tracker in its own column, and each entry it wrote under the others. The icon is
+    // CSS (data-icon) and is read out as the hidden word.
     function resultLines(lines) {
         const list = node('ul', 'doki-toast-lines');
         for (const line of lines) {
             const row = node('li', 'doki-toast-line'); row.dataset.tone = line.tone; row.dataset.icon = line.icon;
+            const tracker = node('span', 'doki-toast-line-tracker');
+            tracker.append(node('span', 'doki-sr-only', `${line.spoken}: `), node('span', 'doki-toast-line-name', line.tracker));
             const body = node('span', 'doki-toast-line-body');
-            body.append(node('span', 'doki-sr-only', `${line.spoken}: `), node('span', 'doki-toast-line-main', line.entry || line.text));
-            for (const sub of [line.entry && line.text, line.note]) if (sub) body.append(node('span', 'doki-toast-line-sub', sub));
-            row.append(body); list.append(row);
+            for (const entry of line.entries) {
+                const block = node('span', 'doki-toast-entry');
+                block.append(node('span', 'doki-toast-line-main', entry.entry || entry.text));
+                for (const sub of [entry.entry && entry.text, entry.note]) if (sub) block.append(node('span', 'doki-toast-line-sub', sub));
+                body.append(block);
+            }
+            row.append(tracker, body); list.append(row);
         }
         return list;
     }
-    const spokenLines = lines => lines.map(line => [line.spoken, line.entry, line.text, line.note].filter(Boolean).join(', '));
+    const spokenLines = lines => lines.map(line => [line.spoken, line.tracker, ...line.entries.flatMap(entry => [entry.entry, entry.text, entry.note])].filter(Boolean).join(', '));
     function label(presentation) {
         const element = node('div', 'doki-toast-label', presentation.heading);
         if (presentation.icon) element.dataset.icon = presentation.icon;
         return element;
     }
-    // Plugin Pages' route to the viewer's settings, as AuthController links to it. Without data-plugin-pages, or the
-    // progress popup would open in its place.
-    function settingsActions(close) {
-        const actions = node('div', 'doki-toast-actions'), link = node('a', 'doki-button', 'Tracking settings');
-        link.href = '#/userpluginsettings.html?pageUrl=/AniDoki/settings';
-        // After the click, so the link is still on the page when the browser follows it.
-        link.addEventListener('click', () => win.setTimeout(close, 0), { signal: lifetime.signal });
-        actions.append(link);
-        return actions;
+    // An action is an icon with its name as a tooltip; the name is also what assistive technology reads.
+    function iconAction(tag, icon, name) {
+        const action = node(tag, 'doki-toast-icon'); action.dataset.icon = icon; action.setAttribute('aria-label', name);
+        if (tag === 'button') action.type = 'button';
+        const tip = node('span', 'doki-toast-tip', name); tip.setAttribute('aria-hidden', 'true'); action.append(tip);
+        return action;
+    }
+    // The row of actions under a toast or card: Undo, Edit progress, Tracking settings, each only where it applies.
+    // `close` takes the toast or card away once an action has sent the viewer elsewhere.
+    function actionRow({ undo, busy, itemId, edit, settings, close }) {
+        const actions = node('div', 'doki-toast-actions');
+        if (undo) {
+            const button = iconAction('button', 'undo', busy ? 'Undoing…' : 'Undo'); button.disabled = busy;
+            if (busy) button.setAttribute('aria-busy', 'true');
+            button.addEventListener('click', undo, { signal: lifetime.signal }); actions.append(button);
+        }
+        if (edit) {
+            const button = iconAction('button', 'pencil', 'Edit progress');
+            button.addEventListener('click', () => { close(); openProgress(itemId); }, { signal: lifetime.signal }); actions.append(button);
+        }
+        if (settings) {
+            // Plugin Pages' route to the viewer's settings, as AuthController links to it. Without data-plugin-pages, or the
+            // progress popup would open in its place.
+            const link = iconAction('a', 'gear', 'Tracking settings'); link.href = '#/userpluginsettings.html?pageUrl=/AniDoki/settings';
+            // After the click, so the link is still on the page when the browser follows it.
+            link.addEventListener('click', () => win.setTimeout(close, 0), { signal: lifetime.signal }); actions.append(link);
+        }
+        return actions.children.length ? actions : null;
+    }
+    // The progress popup for the played item, at its season. It loads beside the notifications; if it has not, the deep link
+    // opens it when the page reloads, since pushing the URL alone opens nothing.
+    function openProgress(itemId) {
+        const popup = win[popupKey];
+        if (typeof popup?.open === 'function') { popup.open(itemId); return; }
+        const url = new URL(win.location.href); url.searchParams.set('anidoki', itemId); win.location.assign(url.toString());
+    }
+    // Phase 7 D8: undo the toast's or card's writes in one Edit operation, then show each entry's result.
+    async function startUndo(operationId, targets, repaint) {
+        const api = win.ApiClient, key = identity(api), current = undos.get(operationId);
+        if (key !== userKey || current?.busy || current?.results || !targets.length) return;
+        const record = { busy: true, version: (current?.version ?? 0) + 1, results: null, restored: new Map() };
+        undos.set(operationId, record); repaint();
+        const controller = new AbortController(); undoRequests.add(controller);
+        const deadline = win.setTimeout(() => controller.abort(), 30000);
+        const wait = ms => new Promise(resolve => win.setTimeout(resolve, ms));
+        const keyOf = item => `${item.provider}:${item.targetId ?? item.entryId}`;
+        let results;
+        try {
+            const headers = { Accept: 'application/json', 'Content-Type': 'application/json' }; api.setRequestHeaders(headers);
+            const started = await win.fetch(api.getUrl('AniDoki/user/progress/undo'), { method: 'POST', headers, credentials: 'same-origin', signal: controller.signal,
+                body: JSON.stringify({ operationId, targets }) });
+            if (!started.ok) throw started;
+            const body = await started.json();
+            for (const item of body.restored ?? []) record.restored.set(keyOf(item), item);
+            let outcome;
+            do {
+                await wait(1000);
+                const read = await win.fetch(api.getUrl(`AniDoki/user/progress/undo/${body.operationId}`), { headers, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+                if (!read.ok) throw read;
+                outcome = await read.json();
+            } while (!outcome.finished && !controller.signal.aborted);
+            results = new Map((outcome.results ?? []).map(item => [keyOf(item), item.result]));
+        } catch {
+            results = new Map();
+        } finally {
+            win.clearTimeout(deadline); undoRequests.delete(controller);
+        }
+        // Signed out, another user, or the runtime went away: nothing to show it to.
+        if (stopped || identity(win.ApiClient) !== key || undos.get(operationId) !== record) return;
+        // A target the undo never answered for could not be undone.
+        for (const target of targets) if (!results.has(keyOf(target))) results.set(keyOf(target), 'Refused');
+        record.busy = false; record.results = results; record.version += 1; repaint();
+        if ([...results.values()].includes('Saved')) doc.dispatchEvent(new Event('anidoki:progress-changed'));
     }
     win[runtimeKey]?.dispose();
     const lifetime = new AbortController(), state = createNotificationState(), rendered = new Map();
+    // Undo by operation: { busy, version, results, restored }, shared by a toast and the card of the same operation.
+    const undos = new Map(), undoRequests = new Set();
     const manual = createManualMarkState(), manualRendered = new Map(), commands = new Map();
     let enrolled = false, manualUnavailable = false;
     const startedAt = Date.now();
@@ -77,6 +155,28 @@ export function startNotifications(win = window, doc = document) {
         }
         entry?.root.remove(); rendered.delete(id); state.dismiss(id); render();
     }
+    // Builds a playback toast's content, again whenever its Undo moves on. The card itself, its timer and its × stay.
+    function paint(entry) {
+        const { event, root, close, timer } = entry, undo = undos.get(event.operationId);
+        const presentation = withUndo(buildPresentation(event), event.outcomes ?? [], event.sourceTitle, undo, { isMovie: Boolean(event.isMovie), userPages });
+        if (!presentation) return;
+        const focused = entry.content?.contains(doc.activeElement);
+        const content = node('div', 'doki-toast-content');
+        content.append(label(presentation), node('h2', 'doki-toast-title', presentation.title));
+        if (presentation.detail) content.append(node('p', 'doki-toast-detail', presentation.detail));
+        if (presentation.lines.length) content.append(resultLines(presentation.lines));
+        if (presentation.note) content.append(node('p', 'doki-toast-detail', presentation.note));
+        const repaint = () => { if (rendered.get(event.eventId) === entry) paint(entry); };
+        append(content, actionRow({
+            undo: presentation.undoTargets.length ? () => startUndo(event.operationId, presentation.undoTargets, repaint) : null,
+            busy: Boolean(undo?.busy), itemId: event.sourceItemId, edit: presentation.editLink && userPages && Boolean(event.sourceItemId),
+            settings: presentation.settingsLink && userPages, close: () => dismiss(event.eventId) }));
+        entry.content?.remove(); root.insertBefore(content, close); entry.content = content;
+        root.dataset.tone = presentation.tone;
+        undo?.busy ? timer.pause('undo') : timer.resume('undo');
+        if (focused && typeof close.focus === 'function') close.focus({ preventScroll: true });
+        announcement.textContent = [presentation.heading, presentation.title, presentation.detail, ...spokenLines(presentation.lines), presentation.note].filter(Boolean).join('. ');
+    }
     function render() {
         renderManual();
         if (!state.visible.length && !manualRendered.size) return;
@@ -85,30 +185,29 @@ export function startNotifications(win = window, doc = document) {
             if (rendered.has(event.eventId)) continue;
             const presentation = buildPresentation(event); if (!presentation) continue;
             // The theme's own background behind the card, as the plugin's dialogs and popup take it.
-            const root = themeSurface(node('section', 'doki-toast'), doc); root.dataset.tone = presentation.tone; const content = node('div', 'doki-toast-content');
-            content.append(label(presentation), node('h2', 'doki-toast-title', presentation.title));
-            if (presentation.detail) content.append(node('p', 'doki-toast-detail', presentation.detail));
-            if (presentation.lines.length) content.append(resultLines(presentation.lines));
-            if (presentation.note) content.append(node('p', 'doki-toast-detail', presentation.note));
-            if (presentation.settingsLink && userPages) content.append(settingsActions(() => dismiss(event.eventId)));
+            const root = themeSurface(node('section', 'doki-toast'), doc);
             const close = node('button', 'doki-toast-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Dismiss tracker update');
             close.addEventListener('click', () => dismiss(event.eventId), { signal: lifetime.signal });
             const track = node('div', 'doki-toast-countdown'); track.setAttribute('aria-hidden', 'true'); const bar = node('div', 'doki-toast-countdown-fill'); track.append(bar);
-            root.append(content, close, track);
+            root.append(close, track);
             const duration = displayMs, timer = createVisibleTimer(undefined, duration); if (doc.hidden) timer.pause('hidden');
             root.addEventListener('mouseenter', () => timer.pause('hover'), { signal: lifetime.signal });
             root.addEventListener('mouseleave', () => timer.resume('hover'), { signal: lifetime.signal });
             root.addEventListener('focusin', () => timer.pause('focus'), { signal: lifetime.signal });
             root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget)) timer.resume('focus'); }, { signal: lifetime.signal });
-            rendered.set(event.eventId, { root, timer, bar, duration, previous: doc.activeElement });
-            host.append(root); announcement.textContent = [presentation.heading, presentation.title, presentation.detail, ...spokenLines(presentation.lines), presentation.note].filter(Boolean).join('. ');
+            const entry = { root, close, timer, bar, duration, event, previous: doc.activeElement, content: null };
+            rendered.set(event.eventId, entry);
+            host.append(root); paint(entry);
         }
         const space = 2 - manualRendered.size;
         state.visible.forEach((event, index) => { const entry = rendered.get(event.eventId); if (entry) { entry.root.hidden = index >= space; index >= space ? entry.timer.pause('manual-priority') : entry.timer.resume('manual-priority'); } });
         // After the announcement: playback toasts newest first, then manual cards. Only what is out of place moves, because
         // moving an element blurs a focused button or link in it and its countdown would run on.
         const ordered = [...state.visible.map(event => rendered.get(event.eventId)), ...manualRendered.values()].filter(Boolean);
+        const active = doc.activeElement;
         ordered.forEach(({ root }, index) => { const at = host.children[index + 1]; if (at !== root) host.insertBefore(root, at ?? null); });
+        // A card that had to move loses focus with the move; give it back.
+        if (active && doc.activeElement !== active && active.isConnected && host.contains(active) && typeof active.focus === 'function') active.focus({ preventScroll: true });
         mount();
         if (!renderTimer) renderTimer = win.setInterval(() => {
             if (identity(win.ApiClient) !== userKey) { resetIdentity(); return; }
@@ -128,10 +227,11 @@ export function startNotifications(win = window, doc = document) {
         for (const [id, entry] of [...manualRendered]) if (!ids.has(id)) { entry.root.remove(); manualRendered.delete(id); }
         if (visible.length && !host) createHost();
         for (const operation of visible) {
-            const id = operation.operationId, busy = commands.has(id), old = manualRendered.get(id);
-            if (old?.revision === operation.revision && old.busy === busy) continue;
+            const id = operation.operationId, busy = commands.has(id), old = manualRendered.get(id), undo = undos.get(id), undoVersion = undo?.version ?? 0;
+            if (old?.revision === operation.revision && old.busy === busy && old.undoVersion === undoVersion && old.userPages === userPages) continue;
             const focused = old?.root.contains(doc.activeElement); old?.root.remove();
-            const p = buildManualMarkPresentation(operation), root = themeSurface(node('section', 'doki-toast doki-manual-toast'), doc), content = node('div', 'doki-toast-content');
+            const p = withUndo(buildManualMarkPresentation(operation), operation.outcomes ?? [], operation.sourceTitle, undo, { userPages });
+            const root = themeSurface(node('section', 'doki-toast doki-manual-toast'), doc), content = node('div', 'doki-toast-content');
             root.dataset.state = operation.state; root.dataset.tone = p.tone;
             const heading = label(p);
             if (p.spinner) { const spinner = node('span', 'doki-update-spinner'); spinner.setAttribute('aria-hidden','true'); heading.prepend(spinner); }
@@ -141,20 +241,22 @@ export function startNotifications(win = window, doc = document) {
             if (detail && !p.detailAfterLines) content.append(detail);
             if (p.lines.length) content.append(resultLines(p.lines));
             if (detail && p.detailAfterLines) content.append(detail);
-            if (p.settingsLink && userPages) content.append(settingsActions(() => { manual.hide(id); render(); }));
+            const hide = () => { manual.hide(id); render(); };
+            if (p.terminal) append(content, actionRow({
+                undo: p.undoTargets.length ? () => startUndo(id, p.undoTargets, render) : null, busy: Boolean(undo?.busy),
+                itemId: operation.sourceItemId, edit: p.editLink && userPages && Boolean(operation.sourceItemId), settings: p.settingsLink && userPages, close: hide }));
             if (operation.state === 'Pending') {
-                const actions = node('div','doki-toast-actions');
-                for (const [text, action] of [['Update trackers','confirm'],['Dismiss','dismiss']]) {
-                    const button = node('button',action === 'confirm' ? 'doki-button doki-button-primary' : 'doki-button',text); button.type='button'; button.disabled=busy || manualUnavailable;
-                    button.addEventListener('click',()=>command(operation,action),{signal:lifetime.signal}); actions.append(button);
-                } content.append(actions);
+                // One decision: confirm. The × dismisses, so the card needs no second button for it.
+                const actions = node('div','doki-toast-actions doki-toast-confirm');
+                const button = node('button','doki-button doki-button-primary',p.confirmLabel); button.type='button'; button.dataset.icon='up'; button.disabled=busy || manualUnavailable;
+                button.addEventListener('click',()=>command(operation,'confirm'),{signal:lifetime.signal}); actions.append(button); content.append(actions);
             }
             const close = node('button','doki-toast-close','×'); close.type='button'; close.disabled=busy;
             close.setAttribute('aria-label', ['Pending','Queued'].includes(operation.state) ? 'Dismiss tracker confirmation' : 'Close tracker update');
             close.addEventListener('click',()=>{ if(['Pending','Queued'].includes(operation.state)) command(operation,'dismiss'); else { manual.hide(id); render(); } },{signal:lifetime.signal});
             root.append(content,close);
             const kept = old?.terminal && p.terminal, duration = kept ? old.duration : displayMs, timer = kept ? old.timer : createVisibleTimer(undefined, duration);
-            if (!p.terminal) timer.pause('active'); if(doc.hidden)timer.pause('hidden');
+            if (!p.terminal) timer.pause('active'); if(doc.hidden)timer.pause('hidden'); undo?.busy ? timer.pause('undo') : timer.resume('undo');
             let bar;
             if (p.terminal) {
                 const track = node('div','doki-toast-countdown'); track.setAttribute('aria-hidden','true');
@@ -163,7 +265,7 @@ export function startNotifications(win = window, doc = document) {
             }
             root.addEventListener('mouseenter',()=>timer.pause('hover'),{signal:lifetime.signal});root.addEventListener('mouseleave',()=>timer.resume('hover'),{signal:lifetime.signal});
             root.addEventListener('focusin',()=>timer.pause('focus'),{signal:lifetime.signal});root.addEventListener('focusout',e=>{if(!root.contains(e.relatedTarget))timer.resume('focus');},{signal:lifetime.signal});
-            manualRendered.set(id,{root,timer,bar,duration,terminal:p.terminal,revision:operation.revision,busy});host.append(root);
+            manualRendered.set(id,{root,timer,bar,duration,terminal:p.terminal,revision:operation.revision,busy,undoVersion,userPages});host.append(root);
             announcement.textContent = [p.heading,operation.sourceTitle,p.detail,...spokenLines(p.lines)].filter(Boolean).join('. ');
             if(focused && typeof close.focus==='function')close.focus({preventScroll:true});
         }
@@ -201,6 +303,7 @@ export function startNotifications(win = window, doc = document) {
     }
     function resetIdentity() {
         for(const command of commands.values())command.abort();commands.clear();manual.clear();
+        for(const request of undoRequests)request.abort();undoRequests.clear();undos.clear();
         for(const entry of manualRendered.values())entry.root.remove();manualRendered.clear();enrolled=false;manualUnavailable=false;
         request?.abort(); win.clearTimeout(requestTimer); requestTimer = null; request = null; clearToasts(); state.cursor = null; userKey = ''; failures = 0;
     }
@@ -249,7 +352,7 @@ export function startNotifications(win = window, doc = document) {
         schedule(0);
     }
     function dispose() {
-        if (stopped) return; stopped = true; lifetime.abort(); for(const command of commands.values())command.abort();commands.clear();manual.clear();for(const entry of manualRendered.values())entry.root.remove();manualRendered.clear(); request?.abort(); win.clearTimeout(requestTimer); win.clearTimeout(bootstrapTimer); win.clearTimeout(pollTimer); win.clearInterval(renderTimer); clearToasts();
+        if (stopped) return; stopped = true; lifetime.abort(); for(const command of commands.values())command.abort();commands.clear(); for(const request of undoRequests)request.abort();undoRequests.clear();manual.clear();for(const entry of manualRendered.values())entry.root.remove();manualRendered.clear(); request?.abort(); win.clearTimeout(requestTimer); win.clearTimeout(bootstrapTimer); win.clearTimeout(pollTimer); win.clearInterval(renderTimer); clearToasts();
         doc.querySelector('[data-anidoki-notification-style]')?.remove();
         if (win[runtimeKey]?.dispose === dispose) delete win[runtimeKey];
     }
