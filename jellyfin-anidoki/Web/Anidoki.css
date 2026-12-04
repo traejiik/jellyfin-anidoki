@@ -237,6 +237,9 @@
 /* A linked row pins its logo top left beside two lines; unlinked rows keep one centred line. */
 .anidoki .doki-account-row { align-items: flex-start; }
 .anidoki .doki-account-row:not(:has(.doki-row-title)) { align-items: center; }
+/* The name gives way rather than the buttons: they stay on its line at the right edge, so a button that widens while it
+   works ("Checking…") grows to the left instead of pushing Disconnect onto a line of its own. */
+.anidoki .doki-account-row:has(> button) .doki-row-name { flex: 1 1 0; min-width: 120px; }
 .anidoki .doki-row-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .anidoki .doki-user-panel { margin-top: 24px; padding: 24px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-lg); background: var(--doki-ground); scroll-margin-top: 100px; }
 .anidoki .doki-user-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
@@ -527,9 +530,9 @@
 /* The first action starts at the card's content edge, so its tooltip does too instead of running past the card. */
 .anidoki .doki-toast-icon:first-child .doki-toast-tip { left: 0; transform: none; }
 .anidoki .doki-toast-icon:is(:hover, :focus-visible) .doki-toast-tip { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
-.anidoki.doki-notification-host .doki-update-spinner { display: inline-block; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
+.anidoki.doki-notification-host .doki-update-spinner, .anidoki .doki-button .doki-update-spinner { display: inline-block; vertical-align: -.1em; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
 @keyframes doki-tracker-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .anidoki.doki-notification-host .doki-update-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .anidoki .doki-update-spinner { animation: none; } }
 .anidoki .doki-discord-settings > .doki-discord-preview-section { margin-top: 0; }
 .anidoki .doki-discord-settings > .doki-status:empty { display: none; }
 .anidoki .doki-discord-webhook-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
