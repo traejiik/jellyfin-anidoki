@@ -24,6 +24,11 @@ public class UserConfig : UserEditableConfig {
     [XmlIgnore, JsonIgnore]
     public string? DiscordWebhookUrl { get; set; }
     public long DiscordNotificationRevision { get; set; }
+    /// <summary>
+    /// Phase 7 D10: send a result to Discord only when Jellyfin could not show it (the playing session did not fetch its toast
+    /// and cannot show a message). False, the default, sends every result, as before.
+    /// </summary>
+    public bool DiscordOnlyWhenUnseen { get; set; }
 
     /// <summary>
     /// The libraries this user picked before 2.0.0 (null or empty: every library). Read from the saved XML only so the

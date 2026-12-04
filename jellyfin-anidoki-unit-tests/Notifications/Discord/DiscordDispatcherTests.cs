@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -12,13 +13,16 @@ using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
+using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Serialization;
+using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -33,6 +37,10 @@ public class DiscordDispatcherTests {
     private DiscordNotificationDispatcher _dispatcher = null!;
     private Handler _handler = null!;
     private long _revision;
+    private MutableTime _clock = null!;
+    private NotificationEventStore _notifications = null!;
+    private Mock<ILibraryManager> _library = null!;
+    private Mock<ISessionManager> _sessions = null!;
     private sealed class Handler : HttpMessageHandler {
         public int Calls;
         public HttpStatusCode Status = HttpStatusCode.OK;
@@ -63,8 +71,14 @@ public class DiscordDispatcherTests {
         clients.Setup(c => c.CreateClient("AniDokiDiscord")).Returns(() => new HttpClient(_handler, false));
         var users = new Mock<IUserManager>();
         users.Setup(u => u.GetUserById(_user)).Returns(new User("test", "auth", "reset") { Id = _user });
+        _clock = new MutableTime(DateTimeOffset.UtcNow);
+        _notifications = new NotificationEventStore(() => _clock.Now);
+        _library = new Mock<ILibraryManager>();
+        _sessions = new Mock<ISessionManager>();
+        _sessions.SetupGet(s => s.Sessions).Returns([]);
         _dispatcher = new(_settings, new(clients.Object), new(new Mock<IImageProcessor>().Object),
-            users.Object, new Mock<ILibraryManager>().Object, new Mock<IServerApplicationHost>().Object, TimeProvider.System);
+            users.Object, _library.Object, new Mock<IServerApplicationHost>().Object, _clock, _notifications, _sessions.Object,
+            NullLogger<DiscordNotificationDispatcher>.Instance);
     }
     [TearDown]
     public async Task Cleanup() {
@@ -112,5 +126,137 @@ public class DiscordDispatcherTests {
         for (int i = 1; i < 10; i++)
             Assert.That(_dispatcher.Enqueue(summary with { OperationId = Guid.NewGuid() }), Is.True);
         Assert.That(_dispatcher.Enqueue(summary with { OperationId = Guid.NewGuid() }), Is.False);
+    }
+
+    // ---- Phase 7 D10: Discord only when Jellyfin could not show the result ----
+    private UserConfig Own => (Plugin.Instance?.PluginConfiguration.UserConfig ?? []).Single(u => u.UserId == _user);
+
+    private void OnlyWhenUnseen() => Own.DiscordOnlyWhenUnseen = true;
+
+    private SyncOperationSummary Played(string? session = "session", SyncNotificationTrigger trigger = SyncNotificationTrigger.Playback) =>
+        new(Guid.NewGuid(), _user, Guid.NewGuid(), Guid.NewGuid(), "TRIGUN", 4, null, "Love & Peace", false, _clock.Now, trigger,
+            [new(ApiName.AniList, "6", "Trigun", OutcomeKind.Confirmed, 4, Status.Watching, false, "progress", true)], session);
+
+    private void PlayingSession(bool showsMessages) {
+        var session = new SessionInfo(_sessions.Object, NullLogger.Instance) { Id = "session", UserId = _user, DeviceId = "device" };
+        session.Capabilities = new ClientCapabilities { SupportedCommands = showsMessages ? [GeneralCommandType.DisplayMessage] : [] };
+        _sessions.SetupGet(s => s.Sessions).Returns([session]);
+    }
+
+    // The library knows no items, so a job that reached the Discord path stops there; the lookup shows that it did.
+    private bool WentToDiscord(SyncOperationSummary summary) =>
+        _library.Invocations.Any(call => call.Method.Name == nameof(ILibraryManager.GetItemById) && call.Arguments.Contains(summary.SourceItemId));
+
+    private int NativeMessages => _sessions.Invocations.Count(call => call.Method.Name == nameof(ISessionManager.SendMessageCommand));
+
+    // Long enough for the dispatcher's 100 ms loop to have picked up anything that was due.
+    private static Task Settle() => Task.Delay(400);
+
+    [Test]
+    public async Task AlwaysPostsAPlaybackResultAtOnceAsBefore() {
+        PlayingSession(showsMessages: true);
+        var summary = Played();
+        Assert.That(_dispatcher.Enqueue(summary), Is.True);
+        await _dispatcher.StartAsync(CancellationToken.None);
+
+        await OperationTestSupport.WaitUntil(() => WentToDiscord(summary));
+        Assert.That(NativeMessages, Is.Zero);
+    }
+
+    [Test]
+    public async Task AToastItsSessionFetchedSendsNothing() {
+        OnlyWhenUnseen();
+        PlayingSession(showsMessages: true);
+        var summary = Played();
+        var cursor = _notifications.Read(_user, "session", null).Cursor;
+        _notifications.Publish(new NotificationEvent(Guid.NewGuid(), summary.OperationId, 0, _clock.Now, _user, "session", summary.SourceItemId,
+            "TRIGUN", 4, false, summary.Outcomes));
+        _notifications.Read(_user, "session", cursor);
+        _dispatcher.Enqueue(summary);
+        await _dispatcher.StartAsync(CancellationToken.None);
+
+        _clock.Now += DeliveryGate.Wait;
+        await Settle();
+
+        Assert.That((WentToDiscord(summary), NativeMessages), Is.EqualTo((false, 0)));
+    }
+
+    [Test]
+    public async Task AnUnseenResultIsShownByJellyfinInsteadOfDiscord() {
+        OnlyWhenUnseen();
+        PlayingSession(showsMessages: true);
+        var summary = Played();
+        _dispatcher.Enqueue(summary);
+        await _dispatcher.StartAsync(CancellationToken.None);
+
+        _clock.Now += DeliveryGate.Wait;
+        await OperationTestSupport.WaitUntil(() => NativeMessages == 1);
+
+        var message = (MessageCommand)_sessions.Invocations.Single(call => call.Method.Name == nameof(ISessionManager.SendMessageCommand)).Arguments[2];
+        Assert.That((message.Header, message.Text, message.TimeoutMs), Is.EqualTo(("AniDōki", "Logged to AniList: TRIGUN, episode 4", (long?)10_000)));
+        await Settle();
+        Assert.That(WentToDiscord(summary), Is.False);
+    }
+
+    [Test]
+    public async Task AnUnseenResultInAnAppWithoutMessagesWaitsThenGoesToDiscord() {
+        OnlyWhenUnseen();
+        PlayingSession(showsMessages: false);
+        var summary = Played();
+        _dispatcher.Enqueue(summary);
+        await _dispatcher.StartAsync(CancellationToken.None);
+
+        await Settle();
+        Assert.That(WentToDiscord(summary), Is.False, "not before the wait");
+        _clock.Now += DeliveryGate.Wait;
+
+        await OperationTestSupport.WaitUntil(() => WentToDiscord(summary));
+        Assert.That(NativeMessages, Is.Zero);
+    }
+
+    [Test]
+    public async Task AMessageJellyfinCouldNotSendGoesToDiscord() {
+        OnlyWhenUnseen();
+        PlayingSession(showsMessages: true);
+        _sessions.Setup(s => s.SendMessageCommand(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MessageCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("fixture"));
+        var summary = Played();
+        _dispatcher.Enqueue(summary);
+        await _dispatcher.StartAsync(CancellationToken.None);
+
+        _clock.Now += DeliveryGate.Wait;
+
+        await OperationTestSupport.WaitUntil(() => WentToDiscord(summary));
+    }
+
+    [Test]
+    public async Task AResultWithoutASessionSendsAtOnce() {
+        OnlyWhenUnseen();
+        var summary = Played(session: null, trigger: SyncNotificationTrigger.LegacyManual);
+        _dispatcher.Enqueue(summary);
+        await _dispatcher.StartAsync(CancellationToken.None);
+
+        await OperationTestSupport.WaitUntil(() => WentToDiscord(summary));
+    }
+
+    [Test]
+    public void AManualCardNeverGoesToDiscordUnderTheSetting() {
+        OnlyWhenUnseen();
+        Assert.That(_dispatcher.Enqueue(Played(session: null, trigger: SyncNotificationTrigger.ConfirmedManual)), Is.False);
+    }
+
+    [Test]
+    public async Task SwitchingBackToAlwaysWhileWaitingPostsIt() {
+        OnlyWhenUnseen();
+        PlayingSession(showsMessages: true);
+        var summary = Played();
+        _dispatcher.Enqueue(summary);
+        await _dispatcher.StartAsync(CancellationToken.None);
+        Own.DiscordOnlyWhenUnseen = false;
+
+        _clock.Now += DeliveryGate.Wait;
+
+        await OperationTestSupport.WaitUntil(() => WentToDiscord(summary));
+        Assert.That(NativeMessages, Is.Zero);
     }
 }

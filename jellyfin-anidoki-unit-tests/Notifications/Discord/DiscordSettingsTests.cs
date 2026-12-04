@@ -39,4 +39,21 @@ public class DiscordSettingsTests {
         Assert.That(_service.Read(_user).Revision, Is.Zero);
     }
 
+    [Test]
+    public void TheDeliveryChoiceSavesWithDiscordAndAMissingFieldMeansAlways() {
+        var saved = _service.Save(_user, new(true, DiscordWebhookAction.Replace, Webhook, 0, OnlyWhenUnseen: true)).Settings!;
+        Assert.That(saved.OnlyWhenUnseen, Is.True);
+        Assert.That(_service.OnlyWhenUnseen(_user), Is.True);
+        using (var json = JsonDocument.Parse(JsonSerializer.Serialize(saved)))
+            Assert.That(json.RootElement.GetProperty("onlyWhenUnseen").GetBoolean(), Is.True);
+
+        var changed = _service.Save(_user, new(true, DiscordWebhookAction.Keep, null, saved.Revision)).Settings!;
+
+        Assert.That(changed.OnlyWhenUnseen, Is.False, "a page from before 2.3.0 sends no field, which is Always");
+        Assert.That(changed.Revision, Is.GreaterThan(saved.Revision), "a new choice drops a message waiting under the old one");
+        var command = JsonSerializer.Deserialize<DiscordSettingsCommand>("{\"enabled\":true,\"webhookAction\":\"Keep\",\"expectedRevision\":1}",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })!;
+        Assert.That(command.OnlyWhenUnseen, Is.False);
+    }
+
 }
