@@ -5,6 +5,7 @@ using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
 using Microsoft.Data.Sqlite;
 
 namespace jellyfin_anidoki.Operations;
@@ -66,13 +67,21 @@ public sealed class OperationStore(AniDokiDatabase database, TimeProvider clock)
     public IReadOnlyList<RecordedAction> ReadActions(Guid id) {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT provider, target_id, outcome, step, planned_against FROM operation_actions WHERE operation_id = $id ORDER BY seq";
+        command.CommandText = """
+            SELECT provider, target_id, outcome, step, planned_against, meaningful, status, progress, planned_change, target_title
+            FROM operation_actions WHERE operation_id = $id ORDER BY seq
+            """;
         command.Parameters.AddWithValue("$id", Id(id));
         using var reader = command.ExecuteReader();
         var actions = new List<RecordedAction>();
         while (reader.Read())
             actions.Add(new RecordedAction(Enum.Parse<ApiName>(reader.GetString(0)), reader.GetString(1), Enum.Parse<OutcomeKind>(reader.GetString(2)),
-                reader.GetString(3), reader.IsDBNull(4) ? null : ActionJson.Read<EntryState>(reader.GetString(4))));
+                reader.GetString(3), reader.IsDBNull(4) ? null : ActionJson.Read<EntryState>(reader.GetString(4)),
+                !reader.IsDBNull(5) && reader.GetInt64(5) != 0,
+                !reader.IsDBNull(6) && Enum.TryParse(reader.GetString(6), out Status status) ? status : null,
+                reader.IsDBNull(7) ? null : reader.GetInt32(7),
+                reader.IsDBNull(8) ? null : ActionJson.Read<EntryChange>(reader.GetString(8)),
+                reader.IsDBNull(9) ? "" : reader.GetString(9)));
         return actions;
     }
 
@@ -215,7 +224,14 @@ public sealed class OperationStore(AniDokiDatabase database, TimeProvider clock)
 
 /// <summary>One action of one operation, as <see cref="OperationStore.ReadActions"/> returns it.</summary>
 /// <param name="PlannedAgainst">The entry as read before the write; null when nothing was read.</param>
-public sealed record RecordedAction(ApiName Provider, string TargetId, OutcomeKind Outcome, string Step, EntryState? PlannedAgainst);
+/// <param name="Meaningful">The write changed what the tracker shows.</param>
+/// <param name="ConfirmedStatus">The status the tracker acknowledged, if any.</param>
+/// <param name="ConfirmedProgress">The progress the tracker acknowledged, if any.</param>
+/// <param name="PlannedChange">The change that was written; null when nothing was planned.</param>
+/// <param name="TargetTitle">The entry's title as the action recorded it.</param>
+public sealed record RecordedAction(ApiName Provider, string TargetId, OutcomeKind Outcome, string Step, EntryState? PlannedAgainst,
+    bool Meaningful = false, Status? ConfirmedStatus = null, int? ConfirmedProgress = null, EntryChange? PlannedChange = null,
+    string TargetTitle = "");
 
 /// <summary>One recorded action: who synced which item, on which tracker, and how it came out.</summary>
 /// <param name="Provider">The tracker's <see cref="jellyfin_anidoki.Trackers.ApiName"/>, by name.</param>
