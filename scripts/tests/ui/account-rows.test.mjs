@@ -293,3 +293,29 @@ test('a choice above the server’s percentage shows the default and says why; t
     assert.match(row.textContent, /How much of an episode test watches before their trackers are updated/);
     assert.match(row.textContent, /test chose 85%, which is above this server’s 80%, so the default applies\./);
 });
+
+test('Test shows a spinner and Checking… in its own button while it runs, then its label again', async t => {
+    setup(t);
+    let finish;
+    const { anilist } = render({ action: () => new Promise(resolve => { finish = resolve; }) });
+    const button = anilist.button('Test');
+    button.click();
+    assert.equal(button.textContent, 'Checking…');
+    assert.equal(button.children[0].className, 'doki-update-spinner');
+    assert.equal(button.getAttribute('aria-busy'), 'true');
+    assert.equal(anilist.byClass('doki-status').textContent, '', 'nothing is written below the row');
+    finish({});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(button.textContent, 'Test');
+    assert.equal(button.getAttribute('aria-busy'), null);
+    assert.equal(button.disabled, false);
+});
+
+test('Disconnect’s confirmation reads Working… in its own button', t => {
+    setup(t);
+    const { anilist } = render({ action: () => new Promise(() => {}) });
+    anilist.button('Disconnect').click();
+    const confirm = anilist.button('Disconnect AniList');
+    confirm.click();
+    assert.equal(confirm.textContent, 'Working…');
+});

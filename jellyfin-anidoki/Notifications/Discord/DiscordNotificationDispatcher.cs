@@ -7,14 +7,20 @@ using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 namespace jellyfin_anidoki.Notifications.Discord;
 
 public sealed class DiscordNotificationDispatcher(DiscordSettingsService settings, DiscordWebhookSender sender, DiscordPosterProvider posters,
-    IUserManager users, ILibraryManager library, IServerApplicationHost host, TimeProvider clock) : BackgroundService {
+    IUserManager users, ILibraryManager library, IServerApplicationHost host, TimeProvider clock, NotificationEventStore notifications,
+    ISessionManager sessions, ILogger<DiscordNotificationDispatcher> logger) : BackgroundService {
     private sealed class Job(Guid user, long revision, SyncOperationSummary? summary, string destination, DateTimeOffset now, bool test) {
         public Guid User = user; public long Revision = revision; public SyncOperationSummary? Summary = summary; public string Destination = destination;
         public DateTimeOffset Deadline = now.AddMinutes(2), Due = now; public bool Sending, Test = test; public int Retries;
+        // Phase 7 D10: the job waited to see whether its session showed the toast, and is decided again when due.
+        public bool Gated;
         public TaskCompletionSource<DiscordDeliveryResult>? Completion = test ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
     }
     private readonly object _lock = new(); private readonly List<Job> _jobs = [];
@@ -30,14 +36,17 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
             var own = settings.Read(summary.UserId);
             if (!own.Enabled)
                 return false;
-            return Add(summary.UserId, own.Revision, summary, false) != null;
+            var decision = DeliveryGate.AtEnqueue(settings.OnlyWhenUnseen(summary.UserId), summary.Trigger, !string.IsNullOrWhiteSpace(summary.SessionId));
+            if (!decision.Queue)
+                return false;
+            return Add(summary.UserId, own.Revision, summary, false, decision.Wait) != null;
         } catch (Exception) { return false; }
     }
     public Task<DiscordDeliveryResult>? Test(Guid user, long revision, SyncOperationSummary? summary) {
         lock (_lock) { var now = clock.GetUtcNow(); if (_lastTest.TryGetValue(user, out var last) && now - last < TimeSpan.FromMinutes(1)) return null; _lastTest[user] = now; }
         return Add(user, revision, summary, true)?.Completion?.Task;
     }
-    private Job? Add(Guid user, long revision, SyncOperationSummary? summary, bool test) {
+    private Job? Add(Guid user, long revision, SyncOperationSummary? summary, bool test, bool wait = false) {
         var destination = settings.Destination(user, revision, test);
         if (destination == null)
             return null;
@@ -50,6 +59,10 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
                 return null;
             if (!test && summary != null) { if (_seen.Count >= 2048) return null; _seen[(user, summary.OperationId)] = now; }
             var job = new Job(user, revision, summary == null ? null : summary with { Outcomes = summary.Outcomes.ToArray() }, key, now, test);
+            if (wait) {
+                job.Due = now + DeliveryGate.Wait;
+                job.Gated = true;
+            }
             _jobs.Add(job);
             return job;
         }
@@ -83,6 +96,11 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
         } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { } finally { await Task.WhenAll(running); lock (_lock) { foreach (var job in _jobs) job.Completion?.TrySetResult(new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero)); _jobs.Clear(); } }
     }
     private async Task Send(Job job, CancellationToken cancellation) {
+        if (job.Gated && job.Summary is { } waited && await ShownElsewhere(job, waited, cancellation)) {
+            lock (_lock)
+                _jobs.Remove(job);
+            return;
+        }
         DiscordDeliveryResult result = new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero);
         try {
             var destination = settings.Destination(job.User, job.Revision, job.Test);
@@ -124,6 +142,34 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
             _jobs.Remove(job);
             settings.Health(job.User, job.Revision, result.Message);
             job.Completion?.TrySetResult(result);
+        }
+    }
+
+    /// <summary>
+    /// Phase 7 D10: whether a result that waited was shown in Jellyfin, either by the toast its session fetched or by Jellyfin's
+    /// own message, so Discord is not needed. A message that cannot be sent leaves it to Discord.
+    /// </summary>
+    private async Task<bool> ShownElsewhere(Job job, SyncOperationSummary summary, CancellationToken cancellation) {
+        SessionInfo? session = sessions.Sessions.FirstOrDefault(s => s.Id == summary.SessionId && s.UserId == job.User);
+        bool canShow = session?.SupportedCommands?.Contains(GeneralCommandType.DisplayMessage) == true;
+        switch (DeliveryGate.AtDue(settings.OnlyWhenUnseen(job.User), notifications.WasSeen(job.User, summary.OperationId), canShow)) {
+            case DeliveryChoice.Skip:
+                logger.LogInformation("Skipped the Discord message for {SeriesName}: its toast was seen", summary.ShowTitle);
+                return true;
+            case DeliveryChoice.Native when session is not null:
+                try {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                    var message = new MessageCommand { Header = NativeMessageText.Header, Text = NativeMessageText.Text(summary), TimeoutMs = NativeMessageText.TimeoutMs };
+                    await sessions.SendMessageCommand(null, session.Id, message, timeout.Token);
+                    logger.LogInformation("Sent the result for {SeriesName} to the Jellyfin app instead of Discord", summary.ShowTitle);
+                    return true;
+                } catch (Exception e) when (e is not OperationCanceledException || !cancellation.IsCancellationRequested) {
+                    logger.LogWarning("Could not send the result for {SeriesName} to the Jellyfin app: {ErrorMessage}", summary.ShowTitle, e.Message);
+                    return false;
+                }
+            default:
+                return false;
         }
     }
 }

@@ -1,6 +1,6 @@
-export function createDiscordDraft(saved) { return { enabled: !!saved.enabled, webhook: '', clear: false }; }
-export function discordCommand(draft, saved) { return { enabled: !draft.clear && draft.enabled, webhookAction: draft.clear ? 'Clear' : draft.webhook.trim() ? 'Replace' : 'Keep', webhook: draft.clear ? null : draft.webhook.trim() || null, expectedRevision: saved.revision }; }
-export function discordDirty(draft, saved) { return draft.enabled !== saved.enabled || !!draft.webhook.trim() || draft.clear; }
+export function createDiscordDraft(saved) { return { enabled: !!saved.enabled, webhook: '', clear: false, onlyWhenUnseen: !!saved.onlyWhenUnseen }; }
+export function discordCommand(draft, saved) { return { enabled: !draft.clear && draft.enabled, webhookAction: draft.clear ? 'Clear' : draft.webhook.trim() ? 'Replace' : 'Keep', webhook: draft.clear ? null : draft.webhook.trim() || null, expectedRevision: saved.revision, onlyWhenUnseen: draft.onlyWhenUnseen }; }
+export function discordDirty(draft, saved) { return draft.enabled !== saved.enabled || !!draft.webhook.trim() || draft.clear || draft.onlyWhenUnseen !== !!saved.onlyWhenUnseen; }
 // Discord settings save with the rest of the page: the page's Save changes calls cache.discordSave
 // and Discard calls cache.discordDiscard. onChange lets the page show or hide its save bar.
 export default async function mountDiscord(root, common, cache, signal, isHostBusy, onChange = () => {}) {
@@ -27,7 +27,8 @@ export default async function mountDiscord(root, common, cache, signal, isHostBu
         if (webhook.value !== draft.webhook) webhook.value = draft.webhook;
         find('discordWebhook').placeholder = saved.hasWebhook ? 'Webhook saved · leave blank to keep it' : 'https://discord.com/api/webhooks/…';
         find('discordHelp').textContent = saved.publicAddressReady ? 'AniDoki uses its own name and avatar. Your webhook is kept in the AniDōki database on the server.' : 'Ask your administrator to set the server Public address. AniDoki uses its own name and avatar.';
-        for (const id of ['discordEnabled','discordWebhook','clearDiscord','testDiscord']) find(id).disabled = busy;
+        find('discordAlways').checked = !draft.onlyWhenUnseen; find('discordUnseen').checked = draft.onlyWhenUnseen;
+        for (const id of ['discordEnabled','discordWebhook','clearDiscord','testDiscord','discordAlways','discordUnseen']) find(id).disabled = busy;
         find('testDiscord').disabled = busy || !saved.hasWebhook || discordDirty(draft, saved);
         find('clearDiscord').disabled = busy || !saved.hasWebhook && !draft.webhook;
     }
@@ -39,6 +40,8 @@ export default async function mountDiscord(root, common, cache, signal, isHostBu
     // Turning Discord off drops an unsaved webhook edit, so the hidden field never saves by surprise.
     find('discordEnabled').addEventListener('change', e => { draft.enabled = e.target.checked; draft.clear = false; if (!draft.enabled) draft.webhook = ''; changed(); }, { signal });
     find('discordWebhook').addEventListener('input', e => { draft.webhook = e.target.value; draft.clear = false; changed(); }, { signal });
+    // Phase 7 D10: Discord for every update, or only for those Jellyfin could not show.
+    for (const id of ['discordAlways','discordUnseen']) find(id).addEventListener('change', () => { draft.onlyWhenUnseen = find('discordUnseen').checked; changed(); }, { signal });
     find('clearDiscord').addEventListener('click', () => { draft.clear = true; draft.webhook = ''; status('Webhook removal is pending. Save changes to remove it and turn off Discord updates.'); changed(); }, { signal });
     find('testDiscord').addEventListener('click', () => action(async () => {
         if (discordDirty(draft, saved)) throw new Error('Save changes before sending a test.');

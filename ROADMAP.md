@@ -12,8 +12,10 @@ AniDōki is built in small phases that can each be verified on their own. Each p
 | 4 | Read-only manual-sync preview, then applying selected changes | Shipped |
 | H4 | Hardening: clearer logs, tidier internals and measured performance fixes, with no change to what is synced | Shipped |
 | 5 | Live playback updates, per-user thresholds, reliability and history, adding unlisted anime | Shipped |
-| 6 | Progress popup with ratings, and a library of your anime; start dates and rewatches follow later | Shipped |
+| 6 | Progress popup with ratings, and a library of your anime; start dates and rewatches follow in Phase 8 | Shipped |
 | 7 | Richer notification states and actions | Planned |
+| 8 | Dates and rewatches in the progress popup, unmarking episodes, Retry now and Undo from History, and fixes to the new notifications; possibly in several releases | Planned |
+| 9 onwards | The progress popup for more trackers, native-client support and toasts, and holding updates until a tracker sign-in is fixed | Later |
 
 Some principles hold across every phase:
 

@@ -578,9 +578,16 @@ export function renderAccounts(container, { linked, visible, admin = false, user
         const detail = element('div', 'doki-account-detail'); detail.hidden = true;
         detail.id = `doki-${admin ? 'admin' : 'user'}-${provider.key}-detail`;
         const buttons = [];
-        // Resolves true when the action succeeded, so a saved token can be tested straight after.
+        let pressed = null;
+        // Resolves true when the action succeeded, so a saved token can be tested straight after. The button that started it
+        // shows the spinner and what is happening in place of its label until the action ends.
         const run = async (kind, credentials = {}) => {
-            buttons.forEach(button => button.disabled = true); status(feedback, 'Working…');
+            buttons.forEach(button => button.disabled = true); status(feedback, '');
+            const busy = pressed, label = busy?.textContent;
+            if (busy) {
+                const spinner = element('span', 'doki-update-spinner'); spinner.setAttribute('aria-hidden', 'true');
+                busy.replaceChildren(spinner, kind === 'test' ? 'Checking…' : 'Working…'); busy.setAttribute('aria-busy', 'true');
+            }
             let result;
             try {
                 result = await action(kind, provider.key, credentials);
@@ -589,7 +596,10 @@ export function renderAccounts(container, { linked, visible, admin = false, user
                 if (!signal.aborted) status(feedback, message, 'error');
                 return false;
             }
-            finally { if (!signal.aborted) buttons.forEach(button => button.disabled = false); }
+            finally {
+                if (busy) { busy.textContent = label; busy.removeAttribute('aria-busy'); }
+                if (!signal.aborted) buttons.forEach(button => button.disabled = false);
+            }
             if (signal.aborted) return false;
             if (result?.authorizationUrl) {
                 status(feedback, '');
@@ -607,7 +617,8 @@ export function renderAccounts(container, { linked, visible, admin = false, user
             detail.removeAttribute('role'); detail.removeAttribute('aria-label');
         };
         const button = (label, handler) => {
-            const node = element('button', 'doki-button', label); node.type = 'button'; node.addEventListener('click', handler, { signal }); buttons.push(node); return node;
+            const node = element('button', 'doki-button', label); node.type = 'button';
+            node.addEventListener('click', event => { pressed = node; return handler(event); }, { signal }); buttons.push(node); return node;
         };
         // Kitsu's sign-in and Annict's token are typed here rather than on the tracker's site.
         const credentialForm = ({ heading, submitLabel = 'Link account', after } = {}) => {

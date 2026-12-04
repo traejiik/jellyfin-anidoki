@@ -18,6 +18,9 @@ public class NotificationEventStore {
         public long LastSequence;
     }
     private readonly Dictionary<(Guid, string), Partition> _partitions = [];
+    // Phase 7 D10: the operations whose toast the session that played has fetched, and when. A partition belongs to one
+    // (user, session), so a read of it is a read by the session that played.
+    private readonly Dictionary<(Guid User, Guid Operation), DateTimeOffset> _seen = [];
     public NotificationEventStore() : this(() => DateTimeOffset.UtcNow) { }
     internal NotificationEventStore(Func<DateTimeOffset> clock) => _clock = clock;
     internal int Count { get { lock (_gate) return _partitions.Values.Sum(p => p.Events.Count); } }
@@ -60,12 +63,24 @@ public class NotificationEventStore {
     public void Prune() { lock (_gate) PruneLocked(); }
     private void PruneLocked() {
         var cutoff = _clock() - Lifetime;
+        foreach (var pair in _seen.Where(pair => pair.Value <= cutoff).ToArray())
+            _seen.Remove(pair.Key);
         foreach (var pair in _partitions.ToArray()) {
             var partition = pair.Value;
             while (partition.Events.Count != 0 && partition.Events[0].CreatedUtc <= cutoff)
                 RemoveOldest(partition);
             if (partition.Events.Count == 0)
                 _partitions.Remove(pair.Key);
+        }
+    }
+    /// <summary>
+    /// Whether the session that played fetched this operation's toast within <see cref="Lifetime"/>. A fetch says the toast
+    /// reached the app; it does not say the viewer looked at it.
+    /// </summary>
+    public virtual bool WasSeen(Guid user, Guid operationId) {
+        lock (_gate) {
+            PruneLocked();
+            return _seen.ContainsKey((user, operationId));
         }
     }
     public NotificationReadResponse Read(Guid user, string session, string? cursor, bool enabled = true) {
@@ -78,9 +93,13 @@ public class NotificationEventStore {
                 long.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out position) && position <= _sequence &&
                 (partition == null || position >= partition.Floor);
             var reset = cursor != null && !valid;
-            var events = enabled && valid && partition != null
-                ? partition.Events.Where(e => e.Sequence > position).Select(PublicNotificationEvent.From).ToArray() : [];
-            return new(enabled, Cursor, reset, events);
+            var fetched = enabled && valid && partition != null ? partition.Events.Where(e => e.Sequence > position).ToArray() : [];
+            foreach (var item in fetched) {
+                if (_seen.Count >= 4096)
+                    _seen.Remove(_seen.MinBy(pair => pair.Value).Key);
+                _seen[(user, item.OperationId)] = _clock();
+            }
+            return new(enabled, Cursor, reset, fetched.Select(PublicNotificationEvent.From).ToArray());
         }
     }
 }

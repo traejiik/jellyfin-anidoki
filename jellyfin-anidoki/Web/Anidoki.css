@@ -237,6 +237,9 @@
 /* A linked row pins its logo top left beside two lines; unlinked rows keep one centred line. */
 .anidoki .doki-account-row { align-items: flex-start; }
 .anidoki .doki-account-row:not(:has(.doki-row-title)) { align-items: center; }
+/* The name gives way rather than the buttons: they stay on its line at the right edge, so a button that widens while it
+   works ("Checking…") grows to the left instead of pushing Disconnect onto a line of its own. */
+.anidoki .doki-account-row:has(> button) .doki-row-name { flex: 1 1 0; min-width: 120px; }
 .anidoki .doki-row-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .anidoki .doki-user-panel { margin-top: 24px; padding: 24px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-lg); background: var(--doki-ground); scroll-margin-top: 100px; }
 .anidoki .doki-user-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
@@ -283,6 +286,19 @@
 .anidoki .doki-direction > label:has(input:checked) { border-color: var(--doki-accent); box-shadow: inset 0 0 0 1px var(--doki-accent); }
 .anidoki .doki-direction input { accent-color: var(--doki-accent); margin-top: 5px; }
 .anidoki .doki-direction strong { display: block; }
+/* Discord delivery (Phase 7 D10): the text on the left and the anime library modes' segmented switch on the right, as in
+   the anime library rows; stacked on narrow screens. */
+.anidoki .doki-discord-delivery { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.anidoki .doki-discord-delivery-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.anidoki .doki-discord-delivery-text .doki-help { margin: 0; }
+.anidoki .doki-discord-delivery-label { font-weight: 600; font-size: var(--doki-type-small); }
+.anidoki .doki-discord-delivery .doki-segmented { justify-self: start; }
+.anidoki .doki-discord-delivery .doki-segmented label { white-space: nowrap; }
+@media (max-width: 35rem) {
+    .anidoki .doki-discord-delivery { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    /* Two halves across the row, where the library switch has three. */
+    .anidoki .doki-discord-delivery .doki-segmented { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-self: stretch; }
+}
 /* Manual sync's selects take one direction card's width, so a user name doesn't sit in a 1000px field; they line up
    under the first card. One column from 35rem, where the cards stack too. */
 .anidoki #ManualSyncConfigForm .doki-stack .doki-field { max-width: calc((100% - 14px) / 2); }
@@ -514,9 +530,9 @@
 /* The first action starts at the card's content edge, so its tooltip does too instead of running past the card. */
 .anidoki .doki-toast-icon:first-child .doki-toast-tip { left: 0; transform: none; }
 .anidoki .doki-toast-icon:is(:hover, :focus-visible) .doki-toast-tip { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
-.anidoki.doki-notification-host .doki-update-spinner { display: inline-block; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
+.anidoki.doki-notification-host .doki-update-spinner, .anidoki .doki-button .doki-update-spinner { display: inline-block; vertical-align: -.1em; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
 @keyframes doki-tracker-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .anidoki.doki-notification-host .doki-update-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .anidoki .doki-update-spinner { animation: none; } }
 .anidoki .doki-discord-settings > .doki-discord-preview-section { margin-top: 0; }
 .anidoki .doki-discord-settings > .doki-status:empty { display: none; }
 .anidoki .doki-discord-webhook-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -549,10 +565,21 @@
 .anidoki .doki-discord-example-note { margin: 12px 0 0; color: #b5bac1; font-size: .75rem; }
 @media (max-width: 600px) {
     .anidoki .doki-discord-preview-section > summary { padding: 16px; }
-    .anidoki .doki-discord-preview-section .doki-discord-preview { margin-inline: 12px; margin-bottom: 12px; }
+    /* The message fills its Preview box, and the embed takes Discord's phone layout: the title and episode beside the
+       poster, the tracker results and footer across the full width below. */
+    .anidoki .doki-discord-preview-section .doki-discord-preview { margin: 0; border-radius: 0 0 calc(var(--tjk-radius-lg) - 1px) calc(var(--tjk-radius-lg) - 1px); }
     .anidoki .doki-discord-preview { padding: 12px; }
-    .anidoki .doki-discord-preview-body { margin-left: 0; padding: 12px; gap: 10px; }
-    .anidoki .doki-discord-poster, .anidoki .doki-discord-poster-fallback { flex-basis: 60px; width: 60px; max-height: 90px; }
+    .anidoki .doki-discord-preview-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; align-items: start; gap: 0 10px; margin-left: 0; padding: 12px; overflow-wrap: anywhere; }
+    .anidoki .doki-discord-preview-text { display: contents; }
+    .anidoki .doki-discord-preview-text > * { grid-column: 1; }
+    .anidoki .doki-discord-preview-text > :is(.doki-discord-result, .doki-discord-footer) { grid-column: 1 / -1; }
+    /* As Discord's phone app shows it: no APP badge, so the time stays beside the name, and fields a line apart. */
+    .anidoki .doki-discord-app { display: none; }
+    .anidoki .doki-discord-preview-body .doki-discord-episode { margin-block: 6px 8px; }
+    .anidoki .doki-discord-preview-body .doki-discord-result { margin-block: 0 4px; }
+    .anidoki .doki-discord-preview-body .doki-discord-result > p { margin-top: 2px; }
+    .anidoki .doki-discord-preview-body .doki-discord-footer { margin-top: 6px; }
+    .anidoki .doki-discord-poster, .anidoki .doki-discord-poster-fallback { grid-column: 2; grid-row: 1 / span 2; width: 60px; max-height: 90px; }
 }
 
 /* Matches (admin manager; PR 14 reuses the editor). Stock components first; these only lay them out. */

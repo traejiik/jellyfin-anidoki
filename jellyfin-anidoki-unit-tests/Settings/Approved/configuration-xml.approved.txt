@@ -13,6 +13,7 @@
       <UserId>11111111-1111-1111-1111-111111111111</UserId>
       <DiscordNotificationsEnabled>true</DiscordNotificationsEnabled>
       <DiscordNotificationRevision>3</DiscordNotificationRevision>
+      <DiscordOnlyWhenUnseen>false</DiscordOnlyWhenUnseen>
       <LibraryToCheck>
         <string>library-a</string>
         <string>library-b</string>
@@ -46,6 +47,7 @@
       <UserId>33333333-3333-3333-3333-333333333333</UserId>
       <DiscordNotificationsEnabled>false</DiscordNotificationsEnabled>
       <DiscordNotificationRevision>0</DiscordNotificationRevision>
+      <DiscordOnlyWhenUnseen>false</DiscordOnlyWhenUnseen>
     </UserConfig>
   </UserConfig>
   <ProviderApiAuth>
@@ -99,6 +101,7 @@
       <UserId>11111111-1111-1111-1111-111111111111</UserId>
       <DiscordNotificationsEnabled>true</DiscordNotificationsEnabled>
       <DiscordNotificationRevision>3</DiscordNotificationRevision>
+      <DiscordOnlyWhenUnseen>false</DiscordOnlyWhenUnseen>
       <LibraryToCheck>
         <string>library-a</string>
         <string>library-b</string>
@@ -132,6 +135,7 @@
       <UserId>33333333-3333-3333-3333-333333333333</UserId>
       <DiscordNotificationsEnabled>false</DiscordNotificationsEnabled>
       <DiscordNotificationRevision>0</DiscordNotificationRevision>
+      <DiscordOnlyWhenUnseen>false</DiscordOnlyWhenUnseen>
       <KeyPairs />
     </UserConfig>
   </UserConfig>

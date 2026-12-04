@@ -5,6 +5,7 @@
       "UserId": "11111111-1111-1111-1111-111111111111",
       "DiscordNotificationsEnabled": true,
       "DiscordNotificationRevision": 3,
+      "DiscordOnlyWhenUnseen": false,
       "UserApiAuth": [
         {
           "Name": 1,
@@ -37,6 +38,7 @@
       "UserId": "33333333-3333-3333-3333-333333333333",
       "DiscordNotificationsEnabled": false,
       "DiscordNotificationRevision": 0,
+      "DiscordOnlyWhenUnseen": false,
       "UserApiAuth": null,
       "KeyPairs": null,
       "PlanToWatchOnly": true,
@@ -92,6 +94,7 @@
       "UserId": "11111111-1111-1111-1111-111111111111",
       "DiscordNotificationsEnabled": true,
       "DiscordNotificationRevision": 3,
+      "DiscordOnlyWhenUnseen": false,
       "UserApiAuth": [
         {
           "Name": 1,
@@ -124,6 +127,7 @@
       "UserId": "33333333-3333-3333-3333-333333333333",
       "DiscordNotificationsEnabled": false,
       "DiscordNotificationRevision": 0,
+      "DiscordOnlyWhenUnseen": false,
       "UserApiAuth": null,
       "KeyPairs": null,
       "PlanToWatchOnly": true,

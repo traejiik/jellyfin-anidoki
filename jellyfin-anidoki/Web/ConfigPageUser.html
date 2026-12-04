@@ -28,6 +28,16 @@
                         <div id="discordDetail" class="doki-account-detail doki-discord-settings" hidden>
                             <div class="doki-field"><label for="discordWebhook">Webhook link</label><div class="doki-discord-webhook-row"><div id="discordWebhookControl" class="doki-discord-webhook-input"><input id="discordWebhook" class="doki-input" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="discordHelp"></div><button type="button" id="clearDiscord" class="doki-button">Remove webhook</button></div></div>
                             <p id="discordHelp" class="doki-help">AniDoki uses its own name and avatar. Your webhook is kept in the AniDōki database on the server.</p>
+                            <div class="doki-discord-delivery">
+                                <div class="doki-discord-delivery-text">
+                                    <span class="doki-discord-delivery-label" id="discordDeliveryLabel">Send results to Discord</span>
+                                    <p class="doki-help" id="discordDeliveryHelp">When missed posts only what Jellyfin couldn’t show you.</p>
+                                </div>
+                                <fieldset class="doki-segmented" aria-labelledby="discordDeliveryLabel" aria-describedby="discordDeliveryHelp">
+                                    <label><input class="doki-sr-only" type="radio" name="discordDelivery" id="discordAlways" value="always"><span>Always</span></label>
+                                    <label><input class="doki-sr-only" type="radio" name="discordDelivery" id="discordUnseen" value="unseen"><span>When missed</span></label>
+                                </fieldset>
+                            </div>
                             <details id="discordPreviewToggle" class="doki-discord-preview-section">
                                 <summary>Preview<span class="doki-discord-preview-chevron" aria-hidden="true"></span></summary>
                                 <div id="discordPreview" class="doki-discord-preview" hidden></div>
