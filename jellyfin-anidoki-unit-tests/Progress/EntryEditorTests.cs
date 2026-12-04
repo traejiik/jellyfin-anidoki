@@ -65,6 +65,19 @@ public class EntryEditorTests {
         Assert.That(_tracker.Writes.Single().Change, Is.EqualTo(new EntryChange(10, TrackerStatus.Watching, Score: 90)));
     }
 
+    [Test]
+    public async Task AnEntryThatStartedARewatchSinceItWasReadIsNotWritten() {
+        var ready = (EditCheck.Ready)await Check(Edit(progress: 10));
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 8, true, 1, 70));
+
+        OperationRunner.Handle handle = _runner.Enqueue(_fixture.Alice, OperationKind.Edit, ready.SeriesName, operation => _editor.Run(ready.Edits, operation))!;
+        await handle.Completion;
+
+        var outcome = EntryEditor.Results(_store.Read(handle.OperationId)!, _store.ReadActions(handle.OperationId));
+        Assert.That(outcome.Results.Single().Result, Is.EqualTo(EditResultKind.Stale));
+        Assert.That(_tracker.Writes, Is.Empty, "a plain write would have ended the rewatch");
+    }
+
     [TestCase(TrackerStatus.Completed, 8, 70, TestName = "AChangedStatusIsStale")]
     [TestCase(TrackerStatus.Watching, 9, 70, TestName = "ChangedProgressIsStale")]
     [TestCase(TrackerStatus.Watching, 8, 60, TestName = "AChangedScoreIsStale")]

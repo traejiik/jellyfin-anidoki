@@ -132,9 +132,13 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
         }
     }
 
-    /// <summary>Whether the tracker still says what the popup showed. A score counts only where the tracker has scores.</summary>
+    /// <summary>
+    /// Whether the tracker still says what the popup showed. A score counts only where the tracker has scores. An entry
+    /// rewatched since it was read never matches, because a plain write would end the rewatch (D11).
+    /// </summary>
     internal static bool Matches(EntryState current, ShownStateContract shown, ProviderCapabilities capabilities) =>
-        current.List?.Status == shown.Status
+        current.List?.Rewatching != true
+        && current.List?.Status == shown.Status
         && (current.List?.Progress ?? 0) == (shown.Progress ?? 0)
         && (!capabilities.SupportsScore || current.List?.Score == shown.Score);
 
