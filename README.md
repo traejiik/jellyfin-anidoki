@@ -93,23 +93,50 @@ Your **History**, on your personal settings page, lists your updates from the la
 
 ### Playback update notifications
 
-After playback stops, AniDōki can show an informational toast for confirmed tracker changes in the web session that played the item. Turn **Show tracker update toasts** on or off in your tracking settings. It is enabled by default.
+After playback stops, AniDōki shows a toast in the web session that played the item, saying what each tracker did. Turn **Show tracker update toasts** on or off in your tracking settings. It is enabled by default.
 
 Web notifications require compatible File Transformation and a web refresh after installation. Plugin Pages is needed for the personal settings page, but is independent of toast delivery. Core synchronization works without either frontend integration.
 
-Toasts show confirmed progress or status, including provider details when results differ. Annict reports status only. They stay visible for six seconds, pause while hovered or focused, and can be dismissed. Container fullscreen is supported; video-only fullscreen suppresses the overlay. Native clients do not display these web toasts.
+Toasts show confirmed progress or status, one line per tracker. Annict reports status only. With **Also tell me when a tracker wasn't updated**, also on by default, a toast also appears when an update was skipped, failed or found no matching entry. It gives the reason, such as "Completed, and rewatching is off" or "No entry covers this episode", and what happens next: whether it will be retried, or that you need to sign in to the tracker again. "Already up to date" stays silent, as do earlier seasons passed on the way to the one you played and matches you chose to ignore.
+
+Toasts stay visible for six seconds by default, or as long as the administrator sets under **Messages**. They pause while hovered, focused or busy, and can be dismissed. Container fullscreen is supported; video-only fullscreen suppresses the overlay. Native clients do not display these web toasts.
+
+Under the results, a toast offers up to three actions:
+
+- **Undo** puts a tracker back where it was before this update.
+- **Edit progress** opens the [progress popup](#progress-popup) for the item you played. It needs the administrator's user authentication pages.
+- **Tracking settings** opens your settings.
+
+Undo is offered only for a change AniDōki made, and only from the toast or card that showed it. It has these limits:
+
+- It is available for 24 hours.
+- If the entry changed on the tracker since, nothing is written and the toast says so.
+- It never removes a title from your list, never starts or ends a rewatch, and never changes a rating.
+- Jellyfin's watched mark stays as it is.
+
+Undo works even when user pages are off, and your History lists it as an edit.
 
 ### Manual watched confirmations
 
 When an administrator enables watched-checkbox tracker updates, a compatible web session asks **Update trackers?** after you mark an individual episode watched. Jellyfin changes immediately; **Update trackers** approves the tracker update and **Dismiss** leaves trackers alone. Registration starts when the updated web client loads and persists for that authentication session across server restarts. Native and unregistered clients retain automatic manual updates.
 
-Pending confirmations do not auto-dismiss. They expire after two minutes and are not replayed after a server restart. Marking the episode unwatched cancels a pending or queued update; once sending has started, it cannot undo a tracker write. Confirmed manual marks only move progress forward and do not restart completed or active rewatches. Bulk marks, movies and another user's marks in an enrolled request require manual sync. Manual sync does not produce these notifications.
+Pending confirmations do not auto-dismiss. They expire after two minutes and are not replayed after a server restart. Marking the episode unwatched cancels a pending or queued update; once sending has started, it does not change the tracker, but the card's **Undo** does, as for toasts. Confirmed manual marks only move progress forward and do not restart completed or active rewatches. Bulk marks, movies and another user's marks in an enrolled request require manual sync. Manual sync does not produce these notifications.
 
 ### Discord notifications
 
 Each user can enable Discord updates and save their own incoming **Webhook link** in tracking settings. Use a webhook for a normal Discord text channel ([Discord webhook documentation](https://docs.discord.com/developers/resources/webhook)). AniDoki's name and avatar are fixed. **Preview** shows an accessible library example without sending a message; **Send test** explicitly sends a connectivity test after the settings are saved.
 
 An administrator must set the server **Public address** so the bold show title links back to Jellyfin; in the web client the link opens the show's [progress popup](#progress-popup). Notifications include the episode number and title, a processed poster when available, and confirmed tracker results. Partial results show the other outcomes too. Only meaningful confirmed updates from playback or watched marks are sent; pending prompts, dismissed changes, manual sync and failed-only operations stay silent.
+
+**Send results to Discord** chooses when a result is posted:
+
+- **Always**, the default, posts every result as soon as it is known.
+- **When missed** posts only what Jellyfin couldn't show you. AniDōki waits 20 seconds after playback, then:
+  - if the Jellyfin app you played on showed the toast, nothing is posted, even if the toast was in a background tab;
+  - if it didn't, and the app can show Jellyfin's own messages, the result appears there instead;
+  - otherwise it is posted to Discord.
+
+  Results Jellyfin had no toast for, such as a watched mark that updated your trackers straight away or an automatic retry, still post at once. Watched-checkbox confirmations, which you answer on the card itself, are never posted.
 
 Webhook URLs, like tracker tokens and client secrets, are kept in the AniDōki database in the Jellyfin data folder and are never returned to clients. Delivery is bounded and best effort: only explicit Discord rate limits are retried, at most twice. An ambiguous network response is not resent. A rejected webhook pauses that saved revision until it is replaced or a test succeeds.
 
