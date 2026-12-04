@@ -155,4 +155,42 @@ public class NotificationEventStoreTests {
         Assert.That(PublicNotificationEvent.ReasonCode(reason), Is.EqualTo(expected));
         Assert.That(PublicNotificationEvent.From(item).Outcomes.Single().Reason, Is.EqualTo(expected));
     }
+
+    [Test]
+    public void AReadByTheSessionThatPlayedMarksTheToastSeen() {
+        var operation = Guid.NewGuid();
+        var cursor = _store.Read(_user, "session", null).Cursor;
+        _store.Publish(Event(operation));
+        Assert.That(_store.WasSeen(_user, operation), Is.False, "published is not seen");
+
+        _store.Read(_user, "session", cursor);
+
+        Assert.That(_store.WasSeen(_user, operation), Is.True);
+        Assert.That(_store.WasSeen(Guid.NewGuid(), operation), Is.False, "another user");
+    }
+
+    [Test]
+    public void AReadByAnotherSessionOrWithToastsOffSeesNothing() {
+        var operation = Guid.NewGuid();
+        var cursor = _store.Read(_user, "session", null).Cursor;
+        _store.Publish(Event(operation));
+
+        _store.Read(_user, "elsewhere", cursor);
+        _store.Read(_user, "session", cursor, enabled: false);
+
+        Assert.That(_store.WasSeen(_user, operation), Is.False);
+    }
+
+    [Test]
+    public void ASeenMarkLastsAsLongAsTheEvent() {
+        var operation = Guid.NewGuid();
+        var cursor = _store.Read(_user, "session", null).Cursor;
+        _store.Publish(Event(operation));
+        _store.Read(_user, "session", cursor);
+
+        _now += NotificationEventStore.Lifetime - TimeSpan.FromSeconds(1);
+        Assert.That(_store.WasSeen(_user, operation), Is.True);
+        _now += TimeSpan.FromSeconds(1);
+        Assert.That(_store.WasSeen(_user, operation), Is.False);
+    }
 }
