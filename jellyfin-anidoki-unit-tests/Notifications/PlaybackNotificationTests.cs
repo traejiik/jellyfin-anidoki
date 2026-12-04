@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using jellyfin_anidoki.Notifications;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
@@ -49,5 +51,19 @@ public class PlaybackNotificationTests {
         var user = Guid.NewGuid();
         var context = new PlaybackNotificationContext(Guid.NewGuid(), user, "session", Guid.NewGuid(), "Anime", 3, false);
         Assert.DoesNotThrow(() => PlaybackNotificationPublisher.Publish(Collector(), context, user, new BrokenStore(), NullLogger.Instance));
+    }
+
+    [Test]
+    public void ThePlayingUsersRunAndItsToastShareOneId() {
+        var user = Guid.NewGuid();
+        var store = new NotificationEventStore();
+        var cursor = store.Read(user, "session", null).Cursor;
+        var context = new PlaybackNotificationContext(Guid.NewGuid(), user, "session", Guid.NewGuid(), "Anime", 3, false);
+
+        PlaybackNotificationPublisher.Publish(Collector(), context, user, store, NullLogger.Instance);
+
+        Assert.That(PlaybackListener.RunId(context, user), Is.EqualTo(context.OperationId), "Undo on the toast names the stored operation");
+        Assert.That(store.Read(user, "session", cursor).Events.Single().OperationId, Is.EqualTo(context.OperationId));
+        Assert.That(PlaybackListener.RunId(context, Guid.NewGuid()), Is.Not.EqualTo(context.OperationId), "another user in the session runs apart");
     }
 }

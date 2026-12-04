@@ -21,7 +21,8 @@ public sealed record PublicOutcome(
     [property: JsonPropertyName("statusOnly")] bool StatusOnly,
     [property: JsonPropertyName("step")] string Step,
     [property: JsonPropertyName("meaningfulChange")] bool MeaningfulChange,
-    [property: JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason);
+    [property: JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason,
+    [property: JsonPropertyName("undoable"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Undoable = false);
 
 public sealed record PublicNotificationEvent(
     [property: JsonPropertyName("eventId")] Guid EventId,
@@ -49,7 +50,7 @@ public sealed record PublicNotificationEvent(
         item.CreatedUtc, item.SourceItemId, Bounded(item.SourceTitle), item.SourceEpisode, item.IsMovie,
         Sample(item.ProviderOutcomes).Select(outcome => new PublicOutcome(outcome.Provider.ToString(), Bounded(outcome.TargetId),
             Bounded(outcome.TargetTitle), outcome.Kind.ToString(), outcome.ConfirmedProgress, outcome.ConfirmedStatus?.ToString(),
-            outcome.StatusOnly, Bounded(outcome.Step), outcome.MeaningfulChange, ReasonCode(outcome.Reason))).ToArray(),
+            outcome.StatusOnly, Bounded(outcome.Step), outcome.MeaningfulChange, ReasonCode(outcome.Reason), outcome.Undoable)).ToArray(),
         item.ProviderOutcomes.Length > 24, item.Attention);
 }
 

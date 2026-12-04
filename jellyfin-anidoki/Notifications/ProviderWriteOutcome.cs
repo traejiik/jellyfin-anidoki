@@ -10,6 +10,8 @@ public enum OutcomeKind { Confirmed, NoChange, Skipped, Unresolved, Failed, Unco
 /// wording; empty otherwise. Never free text, and not stored in history, which keeps the resolver's note instead.</param>
 /// <param name="EarlierPart">The outcome is for a part of the sequel walk before the played entry, so the toast can tell its
 /// skip from the played entry's own. Not stored in history.</param>
+/// <param name="Undoable">The toast or card may offer to undo this write (<see cref="UndoEligibility"/>), as the collector saw it
+/// with its detail. The undo route checks again. Not stored in history.</param>
 public sealed record ProviderWriteOutcome(ApiName Provider, string TargetId, string TargetTitle,
     OutcomeKind Kind, int? ConfirmedProgress, Status? ConfirmedStatus, bool StatusOnly,
-    string Step, bool MeaningfulChange, string Reason = "", bool EarlierPart = false);
+    string Step, bool MeaningfulChange, string Reason = "", bool EarlierPart = false, bool Undoable = false);

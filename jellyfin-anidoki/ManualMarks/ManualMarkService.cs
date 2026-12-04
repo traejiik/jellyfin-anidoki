@@ -26,7 +26,7 @@ public sealed class ManualMarkService(ManualMarkStore store, IUserManager users,
             operation.Message = "The mark was no longer waiting to be sent.";
             return;
         }
-        var collector = new PlaybackOutcomeCollector(operation.Record);
+        var collector = new PlaybackOutcomeCollector(operation.Record, OperationKind.ConfirmedManual);
         Episode? sourceItem = null;
         try {
             var user = users.GetUserById(request.UserId);

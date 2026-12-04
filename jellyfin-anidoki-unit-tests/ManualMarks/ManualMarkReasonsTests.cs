@@ -36,6 +36,11 @@ public class ManualMarkReasonsTests {
         Assert.That(ManualMarkReasons.For(ManualMarkState.Unconfirmed, [.. System.Linq.Enumerable.Select(trackers, tracker => O(tracker, Unconfirmed)), O(ApiName.Annict, Failed)]),
             Is.EqualTo($"The update may have taken effect. Check {names} before retrying."));
 
+    [Test]
+    public void APartialUpdateSaysWhatHappensToItsFailure() =>
+        Assert.That(ManualMarkReasons.For(ManualMarkState.Partial, [O(ApiName.AniList, Confirmed), O(ApiName.Kitsu, Failed, "unauthorized")]),
+            Is.EqualTo("Some trackers updated. Sign in to Kitsu again."));
+
     [TestCase(ManualMarkState.Confirmed, "Trackers updated.")]
     [TestCase(ManualMarkState.Partial, "Some trackers updated. Other results need attention.")]
     [TestCase(ManualMarkState.NoChange, "No tracker changes were needed.")]
