@@ -562,10 +562,21 @@
 .anidoki .doki-discord-example-note { margin: 12px 0 0; color: #b5bac1; font-size: .75rem; }
 @media (max-width: 600px) {
     .anidoki .doki-discord-preview-section > summary { padding: 16px; }
-    .anidoki .doki-discord-preview-section .doki-discord-preview { margin-inline: 12px; margin-bottom: 12px; }
+    /* The message fills its Preview box, and the embed takes Discord's phone layout: the title and episode beside the
+       poster, the tracker results and footer across the full width below. */
+    .anidoki .doki-discord-preview-section .doki-discord-preview { margin: 0; border-radius: 0 0 calc(var(--tjk-radius-lg) - 1px) calc(var(--tjk-radius-lg) - 1px); }
     .anidoki .doki-discord-preview { padding: 12px; }
-    .anidoki .doki-discord-preview-body { margin-left: 0; padding: 12px; gap: 10px; }
-    .anidoki .doki-discord-poster, .anidoki .doki-discord-poster-fallback { flex-basis: 60px; width: 60px; max-height: 90px; }
+    .anidoki .doki-discord-preview-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; align-items: start; gap: 0 10px; margin-left: 0; padding: 12px; overflow-wrap: anywhere; }
+    .anidoki .doki-discord-preview-text { display: contents; }
+    .anidoki .doki-discord-preview-text > * { grid-column: 1; }
+    .anidoki .doki-discord-preview-text > :is(.doki-discord-result, .doki-discord-footer) { grid-column: 1 / -1; }
+    /* As Discord's phone app shows it: no APP badge, so the time stays beside the name, and fields a line apart. */
+    .anidoki .doki-discord-app { display: none; }
+    .anidoki .doki-discord-preview-body .doki-discord-episode { margin-block: 6px 8px; }
+    .anidoki .doki-discord-preview-body .doki-discord-result { margin-block: 0 4px; }
+    .anidoki .doki-discord-preview-body .doki-discord-result > p { margin-top: 2px; }
+    .anidoki .doki-discord-preview-body .doki-discord-footer { margin-top: 6px; }
+    .anidoki .doki-discord-poster, .anidoki .doki-discord-poster-fallback { grid-column: 2; grid-row: 1 / span 2; width: 60px; max-height: 90px; }
 }
 
 /* Matches (admin manager; PR 14 reuses the editor). Stock components first; these only lay them out. */
