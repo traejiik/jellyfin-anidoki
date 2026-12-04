@@ -9,7 +9,9 @@ namespace jellyfin_anidoki.ManualMarks;
 internal static class ManualMarkReasons {
     internal static string For(ManualMarkState state, IReadOnlyList<ProviderWriteOutcome> outcomes) => state switch {
         ManualMarkState.Confirmed => "Trackers updated.",
-        ManualMarkState.Partial => "Some trackers updated. Other results need attention.",
+        ManualMarkState.Partial => outcomes.Any(outcome => outcome.Kind == OutcomeKind.Failed)
+            ? $"Some trackers updated. {Failures(outcomes)}"
+            : "Some trackers updated. Other results need attention.",
         ManualMarkState.NoChange => "No tracker changes were needed.",
         ManualMarkState.Unconfirmed => $"The update may have taken effect. Check {Trackers(outcomes)} before retrying.",
         ManualMarkState.Failed => Failures(outcomes),
