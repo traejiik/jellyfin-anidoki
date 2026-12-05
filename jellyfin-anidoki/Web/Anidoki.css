@@ -237,6 +237,9 @@
 /* A linked row pins its logo top left beside two lines; unlinked rows keep one centred line. */
 .anidoki .doki-account-row { align-items: flex-start; }
 .anidoki .doki-account-row:not(:has(.doki-row-title)) { align-items: center; }
+/* The name gives way rather than the buttons: they stay on its line at the right edge, so a button that widens while it
+   works ("Checking…") grows to the left instead of pushing Disconnect onto a line of its own. */
+.anidoki .doki-account-row:has(> button) .doki-row-name { flex: 1 1 0; min-width: 120px; }
 .anidoki .doki-row-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .anidoki .doki-user-panel { margin-top: 24px; padding: 24px; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-lg); background: var(--doki-ground); scroll-margin-top: 100px; }
 .anidoki .doki-user-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
@@ -283,6 +286,19 @@
 .anidoki .doki-direction > label:has(input:checked) { border-color: var(--doki-accent); box-shadow: inset 0 0 0 1px var(--doki-accent); }
 .anidoki .doki-direction input { accent-color: var(--doki-accent); margin-top: 5px; }
 .anidoki .doki-direction strong { display: block; }
+/* Discord delivery (Phase 7 D10): the text on the left and the anime library modes' segmented switch on the right, as in
+   the anime library rows; stacked on narrow screens. */
+.anidoki .doki-discord-delivery { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.anidoki .doki-discord-delivery-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.anidoki .doki-discord-delivery-text .doki-help { margin: 0; }
+.anidoki .doki-discord-delivery-label { font-weight: 600; font-size: var(--doki-type-small); }
+.anidoki .doki-discord-delivery .doki-segmented { justify-self: start; }
+.anidoki .doki-discord-delivery .doki-segmented label { white-space: nowrap; }
+@media (max-width: 35rem) {
+    .anidoki .doki-discord-delivery { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    /* Two halves across the row, where the library switch has three. */
+    .anidoki .doki-discord-delivery .doki-segmented { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-self: stretch; }
+}
 /* Manual sync's selects take one direction card's width, so a user name doesn't sit in a 1000px field; they line up
    under the first card. One column from 35rem, where the cards stack too. */
 .anidoki #ManualSyncConfigForm .doki-stack .doki-field { max-width: calc((100% - 14px) / 2); }
@@ -290,31 +306,38 @@
 .anidoki legend { font-weight: 600; margin-bottom: 8px; }
 @media (max-width: 50rem) {
     .anidoki .doki-layout { display: flex; flex-direction: column; gap: 20px; }
-    /* The section pills stay in reach while scrolling, below Jellyfin's fixed header. In place they sit straight on the page. */
-    .anidoki .doki-rail { order: 0; position: sticky; top: 48px; z-index: 3; width: 100%; min-width: 0; padding-block: 8px; }
-    /* A section reached from a pill lands below the header, the pills (about 144px) and their fade, not under them. */
-    .anidoki .doki-stack > .doki-panel { scroll-margin-top: 168px; }
-    .anidoki .doki-section-nav { flex-direction: row; gap: .5rem; overflow-x: auto; max-width: 100%; padding-block: .25rem .5rem; scrollbar-width: none;
+    /* Where section tabs follow the page tabs (admin settings), the two rows sit close, as one block of navigation. */
+    .anidoki:has(.doki-rail) .doki-tabs { margin-bottom: 4px; }
+    /* The sections become a row of underline tabs that stays in reach while scrolling, below Jellyfin's fixed header. The
+       nav's aria-label names it, so the "On this page" heading goes. */
+    .anidoki .doki-rail { order: 0; position: sticky; top: 48px; z-index: 3; width: 100%; min-width: 0; padding-bottom: 1px; }
+    .anidoki .doki-rail > p { display: none; }
+    /* The bottom rule is drawn over the stuck band (z-index -1), which would paint over the rail's own border. */
+    .anidoki .doki-rail::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--doki-edge); pointer-events: none; }
+    /* A section reached from a tab lands below the header and the tabs (about 93px), not under them. */
+    .anidoki .doki-stack > .doki-panel { scroll-margin-top: 112px; }
+    .anidoki .doki-section-nav { flex-direction: row; gap: 4px; overflow-x: auto; max-width: 100%; scrollbar-width: none;
         --doki-fade-start: 0px; --doki-fade-end: 0px;
         mask-image: linear-gradient(to right, transparent, #000 var(--doki-fade-start), #000 calc(100% - var(--doki-fade-end)), transparent); }
-    /* Pills slide into a fade at whichever end has more to scroll to; the fade shows the page behind, so it suits any theme. */
+    /* Tabs slide into a fade at whichever end has more to scroll to; the fade shows the page behind, so it suits any theme. */
     .anidoki .doki-section-nav[data-more~="start"] { --doki-fade-start: 40px; }
     .anidoki .doki-section-nav[data-more~="end"] { --doki-fade-end: 40px; }
     .anidoki .doki-section-nav::-webkit-scrollbar { display: none; }
     /* Stuck under Jellyfin's header, the band is a full-screen copy of the page background (CommonJs bindNavigation),
        so it lines up with the theme's colour, gradient or image exactly. A mask shows it from the top of the screen, behind
-       the header, to the pills' bottom edge (--doki-band-end), where content fades in under it. Being fixed, it never
+       the header, to the tabs' bottom rule (--doki-band-end), where content passes under it. Being fixed, it never
        widens the page. */
     .anidoki .doki-rail[data-stuck] > .doki-popup-background { display: block; position: fixed;
-        mask-image: linear-gradient(#000 var(--doki-band-end, 100%), transparent calc(var(--doki-band-end, 100%) + 16px)); }
-    .anidoki .doki-section-nav > a { flex: 0 0 auto; padding: 8px 14px; background: var(--doki-pill); border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-pill); }
-    .anidoki .doki-section-nav a[aria-current="location"] { border-color: var(--doki-selection); }
+        mask-image: linear-gradient(#000 var(--doki-band-end, 100%), transparent var(--doki-band-end, 100%)); }
+    /* Like the plugin's page tabs (.doki-tabs), a step smaller so the two rows read apart where both show. */
+    .anidoki .doki-section-nav > a { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 10px 12px; font-size: var(--doki-type-small); border-radius: 0; border-bottom: 2px solid transparent; }
+    /* The current section is underlined in the text colour, not the accent: these tabs move within the page, and the
+       accent stays with the page tabs above, so the two rows read as levels rather than one component twice. No bolder
+       weight: the current tab changes as the page scrolls, and a wider label would nudge the row each time. */
+    .anidoki .doki-section-nav a[aria-current="location"] { background: none; color: var(--doki-text); border-color: currentColor; }
+    /* The row clips overflow, so the focus ring sits inside the tab. */
+    .anidoki .doki-section-nav a:focus-visible { outline-offset: -2px; }
     .anidoki .doki-stack { width: 100%; }
-}
-@media (max-width: 600px) {
-    /* The completion percentage row wraps, and its select takes the full width. */
-    .anidoki .doki-threshold-row { flex-wrap: wrap; }
-    .anidoki .doki-threshold-row .doki-setting-select { flex: 1 1 100%; width: 100%; min-width: 0; }
 }
 @media (max-width: 35rem) {
     .anidoki .doki-user-panel { padding: 16px; }
@@ -333,6 +356,9 @@
     .anidoki .doki-accounts-panel { grid-template-columns: minmax(0, 1fr); }
     .anidoki .doki-panel-actions { grid-column: 1; grid-row: 3; justify-content: start; }
     .anidoki .doki-panel-actions > .doki-button { flex: 1; }
+    /* Below the accounts, Refresh is a panel-wide action, not part of the last account or the default tracker: a rule
+       sets it apart. */
+    .anidoki #doki-accounts > .doki-panel-actions { padding-top: 22px; border-top: 1px solid var(--doki-edge); }
     .anidoki .doki-panel-feedback { grid-row: 4; }
     /* History's filter stays above the table it narrows, at full width. */
     .anidoki #doki-history > .doki-panel-actions { grid-row: 2; }
@@ -395,17 +421,30 @@
 .anidoki .doki-toast[data-tone="neutral"] { --doki-tone: color-mix(in srgb, var(--doki-text) 86%, transparent); --doki-tone-bar: var(--doki-muted); }
 .anidoki .doki-toast[data-tone="attention"] { --doki-tone: var(--tjk-warning); --doki-tone-bar: var(--doki-tone); }
 .anidoki .doki-toast[data-tone="error"] { --doki-tone: var(--tjk-error); --doki-tone-bar: var(--doki-tone); }
+/* Stock light keeps its palette's bright tones, 1.3–3.7:1 on a toast. Mixed toward the text colour, labels reach 5.5:1
+   and line icons 3.8:1. Dark keeps the plain tones. */
+[data-theme="light"] .anidoki .doki-toast {
+    --tjk-success: color-mix(in srgb, var(--jf-palette-success-light, #a2d9ae) 55%, var(--doki-text));
+    --tjk-warning: color-mix(in srgb, var(--jf-palette-warning-light, #e5b96c) 55%, var(--doki-text));
+    --tjk-error: color-mix(in srgb, var(--jf-palette-error-light, #ffb4ab) 55%, var(--doki-text));
+}
+[data-theme="light"] .anidoki .doki-toast[data-tone="active"] { --doki-tone: color-mix(in srgb, var(--doki-accent) 55%, var(--doki-text)); }
 .anidoki .doki-toast-label { display: flex; align-items: center; gap: 6px; color: var(--doki-tone); font-size: .875em; font-weight: 700; overflow-wrap: anywhere; }
 .anidoki .doki-toast-title { font-size: 1.125em; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .anidoki .doki-toast-detail { color: var(--doki-muted); font-size: .875em; overflow-wrap: anywhere; }
-/* The results box runs under the close column so it fills the card: 44px column + 12px gap, less 6px,
-   leaves the same 16px inset on the right as the card's left padding. The close button sits in row one, above it. */
+/* The results run under the close column so they fill the card: 44px column + 12px gap, less 6px, leaves the same 16px inset
+   on the right as the card's left padding. One hairline row per tracker: icon, tracker, then each entry it wrote. */
 .anidoki .doki-toast-lines {
-    list-style: none; margin: 6px -50px 0 0; padding: 0; border-radius: var(--tjk-radius-md);
-    border: 1px solid color-mix(in srgb, var(--doki-text) 8%, transparent); background: rgb(0 0 0 / .16);
+    list-style: none; margin: 8px -50px 0 0; padding: 0;
+    border-top: 1px solid color-mix(in srgb, var(--doki-text) 10%, transparent);
 }
-.anidoki .doki-toast-line { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; padding: 10px 12px; --doki-line-tone: var(--doki-muted); }
-.anidoki .doki-toast-line + .doki-toast-line { border-top: 1px solid color-mix(in srgb, var(--doki-text) 8%, transparent); }
+.anidoki .doki-toast-line {
+    display: grid; grid-template-columns: 16px 6.25em minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--doki-text) 10%, transparent); --doki-line-tone: var(--doki-muted);
+}
+.anidoki .doki-toast-line-tracker { color: var(--doki-muted); font-size: .93em; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.anidoki .doki-toast-entry { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.anidoki .doki-toast-entry + .doki-toast-entry { margin-top: 8px; }
 .anidoki .doki-toast-line[data-tone="success"] { --doki-line-tone: var(--tjk-success); }
 .anidoki .doki-toast-line[data-tone="attention"] { --doki-line-tone: var(--tjk-warning); }
 .anidoki .doki-toast-line[data-tone="error"] { --doki-line-tone: var(--tjk-error); }
@@ -425,6 +464,10 @@
 .anidoki [data-icon="question"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M6.3 6.3a1.8 1.8 0 113 1.4c-.8.5-1.3.9-1.3 1.7M8 11.4v.1'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="cross"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="triangle"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5l6 10.5H2z'/%3E%3Cpath d='M8 6.5v3M8 11.3v.1'/%3E%3C/svg%3E"); }
+.anidoki [data-icon="undo"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14l-4-4 4-4'/%3E%3Cpath d='M5 10h9a5 5 0 010 10h-1'/%3E%3C/svg%3E"); }
+.anidoki [data-icon="pencil"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L18.5 9.5a2.83 2.83 0 00-4-4L4 16v4'/%3E%3Cpath d='M13.5 6.5l4 4'/%3E%3C/svg%3E"); }
+.anidoki [data-icon="gear"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z'/%3E%3C/svg%3E"); }
+.anidoki [data-icon="up"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M6 11l6-6 6 6'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="clock"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.8V8l2.2 1.4'/%3E%3C/svg%3E"); }
 .anidoki .doki-toast-close { padding: 0; min-width: 44px; width: 44px; min-height: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--doki-muted); font-size: 24px; cursor: pointer; }
 .anidoki .doki-toast-close:hover { background: var(--doki-pill); color: var(--doki-text); }
@@ -458,10 +501,38 @@
     .anidoki .doki-page-toast { animation: doki-page-toast-in .22s cubic-bezier(.2, .8, .2, 1) both; }
 }
 @keyframes doki-page-toast-in { from { opacity: 0; transform: translateY(8px); } }
-.anidoki.doki-notification-host .doki-toast-actions { display: flex; gap: .65rem; margin-top: 1rem; flex-wrap: wrap; }
-.anidoki.doki-notification-host .doki-update-spinner { display: inline-block; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
+.anidoki.doki-notification-host .doki-toast-actions { display: flex; gap: 4px; margin: 6px 0 -10px; flex-wrap: wrap; }
+.anidoki.doki-notification-host .doki-toast-actions.doki-toast-confirm { gap: .65rem; margin: 1rem 0 0; }
+/* Toast actions: an icon in a 44px target with no box, starting at the content edge. Hover and focus brighten it toward the
+   theme's accent; the tooltip names it. Colours come from the theme, so the look follows it. */
+.anidoki .doki-toast-icon {
+    position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+    border-radius: var(--tjk-radius-md); background: transparent; color: color-mix(in srgb, var(--doki-text) 86%, transparent);
+    cursor: pointer; text-decoration: none;
+}
+.anidoki .doki-toast-icon::before, .anidoki .doki-toast .doki-button[data-icon]::before {
+    content: ''; width: 20px; height: 20px; background: currentColor;
+    -webkit-mask: var(--doki-icon) center / contain no-repeat; mask: var(--doki-icon) center / contain no-repeat;
+}
+.anidoki .doki-toast .doki-button[data-icon]::before { width: 16px; height: 16px; }
+.anidoki .doki-toast-icon:is(:hover, :focus-visible) { color: color-mix(in srgb, var(--doki-accent) 50%, var(--doki-text)); }
+.anidoki .doki-toast-icon:focus-visible { outline: none; }
+.anidoki .doki-toast-icon:disabled { opacity: .55; cursor: default; }
+/* The first tooltip in a row waits; once one shows, the next appears at once (the row "warms" after the same wait). */
+@property --doki-tip-wait { syntax: '<time>'; inherits: true; initial-value: .7s; }
+@keyframes doki-tip-warm { to { --doki-tip-wait: 0s; } }
+.anidoki .doki-toast-actions:is(:hover, :focus-within) { animation: doki-tip-warm 0s linear .7s forwards; }
+.anidoki .doki-toast-tip {
+    position: absolute; bottom: calc(100% + 4px); left: 50%; z-index: 1; transform: translateX(-50%); padding: 4px 8px;
+    border-radius: var(--tjk-radius-sm); background: var(--doki-text); color: var(--doki-solid-surface);
+    font-size: .86em; font-weight: 600; line-height: 1.4; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .08s;
+}
+/* The first action starts at the card's content edge, so its tooltip does too instead of running past the card. */
+.anidoki .doki-toast-icon:first-child .doki-toast-tip { left: 0; transform: none; }
+.anidoki .doki-toast-icon:is(:hover, :focus-visible) .doki-toast-tip { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
+.anidoki.doki-notification-host .doki-update-spinner, .anidoki .doki-button .doki-update-spinner { display: inline-block; vertical-align: -.1em; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
 @keyframes doki-tracker-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .anidoki.doki-notification-host .doki-update-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .anidoki .doki-update-spinner { animation: none; } }
 .anidoki .doki-discord-settings > .doki-discord-preview-section { margin-top: 0; }
 .anidoki .doki-discord-settings > .doki-status:empty { display: none; }
 .anidoki .doki-discord-webhook-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -494,10 +565,21 @@
 .anidoki .doki-discord-example-note { margin: 12px 0 0; color: #b5bac1; font-size: .75rem; }
 @media (max-width: 600px) {
     .anidoki .doki-discord-preview-section > summary { padding: 16px; }
-    .anidoki .doki-discord-preview-section .doki-discord-preview { margin-inline: 12px; margin-bottom: 12px; }
+    /* The message fills its Preview box, and the embed takes Discord's phone layout: the title and episode beside the
+       poster, the tracker results and footer across the full width below. */
+    .anidoki .doki-discord-preview-section .doki-discord-preview { margin: 0; border-radius: 0 0 calc(var(--tjk-radius-lg) - 1px) calc(var(--tjk-radius-lg) - 1px); }
     .anidoki .doki-discord-preview { padding: 12px; }
-    .anidoki .doki-discord-preview-body { margin-left: 0; padding: 12px; gap: 10px; }
-    .anidoki .doki-discord-poster, .anidoki .doki-discord-poster-fallback { flex-basis: 60px; width: 60px; max-height: 90px; }
+    .anidoki .doki-discord-preview-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; align-items: start; gap: 0 10px; margin-left: 0; padding: 12px; overflow-wrap: anywhere; }
+    .anidoki .doki-discord-preview-text { display: contents; }
+    .anidoki .doki-discord-preview-text > * { grid-column: 1; }
+    .anidoki .doki-discord-preview-text > :is(.doki-discord-result, .doki-discord-footer) { grid-column: 1 / -1; }
+    /* As Discord's phone app shows it: no APP badge, so the time stays beside the name, and fields a line apart. */
+    .anidoki .doki-discord-app { display: none; }
+    .anidoki .doki-discord-preview-body .doki-discord-episode { margin-block: 6px 8px; }
+    .anidoki .doki-discord-preview-body .doki-discord-result { margin-block: 0 4px; }
+    .anidoki .doki-discord-preview-body .doki-discord-result > p { margin-top: 2px; }
+    .anidoki .doki-discord-preview-body .doki-discord-footer { margin-top: 6px; }
+    .anidoki .doki-discord-poster, .anidoki .doki-discord-poster-fallback { grid-column: 2; grid-row: 1 / span 2; width: 60px; max-height: 90px; }
 }
 
 /* Matches (admin manager; PR 14 reuses the editor). Stock components first; these only lay them out. */
@@ -521,6 +603,16 @@
 .anidoki .doki-threshold-row { margin-top: 12px; margin-bottom: 10px; }
 /* The admin's default follows the anime libraries' divider; give it the room a new group gets. */
 .anidoki #defaultThreshold > .doki-threshold-row { margin-top: 24px; }
+/* Next to the rules it overrides, which would otherwise win by coming later. */
+@media (max-width: 600px) {
+    /* A setting row stacks: its text keeps the full width, and the select below takes it too, rather than both squeezing
+       side by side. */
+    .anidoki .doki-setting-row { flex-wrap: wrap; row-gap: 12px; }
+    .anidoki .doki-setting-row .doki-setting-select { flex: 1 1 100%; width: 100%; min-width: 0; }
+    /* Stacked, the full-width percentage select runs into the switches under it; a rule closes the row off, like the
+       one above the default tracker. Every page puts switches after it. */
+    .anidoki .doki-threshold-row { padding-bottom: 20px; margin-bottom: 12px; border-bottom: 1px solid var(--doki-edge); }
+}
 /* Mixed with the text colour so the theme's warning stays readable on light and dark panels. */
 .anidoki .doki-setting-alert { color: color-mix(in srgb, var(--tjk-warning) 70%, var(--doki-text)); font-size: var(--doki-type-small); font-weight: 600; }
 .anidoki .doki-dialog { width: min(56rem, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--doki-edge); border-radius: var(--tjk-radius-lg); background: var(--doki-solid-surface); color: var(--doki-text); font: inherit; }

@@ -26,7 +26,7 @@ public sealed class ManualMarkService(ManualMarkStore store, IUserManager users,
             operation.Message = "The mark was no longer waiting to be sent.";
             return;
         }
-        var collector = new PlaybackOutcomeCollector(operation.Record);
+        var collector = new PlaybackOutcomeCollector(operation.Record, OperationKind.ConfirmedManual);
         Episode? sourceItem = null;
         try {
             var user = users.GetUserById(request.UserId);
@@ -56,15 +56,7 @@ public sealed class ManualMarkService(ManualMarkStore store, IUserManager users,
                 outcomes.Any(o => o.Kind == OutcomeKind.Skipped) ? ManualMarkState.Skipped : ManualMarkState.Unresolved;
             var presentation = PublicNotificationEvent.From(new(Guid.NewGuid(), operationId, 0, request.CreatedUtc,
                 request.UserId, "", request.SourceItemId, request.SourceTitle, request.SourceEpisode, false, outcomes));
-            store.Complete(operationId, state, presentation.Outcomes, state switch {
-                ManualMarkState.Confirmed => "Trackers updated.",
-                ManualMarkState.Partial => "Some trackers updated. Other results need attention.",
-                ManualMarkState.NoChange => "No tracker changes were needed.",
-                ManualMarkState.Unconfirmed => "The update may have taken effect. Check the tracker before retrying.",
-                ManualMarkState.Failed => "Not retried automatically.",
-                ManualMarkState.Skipped => "Skipped by your tracking settings.",
-                _ => "Check linking and tracking settings."
-            });
+            store.Complete(operationId, state, presentation.Outcomes, ManualMarkReasons.For(state, outcomes));
         } catch (Exception) {
             if (collector.HasConfirmedChange && sourceItem != null)
                 discord.Enqueue(SyncOperationSummary.Capture(sourceItem, request.UserId, operationId, SyncNotificationTrigger.ConfirmedManual, collector));

@@ -6,7 +6,7 @@ const serverFields = ['callbackUrl', 'callbackRedirectUrl', 'animeListSaveLocati
 const providerFields = ['ClientId'];
 // Client secrets are write-only: the server never returns them, so a draft holds only a replacement or a clear request.
 const secretDefaults = { ClientSecret: '', ClearClientSecret: false };
-const preferenceFields = ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'TrackerThresholdPercent', 'DefaultTracker'];
+const preferenceFields = ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'ShowAttentionNotifications', 'TrackerThresholdPercent', 'DefaultTracker'];
 const clone = value => value === undefined ? undefined : structuredClone(value);
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -17,6 +17,8 @@ export function userPreferences(saved = {}) {
         AddUnlistedAnime: saved.AddUnlistedAnime ?? false,
         RewatchCompleted: saved.RewatchCompleted ?? true,
         ShowLogNotifications: saved.ShowLogNotifications ?? true,
+        // Only matters while ShowLogNotifications is on; its value is kept while that is off.
+        ShowAttentionNotifications: saved.ShowAttentionNotifications ?? true,
         // Null updates trackers on player exit at Jellyfin's own percentage, the default.
         TrackerThresholdPercent: saved.TrackerThresholdPercent ?? null,
         // Null leads with the first tracker linked.

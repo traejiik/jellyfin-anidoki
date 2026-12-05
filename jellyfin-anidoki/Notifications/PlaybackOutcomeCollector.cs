@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 
@@ -14,12 +15,19 @@ public sealed class PlaybackOutcomeCollector {
     public bool HasConfirmedChange => _outcomes.Any(outcome => outcome.Kind == OutcomeKind.Confirmed && outcome.MeaningfulChange);
 
     private readonly Action<ProviderWriteOutcome, OutcomeDetail?>? _sink;
+    private readonly OperationKind? _kind;
 
     /// <param name="sink">Also receives each outcome as it is recorded, with its detail, for example an operation's history.</param>
-    public PlaybackOutcomeCollector(Action<ProviderWriteOutcome, OutcomeDetail?>? sink = null) => _sink = sink;
+    /// <param name="kind">The operation the outcomes belong to, so each can say whether it may be undone; null marks none.</param>
+    public PlaybackOutcomeCollector(Action<ProviderWriteOutcome, OutcomeDetail?>? sink = null, OperationKind? kind = null) {
+        _sink = sink;
+        _kind = kind;
+    }
 
     public void Record(ProviderWriteOutcome outcome, OutcomeDetail? detail = null) {
-        _outcomes.Add(outcome);
+        bool undoable = _kind is { } kind && UndoEligibility.Allows(kind, outcome.Kind, outcome.MeaningfulChange, outcome.ConfirmedStatus,
+            detail?.PlannedChange, detail?.PlannedAgainst);
+        _outcomes.Add(outcome with { Undoable = undoable });
         _sink?.Invoke(outcome, detail);
     }
 

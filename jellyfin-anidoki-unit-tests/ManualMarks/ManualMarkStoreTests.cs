@@ -23,6 +23,15 @@ public class ManualMarkStoreTests {
             "Fixture series", 12, "Fixture episode", _clock.Now, "fixture-account");
     }
     [Test]
+    public void ACardNamesTheTrackersItWillUpdate() {
+        var pending = _store.CreateOrGet(_request with { Trackers = ["AniList"] })!;
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(pending);
+        Assert.That(json.GetProperty("trackers").EnumerateArray().Select(tracker => tracker.GetString()), Is.EqualTo(new[] { "AniList" }));
+        Assert.That(_store.CreateOrGet(_request with { OperationId = Guid.NewGuid(), SourceItemId = Guid.NewGuid() })!.Trackers, Is.Empty,
+            "a request made without them names none");
+    }
+
+    [Test]
     public void TerminalCompletionKeepsImmutableRecoveryStateAndCannotBeClaimedAgain() {
         var pending = _store.CreateOrGet(_request)!;
         _store.TryQueue(_request.UserId, _request.AuthenticationKey, pending.OperationId, pending.Revision);

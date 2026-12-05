@@ -24,6 +24,11 @@ public class UserConfig : UserEditableConfig {
     [XmlIgnore, JsonIgnore]
     public string? DiscordWebhookUrl { get; set; }
     public long DiscordNotificationRevision { get; set; }
+    /// <summary>
+    /// Phase 7 D10: send a result to Discord only when Jellyfin could not show it (the playing session did not fetch its toast
+    /// and cannot show a message). False, the default, sends every result, as before.
+    /// </summary>
+    public bool DiscordOnlyWhenUnseen { get; set; }
 
     /// <summary>
     /// The libraries this user picked before 2.0.0 (null or empty: every library). Read from the saved XML only so the
@@ -71,6 +76,12 @@ public class UserEditableConfig {
     public bool AddUnlistedAnime { get; set; }
 
     public bool ShowLogNotifications { get; set; } = true;
+
+    /// <summary>
+    /// Phase 7 D4: also toast when a tracker was not updated (skipped, no match, failed). On by default; has no effect
+    /// while <see cref="ShowLogNotifications"/> is off. A save without it, from a page opened before 2.3.0, turns it on.
+    /// </summary>
+    public bool ShowAttentionNotifications { get; set; } = true;
 
     /// <summary>
     /// The percentage at which playback updates the trackers while the video plays (60 to the server's

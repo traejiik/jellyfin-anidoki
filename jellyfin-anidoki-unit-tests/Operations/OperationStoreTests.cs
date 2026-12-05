@@ -8,6 +8,7 @@ using jellyfin_anidoki.Resolution;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using NUnit.Framework;
@@ -106,6 +107,25 @@ public class OperationStoreTests {
         Assert.That(ActionJson.Read<EntryChange>(reader.GetString(5)), Is.EqualTo(detail.PlannedChange));
         Assert.That(reader.GetString(5), Does.Contain("\"Watching\""));
         Assert.That(ActionJson.Read<EntryState>(reader.GetString(6)), Is.EqualTo(detail.PlannedAgainst));
+    }
+
+    [Test]
+    public void ReadActionsReturnsWhatUndoNeeds() {
+        var (store, _) = Create(_directory);
+        Guid id = Guid.NewGuid();
+        store.Create(id, Guid.NewGuid(), OperationKind.Playback, "x");
+        var change = new EntryChange(2, TrackerStatus.Completed, RewatchTransition.None);
+        var against = new EntryState(new EntryRef(ApiName.AniList, 500, null), 2, new ListState(TrackerStatus.Watching, 1, false, 0, 80),
+            new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero));
+        store.AddAction(id, 1, Outcome(OutcomeKind.Confirmed, true) with { ConfirmedProgress = 2, ConfirmedStatus = Status.Completed },
+            new OutcomeDetail(null, 2, 2, null, null, change, against));
+        store.AddAction(id, 2, Outcome(OutcomeKind.NoChange));
+
+        var actions = store.ReadActions(id);
+
+        Assert.That(actions[0], Is.EqualTo(new RecordedAction(ApiName.AniList, "500", OutcomeKind.Confirmed, "progress", against,
+            Meaningful: true, ConfirmedStatus: Status.Completed, ConfirmedProgress: 2, PlannedChange: change, TargetTitle: "Fixture Show")));
+        Assert.That(actions[1], Is.EqualTo(new RecordedAction(ApiName.AniList, "500", OutcomeKind.NoChange, "progress", null, TargetTitle: "Fixture Show")));
     }
 
     [Test]

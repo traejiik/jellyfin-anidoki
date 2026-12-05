@@ -284,6 +284,7 @@ public sealed class SettingsController : ControllerBase {
                     RewatchCompleted = dto.RewatchCompleted,
                     AddUnlistedAnime = dto.AddUnlistedAnime,
                     ShowLogNotifications = dto.ShowLogNotifications,
+                    ShowAttentionNotifications = dto.ShowAttentionNotifications,
                     TrackerThresholdPercent = dto.TrackerThresholdPercent,
                     DefaultTracker = dto.DefaultTracker
                 };
@@ -296,6 +297,7 @@ public sealed class SettingsController : ControllerBase {
                 userConfig.RewatchCompleted = dto.RewatchCompleted;
                 userConfig.AddUnlistedAnime = dto.AddUnlistedAnime;
                 userConfig.ShowLogNotifications = dto.ShowLogNotifications;
+                userConfig.ShowAttentionNotifications = dto.ShowAttentionNotifications;
                 userConfig.TrackerThresholdPercent = dto.TrackerThresholdPercent;
                 userConfig.DefaultTracker = dto.DefaultTracker;
             }

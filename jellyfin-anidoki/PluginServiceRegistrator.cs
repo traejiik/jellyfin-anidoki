@@ -82,6 +82,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
         serviceCollection.AddSingleton<Progress.TrackerLibraryCache>();
         serviceCollection.AddSingleton<Progress.LibraryProgress>();
         serviceCollection.AddSingleton<Progress.EntryEditor>();
+        serviceCollection.AddSingleton<Progress.ProgressUndo>();
         serviceCollection.AddSingleton<Progress.IPlayedEpisodes, Progress.JellyfinPlayedEpisodes>();
         serviceCollection.AddSingleton<Progress.SeriesInbound>();
         serviceCollection.AddSingleton<Progress.SeriesOutbound>();

@@ -11,6 +11,7 @@ public sealed class UserConfigurationResponse {
         RewatchCompleted = config?.RewatchCompleted ?? true;
         AddUnlistedAnime = config?.AddUnlistedAnime ?? false;
         ShowLogNotifications = config?.ShowLogNotifications ?? true;
+        ShowAttentionNotifications = config?.ShowAttentionNotifications ?? true;
         TrackerThresholdPercent = config?.TrackerThresholdPercent;
         DefaultTracker = config?.DefaultTracker;
         ConnectedProviders = config?.UserApiAuth?
@@ -22,6 +23,7 @@ public sealed class UserConfigurationResponse {
     public bool RewatchCompleted { get; }
     public bool AddUnlistedAnime { get; }
     public bool ShowLogNotifications { get; }
+    public bool ShowAttentionNotifications { get; }
     public int? TrackerThresholdPercent { get; }
     public ApiName? DefaultTracker { get; }
     public ApiName[] ConnectedProviders { get; }

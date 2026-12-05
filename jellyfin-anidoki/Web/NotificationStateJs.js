@@ -1,25 +1,26 @@
-import { list, outcomeLines, providerName } from './outcome-lines.js';
+import { needsSignIn, outcomeLines, resultHeading, undoTargets } from './outcome-lines.js';
 
 const text = value => String(value ?? '').slice(0, 256);
 export const eventLifetime = 120000;
 /**
- * The top says what was watched in Jellyfin; `lines` (the results box) say what each tracker recorded.
- * Only a confirmed change produces a toast. Skips stay out of the box until skip toasts arrive.
+ * The top says what was watched in Jellyfin; `lines` (the results box) say what each tracker recorded, one line per tracker.
+ * The server sends only results worth showing (Notifications/ToastWorthiness.cs), so every outcome is part of a line.
+ * `settingsLink` is true when the viewer's tracking settings are where to fix a result. `undoTargets` are the writes Undo
+ * reverses (the server marks them undoable), and `editLink` that Edit progress may open the popup for the played item.
  */
 export function buildPresentation(event) {
     const outcomes = Array.isArray(event.outcomes) ? event.outcomes : [];
-    const changed = outcomes.filter(o => o.kind === 'Confirmed' && o.meaningfulChange);
-    if (!changed.length) return null;
-    const providers = [...new Set(changed.map(o => providerName(o.provider)))];
-    const completed = changed.every(o => !o.statusOnly && o.status === 'Completed');
-    const statusOnly = changed.every(o => o.statusOnly);
-    const heading = completed ? `Completed on ${list(providers)}` : statusOnly ? `Status updated on ${list(providers)}` : `Logged to ${list(providers)}`;
-    const shown = outcomes.filter(o => o.kind !== 'NoChange' && o.kind !== 'Skipped' && (o.kind !== 'Confirmed' || o.meaningfulChange));
+    const summary = resultHeading(outcomes);
+    if (!summary) return null;
+    const changed = outcomes.some(o => o.kind === 'Confirmed' && o.meaningfulChange);
     return {
-        tone: 'success', icon: 'check', heading,
+        ...summary,
+        settingsLink: changed ? outcomes.some(needsSignIn) : outcomes.some(o => o.kind === 'Skipped' || o.kind === 'Unresolved' || needsSignIn(o)),
+        undoTargets: undoTargets(outcomes),
+        editLink: true,
         title: text(event.sourceTitle) || 'Tracker update',
         detail: !event.isMovie && Number.isInteger(event.sourceEpisode) ? `Episode ${event.sourceEpisode}` : '',
-        lines: outcomeLines(shown, event.sourceTitle, { isMovie: Boolean(event.isMovie), withNotes: true }),
+        lines: outcomeLines(outcomes, event.sourceTitle, { isMovie: Boolean(event.isMovie), withNotes: true }),
         note: event.summarized ? 'Additional tracker results omitted.' : ''
     };
 }

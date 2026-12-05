@@ -121,8 +121,15 @@ public sealed class PlaybackListener(
         Start(item, userId, cycle, CompletionTrigger.Threshold, PlaybackNotificationContext.Capture(item, e.Session), Stopwatch.GetTimestamp());
     }
 
+    /// <summary>
+    /// The playing user's run takes the toast's ID, so Undo on the toast names the stored operation. Anyone else in the
+    /// same session gets a run of their own, because a stop shares one context across its users.
+    /// </summary>
+    internal static Guid RunId(PlaybackNotificationContext context, Guid userId) =>
+        context.UserId == userId && context.OperationId != Guid.Empty ? context.OperationId : Guid.NewGuid();
+
     private void Start(BaseItem item, Guid userId, string cycle, CompletionTrigger trigger, PlaybackNotificationContext context, long counted) {
-        Guid operationId = Guid.NewGuid();
+        Guid operationId = RunId(context, userId);
         if (!Admit(userId, item, cycle, trigger, operationId))
             return;
         var handle = runner.Enqueue(userId, OperationKind.Playback, OperationSources.Describe(item),
@@ -210,7 +217,7 @@ public sealed class PlaybackListener(
     private async Task RunPlayback(BaseItem item, Guid userId, PlaybackNotificationContext context, long counted, OperationContext operation) {
         if (_logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("Started the playback update for {ItemName} {ElapsedMs} ms after the watch counted", item.Name, LogText.ElapsedMs(counted));
-        var collector = new PlaybackOutcomeCollector(operation.Record);
+        var collector = new PlaybackOutcomeCollector(operation.Record, OperationKind.Playback);
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, _delayer) {
             WatchState = watchState
         };
@@ -219,10 +226,10 @@ public sealed class PlaybackListener(
         } finally {
             if (collector.HasConfirmedChange)
                 manualMarks?.Supersede(userId, item.Id);
-            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, SyncNotificationTrigger.Playback, collector));
+            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, SyncNotificationTrigger.Playback, collector, context.SessionId));
             PlaybackNotificationPublisher.Publish(collector, context, userId, notifications, _logger);
             if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("Finished the playback update for {ItemName} {ElapsedMs} ms after the watch counted; a toast is published only for a confirmed change", item.Name, LogText.ElapsedMs(counted));
+                _logger.LogDebug("Finished the playback update for {ItemName} {ElapsedMs} ms after the watch counted; a toast is published only for a result worth showing", item.Name, LogText.ElapsedMs(counted));
         }
     }
 

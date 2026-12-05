@@ -134,3 +134,28 @@ public sealed record EditOutcomeContract(
 public sealed record SeriesSyncRequest(
     [property: JsonPropertyName("itemId")] Guid ItemId,
     [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider);
+
+/// <summary>One line of a toast or manual card to undo: the tracker and the entry its write went to.</summary>
+public sealed record UndoTargetRef(
+    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
+    [property: JsonPropertyName("targetId")] string TargetId);
+
+/// <summary>Phase 7 D8: undo these writes of one operation, together.</summary>
+public sealed record UndoRequest(
+    [property: JsonPropertyName("operationId")] Guid OperationId,
+    [property: JsonPropertyName("targets")] IReadOnlyList<UndoTargetRef> Targets);
+
+/// <summary>What an entry goes back to when its undo is saved: the entry as it was read before the write.</summary>
+public sealed record UndoTarget(
+    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
+    [property: JsonPropertyName("targetId")] string TargetId,
+    [property: JsonPropertyName("status"), JsonConverter(typeof(JsonStringEnumConverter))] TrackerStatus Status,
+    [property: JsonPropertyName("progress")] int Progress);
+
+/// <param name="OperationId">The Edit operation the undo runs as; read its results from the undo route.</param>
+public sealed record UndoStarted(
+    [property: JsonPropertyName("operationId")] Guid OperationId,
+    [property: JsonPropertyName("restored")] IReadOnlyList<UndoTarget> Restored);
+
+/// <param name="Reason">not-undoable, too-old, not-finished or not-linked.</param>
+public sealed record UndoRefused([property: JsonPropertyName("reason")] string Reason);

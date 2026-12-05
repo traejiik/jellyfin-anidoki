@@ -1,13 +1,15 @@
 using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Text.Json.Serialization;
 using jellyfin_anidoki.Trackers.Mal;
 
 namespace jellyfin_anidoki.Notifications;
 
+/// <param name="Attention">Set by the store: no tracker changed, and the toast says which were not updated (Phase 7 D3).</param>
 public sealed record NotificationEvent(Guid EventId, Guid OperationId, long Sequence, DateTimeOffset CreatedUtc,
     Guid UserId, string SessionId, Guid SourceItemId, string SourceTitle, int? SourceEpisode, bool IsMovie,
-    ProviderWriteOutcome[] ProviderOutcomes);
+    ProviderWriteOutcome[] ProviderOutcomes, bool Attention = false);
 
 public sealed record PublicOutcome(
     [property: JsonPropertyName("provider")] string Provider,
@@ -18,7 +20,9 @@ public sealed record PublicOutcome(
     [property: JsonPropertyName("status")] string? Status,
     [property: JsonPropertyName("statusOnly")] bool StatusOnly,
     [property: JsonPropertyName("step")] string Step,
-    [property: JsonPropertyName("meaningfulChange")] bool MeaningfulChange);
+    [property: JsonPropertyName("meaningfulChange")] bool MeaningfulChange,
+    [property: JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason,
+    [property: JsonPropertyName("undoable"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Undoable = false);
 
 public sealed record PublicNotificationEvent(
     [property: JsonPropertyName("eventId")] Guid EventId,
@@ -29,7 +33,11 @@ public sealed record PublicNotificationEvent(
     [property: JsonPropertyName("sourceEpisode")] int? SourceEpisode,
     [property: JsonPropertyName("isMovie")] bool IsMovie,
     [property: JsonPropertyName("outcomes")] PublicOutcome[] Outcomes,
-    [property: JsonPropertyName("summarized")] bool Summarized) {
+    [property: JsonPropertyName("summarized")] bool Summarized,
+    [property: JsonPropertyName("attention"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Attention) {
+    private static readonly Regex Code = new(@"\A[a-z0-9-]{1,64}\z", RegexOptions.CultureInvariant);
+    /// <summary>A reason code as it may reach the browser, or null: anything that is not a short code is dropped, never cut.</summary>
+    internal static string? ReasonCode(string? reason) => reason != null && Code.IsMatch(reason) ? reason : null;
     internal static string Bounded(string? text) => string.IsNullOrEmpty(text) ? string.Empty : text[..Math.Min(256, text.Length)];
     private static ProviderWriteOutcome[] Sample(ProviderWriteOutcome[] outcomes) {
         if (outcomes.Length <= 24)
@@ -42,7 +50,8 @@ public sealed record PublicNotificationEvent(
         item.CreatedUtc, item.SourceItemId, Bounded(item.SourceTitle), item.SourceEpisode, item.IsMovie,
         Sample(item.ProviderOutcomes).Select(outcome => new PublicOutcome(outcome.Provider.ToString(), Bounded(outcome.TargetId),
             Bounded(outcome.TargetTitle), outcome.Kind.ToString(), outcome.ConfirmedProgress, outcome.ConfirmedStatus?.ToString(),
-            outcome.StatusOnly, Bounded(outcome.Step), outcome.MeaningfulChange)).ToArray(), item.ProviderOutcomes.Length > 24);
+            outcome.StatusOnly, Bounded(outcome.Step), outcome.MeaningfulChange, ReasonCode(outcome.Reason), outcome.Undoable)).ToArray(),
+        item.ProviderOutcomes.Length > 24, item.Attention);
 }
 
 public sealed record NotificationReadResponse(
@@ -53,4 +62,8 @@ public sealed record NotificationReadResponse(
     /// <summary>Seconds each notification stays on screen, as the admin chose it.</summary>
     [JsonPropertyName("displaySeconds")]
     public int DisplaySeconds { get; init; } = Settings.MessageTiming.DefaultNotificationSeconds;
+
+    /// <summary>Whether the viewer has a tracking settings page, so a toast or manual card may link to it.</summary>
+    [JsonPropertyName("userPages")]
+    public bool UserPages { get; init; }
 }

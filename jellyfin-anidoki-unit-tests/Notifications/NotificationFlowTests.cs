@@ -3,6 +3,7 @@ using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -89,6 +90,13 @@ public class NotificationFlowTests {
         var json = JsonSerializer.Serialize(response);
         Assert.That(json, Does.Not.Contain("private-fixture-token").And.Not.Contain("sessionId").And.Not.Contain("userId"));
     }
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ResponseSaysWhetherUserPagesAreOn(bool enabled) {
+        _plugin.Configuration.enableUserPages = enabled;
+        var json = JsonSerializer.SerializeToElement((await _controller.Read()).Value!);
+        Assert.That(json.GetProperty("userPages").GetBoolean(), Is.EqualTo(enabled));
+    }
     [Test]
     public async Task DisabledPreferenceSuppressesPublicationAndReadsAndReenableStartsAtTail() {
         var tail = (await _controller.Read()).Value!.Cursor;
@@ -121,5 +129,40 @@ public class NotificationFlowTests {
         _sessions.VerifyRemove(s => s.PlaybackStart -= It.IsAny<EventHandler<PlaybackProgressEventArgs>>(), Times.Once);
         _sessions.VerifyRemove(s => s.PlaybackProgress -= It.IsAny<EventHandler<PlaybackProgressEventArgs>>(), Times.Once);
         _sessions.VerifyRemove(s => s.PlaybackStopped -= It.IsAny<EventHandler<PlaybackStopEventArgs>>(), Times.Once);
+    }
+    private static PlaybackOutcomeCollector Attention() {
+        var collector = new PlaybackOutcomeCollector();
+        collector.Record(new(ApiName.AniList, "1", "Anime", OutcomeKind.Failed, null, null, false, "transient", false));
+        return collector;
+    }
+    private static PlaybackOutcomeCollector Confirmed() {
+        var collector = new PlaybackOutcomeCollector();
+        collector.Record(new(ApiName.AniList, "1", "Anime", OutcomeKind.Confirmed, 3, Status.Watching, false, "progress", true));
+        return collector;
+    }
+    [Test]
+    public async Task AttentionOnlyPlaybackReachesThePlayingSessionOnly() {
+        var tail = (await _controller.Read()).Value!.Cursor;
+        PlaybackNotificationPublisher.Publish(Attention(), Context(), _user, _store, NullLogger.Instance);
+        var events = (await _controller.Read(tail)).Value!.Events;
+        Assert.That(events, Has.Length.EqualTo(1));
+        Assert.That(events[0].Attention, Is.True);
+        Assert.That(events[0].Outcomes.Single().Kind, Is.EqualTo("Failed"));
+        Assert.That(_store.Read(_user, "other-session", tail).Events, Is.Empty);
+        Assert.That(_store.Read(Guid.NewGuid(), "session", tail).Events, Is.Empty);
+    }
+    [Test]
+    public void AttentionSwitchOffDropsAttentionButKeepsConfirmed() {
+        _plugin.Configuration.UserConfig![0].ShowAttentionNotifications = false;
+        PlaybackNotificationPublisher.Publish(Attention(), Context(), _user, _store, NullLogger.Instance);
+        Assert.That(_store.Count, Is.Zero);
+        PlaybackNotificationPublisher.Publish(Confirmed(), Context(), _user, _store, NullLogger.Instance);
+        Assert.That(_store.Count, Is.EqualTo(1));
+    }
+    [Test]
+    public void NotificationsOffDropsAttentionToo() {
+        _plugin.Configuration.UserConfig![0].ShowLogNotifications = false;
+        PlaybackNotificationPublisher.Publish(Attention(), Context(), _user, _store, NullLogger.Instance);
+        Assert.That(_store.Count, Is.Zero);
     }
 }
