@@ -80,7 +80,43 @@ public sealed class PlaybackListener(
         if (e.Item != null && _logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("Playback started for {ItemName} at {PositionSeconds} s", e.Item.Name, Seconds(e.PlaybackPositionTicks));
         Observe(e, false);
+        LogUpdateMoment(e);
     }
+
+    /// <summary>
+    /// Says when each user's trackers will be updated for this playback: at their completion percentage, or on player
+    /// exit and why, so a percentage that never fires can be traced from the log.
+    /// </summary>
+    private void LogUpdateMoment(PlaybackProgressEventArgs e) {
+        if (e.Item is not BaseItem item || !_logger.IsEnabled(LogLevel.Debug))
+            return;
+        try {
+            var configuration = Plugin.Instance?.PluginConfiguration;
+            foreach (User user in e.Users) {
+                int? choice = configuration?.UserConfig?.FirstOrDefault(config => config.UserId == user.Id)?.TrackerThresholdPercent;
+                if (ChosenThreshold(user.Id) is not int percent)
+                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit: their choice is {UserChoice}, the admin's default is {DefaultPercent} and Jellyfin's played percentage is {MaxResumePct}%",
+                        item.Name, user.Id, Describe(choice), Describe(configuration?.DefaultTrackerThresholdPercent ?? TrackerThreshold.PlayerExit), watches.MaxResumePct);
+                else if (string.IsNullOrEmpty(e.PlaySessionId))
+                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the client sent no play session",
+                        item.Name, user.Id, percent);
+                else if (item.RunTimeTicks is not > 0)
+                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the item has no runtime",
+                        item.Name, user.Id, percent);
+                else
+                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} at {ThresholdPercent}%", item.Name, user.Id, percent);
+            }
+        } catch (Exception exception) {
+            _logger.LogDebug(exception, "Could not describe when the trackers are updated for {ItemName}", item.Name);
+        }
+    }
+
+    /// <summary>A stored percentage choice in words: null follows the default, 0 is player exit.</summary>
+    private static string Describe(int? percent) => percent switch {
+        null => "the default",
+        TrackerThreshold.PlayerExit => "player exit",
+        int value => $"{value}%"
+    };
 
     private void PlaybackProgressed(object? sender, PlaybackProgressEventArgs e) {
         if (e.Item != null && _logger.IsEnabled(LogLevel.Debug)

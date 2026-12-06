@@ -544,6 +544,38 @@ public class TriggerCharacterizationTests {
         Assert.That(_store.ReadForUser(early.Id), Has.Count.EqualTo(1));
     }
 
+    [TestCase("session", true, "at 80%")]
+    [TestCase("", true, "on player exit, not at 80%, because the client sent no play session")]
+    [TestCase("session", false, "on player exit, not at 80%, because the item has no runtime")]
+    public async Task AStartLogsWhenTheTrackersAreUpdated(string playSessionId, bool timed, string expected) {
+        var user = NewUser();
+        Configure(user.Id);
+        Threshold(user, 80);
+        _loggerFactory = _logs;
+        var episode = timed ? TimedEpisode() : _harness.Library.Episode("Fixture Show", 1, 5);
+        await StartPlayback();
+
+        Report(playSessionId, episode, 0, true, user);
+
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo($"Playback of Episode 5 updates the trackers for user {user.Id} {expected}"));
+    }
+
+    [Test]
+    public async Task AStartLogsWhyNoPercentageApplies() {
+        var user = NewUser();
+        Configure(user.Id);
+        Threshold(user, 95);
+        _loggerFactory = _logs;
+        var episode = TimedEpisode();
+        await StartPlayback();
+
+        Report("session", episode, 0, true, user);
+
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo($"Playback of Episode 5 updates the trackers for user {user.Id} on player exit: "
+            + "their choice is 95%, the admin's default is player exit and Jellyfin's played percentage is 90%"),
+            "95% is above the server's 90%, so the choice falls back to the default, which is player exit");
+    }
+
     [Test]
     public async Task StoppingBeforeJellyfinsOwnPercentageKeepsTheEarlierUpdate() {
         var user = NewUser();
