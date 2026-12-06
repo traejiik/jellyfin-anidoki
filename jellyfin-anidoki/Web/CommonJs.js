@@ -1,4 +1,7 @@
 export const pluginId = 'dceb799c-238e-4a33-aa5e-14fc0b1efe9d';
+// The build this page was served with (PagesController fills it in). Every request sends it, and a save from a page of
+// another build is refused with 409 (CurrentPageAttribute), so a tab left open across an update never resets new settings.
+export const pageBuild = '__ANIDOKI_PAGE_BUILD__';
 export const TabGeneral = 0;
 export const TabMatches = 1;
 export const TabManualSync = 2;
@@ -233,6 +236,7 @@ export async function request(path, { method = 'GET', body, signal, accept } = {
     // ApiClient.ajax 1.11 ignores AbortSignal. Reuse its public auth-header
     // method with fetch so view loads can actually stop and mutations never retry.
     ApiClient.setRequestHeaders(headers);
+    headers['X-AniDoki-Page'] = pageBuild;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (accept) headers.Accept = accept;
     const response = await fetch(ApiClient.getUrl(path), { method, headers,

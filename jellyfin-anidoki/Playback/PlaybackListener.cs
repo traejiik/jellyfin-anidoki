@@ -257,9 +257,14 @@ public sealed class PlaybackListener(
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, _delayer) {
             WatchState = watchState
         };
+        bool finished = false;
         try {
             await pipeline.Run(item, userId, true, collector, SyncUpdateSource.Playback, operation.CancellationToken);
+            finished = true;
         } finally {
+            // Only an update that finished queues retries, so a cancelled or failed one never says it will retry.
+            if (finished)
+                collector.NoteRetries(operation.SettleRetries());
             if (collector.HasConfirmedChange)
                 manualMarks?.Supersede(userId, item.Id);
             discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, SyncNotificationTrigger.Playback, collector, context.SessionId));

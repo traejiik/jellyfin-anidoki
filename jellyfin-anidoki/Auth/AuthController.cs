@@ -223,7 +223,7 @@ public sealed class AuthController : ControllerBase {
             ? CallbackUrlHelper.GetLocalBaseAddress(_serverApplicationHost, HttpContext)
             : configuration.callbackUrl;
         // Relative to {base}/AniDoki/authCallback, so a Jellyfin base path needs no handling here.
-        string settingsHref = configuration?.enableUserPages == true && !returnToAdmin
+        string settingsHref = UserPages.Available && !returnToAdmin
             ? "../web/index.html#/userpluginsettings.html?pageUrl=/AniDoki/settings"
             : "../web/index.html#/configurationpage?name=AniDoki";
         var model = new CallbackPageModel(outcome, provider, jellyfinUser, ResultPageAssets, settingsHref,

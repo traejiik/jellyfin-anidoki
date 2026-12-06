@@ -89,6 +89,8 @@ Administrators set a **Default completion percentage** under Sync behaviour for 
 
 When a tracker is busy or unreachable, AniDōki tries the update again 2 minutes, 10 minutes, 1 hour and 6 hours later, and stops after the fourth try. A restart in the middle of an update runs it again once Jellyfin is back.
 
+A settings page left open while AniDōki was updated cannot save: it says "AniDōki was updated. Reload this page to see the new settings.", so an old page never resets a setting it does not know. Reload the browser tab, then save again.
+
 Your **History**, on your personal settings page, lists your updates from the last 30 days with one line per tracker, such as "AniList updated", "AniList failed, retrying" or "No change needed". When a tracker rejects your sign-in, for example because you revoked AniDōki's access, its account row says so and offers **Sign in again**; nothing is sent to that tracker until you do. The same line appears on the administrator's Users table.
 
 ### Playback update notifications
@@ -97,7 +99,7 @@ After playback stops, AniDōki shows a toast in the web session that played the 
 
 Web notifications require compatible File Transformation and a web refresh after installation. Plugin Pages is needed for the personal settings page, but is independent of toast delivery. Core synchronization works without either frontend integration.
 
-Toasts show confirmed progress or status, one line per tracker. Annict reports status only. With **Also tell me when a tracker wasn't updated**, also on by default, a toast also appears when an update was skipped, failed or found no matching entry. It gives the reason, such as "Completed, and rewatching is off" or "No entry covers this episode", and what happens next: whether it will be retried, or that you need to sign in to the tracker again. "Already up to date" stays silent, as do earlier seasons passed on the way to the one you played and matches you chose to ignore.
+Toasts show confirmed progress or status, one line per tracker. Annict reports status only. With **Also tell me when a tracker wasn't updated**, also on by default, a toast also appears when an update was skipped, failed or found no matching entry. It gives the reason, such as "Completed, and rewatching is off" or "No entry covers this episode", and what happens next: "Will retry automatically." only when a retry is actually queued for that tracker, or that you need to sign in to the tracker again. An update that was cancelled or stopped early, or a last retry, says it is not retried. "Already up to date" stays silent, as do earlier seasons passed on the way to the one you played and matches you chose to ignore.
 
 Toasts stay visible for six seconds by default, or as long as the administrator sets under **Messages**. They pause while hovered, focused or busy, and can be dismissed. Container fullscreen is supported; video-only fullscreen suppresses the overlay. Native clients do not display these web toasts.
 
@@ -105,7 +107,7 @@ Under the results, a toast offers up to three actions:
 
 - **Undo** puts a tracker back where it was before this update.
 - **Edit progress** opens the [progress popup](#progress-popup) for the item you played. It needs the administrator's user authentication pages.
-- **Tracking settings** opens your settings.
+- **Tracking settings** opens your settings. It appears only when your settings page can open, which needs Plugin Pages; the progress popup's settings links follow the same rule.
 
 Undo is offered only for a change AniDōki made, and only from the toast or card that showed it. It has these limits:
 

@@ -26,15 +26,16 @@ const unresolved = {
     'sequel-fetch-failed': "Couldn't read the next season"
 };
 const results = { NoChange: 'Already up to date', Skipped: 'Skipped', Unresolved: 'No matching entry found', Failed: 'Update failed', Unconfirmed: 'Update not confirmed' };
-// The failures RetryQueue tries again (RetryQueue.Retries).
-const retried = new Set(['rate-limited', 'transient']);
 export const needsSignIn = outcome => outcome.kind === 'Failed' && outcome.step === 'unauthorized';
-/** What happens next after a failed or unconfirmed update, or '' for any other result. */
+/**
+ * What happens next after a failed or unconfirmed update, or '' for any other result. `retrying` is what the retry queue
+ * decided for the tracker (ProviderWriteOutcome.Retrying), never a guess from the step.
+ */
 export function outcomeNote(outcome) {
     if (outcome.kind === 'Unconfirmed') return "It may have taken effect. It won't be retried automatically.";
     if (outcome.kind !== 'Failed') return '';
     if (needsSignIn(outcome)) return `Sign in to ${providerName(outcome.provider)} again.`;
-    return retried.has(outcome.step) ? 'Will retry automatically.' : 'Not retried automatically.';
+    return outcome.retrying === true ? 'Will retry automatically.' : 'Not retried automatically.';
 }
 // Read out in place of the icon, which is decoration.
 const spoken = { Confirmed: 'Updated', NoChange: 'No change', Skipped: 'Skipped', Unresolved: 'Unresolved', Failed: 'Failed', Unconfirmed: 'Not confirmed' };

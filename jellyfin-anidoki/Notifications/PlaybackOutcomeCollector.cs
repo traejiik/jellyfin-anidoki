@@ -31,6 +31,14 @@ public sealed class PlaybackOutcomeCollector {
         _sink?.Invoke(outcome, detail);
     }
 
+    /// <summary>Marks every failed outcome of the trackers the retry queue will try again, once the operation settled its retries.</summary>
+    public void NoteRetries(IReadOnlySet<ApiName> retrying) {
+        for (int index = 0; index < _outcomes.Count; index++) {
+            ProviderWriteOutcome outcome = _outcomes[index];
+            _outcomes[index] = outcome with { Retrying = outcome.Kind == OutcomeKind.Failed && retrying.Contains(outcome.Provider) };
+        }
+    }
+
     public async Task<UpdateAnimeStatusResponse?> ObserveWrite(ApiName provider, Anime target,
         int requestedProgress, Status requestedStatus, string step,
         Func<Task<UpdateAnimeStatusResponse?>> write, bool meaningfulChange = true) {

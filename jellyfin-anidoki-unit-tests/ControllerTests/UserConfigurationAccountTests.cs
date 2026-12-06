@@ -278,7 +278,6 @@ public partial class UserConfigurationTests {
     }
 
     [TestCase("styles.css", "text/css")]
-    [TestCase("common.js", "application/javascript")]
     [TestCase("config-state.js", "application/javascript")]
     [TestCase("popup-state.js", "application/javascript")]
     [TestCase("progress-popup.js", "application/javascript")]

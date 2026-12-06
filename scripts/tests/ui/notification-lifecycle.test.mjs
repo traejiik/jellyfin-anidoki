@@ -182,8 +182,8 @@ const showAttention=async(outcomes,extra)=>{
  const runtime=startNotifications(env.win,env.doc);await flush();await env.tick();
  return {env,runtime};
 };
-test('an attention toast links to tracking settings only with user pages on',async()=>{
- const on=await showAttention([missed],{userPages:true});
+test('an attention toast links to tracking settings only when the settings page has a route',async()=>{
+ const on=await showAttention([missed],{userPages:true,settingsPage:true});
  assert.deepEqual(links(on.env).map(a=>[a.href,a['aria-label']]),[[settingsHref,'Tracking settings']]);
  assert.equal(links(on.env)[0].dataset.icon,'gear');
  assert.ok(elements(links(on.env)[0]).some(e=>e.className==='doki-toast-tip'&&e.textContent==='Tracking settings'&&e['aria-hidden']==='true'),'its name shows as a tooltip');
@@ -192,13 +192,14 @@ test('an attention toast links to tracking settings only with user pages on',asy
  for(const [id,{fn,delay}] of [...on.env.win.timeouts])if(delay===0){on.env.win.timeouts.delete(id);await fn();}
  assert.equal(elements(on.env.doc.body).some(e=>e.className==='doki-toast'),false,'following the link closes the toast');
  on.runtime.dispose();
- for(const extra of [{userPages:false},{}]){
+ // Without Plugin Pages the server says userPages but not settingsPage: the link would lead nowhere.
+ for(const extra of [{userPages:false},{},{userPages:true,settingsPage:false}]){
   const off=await showAttention([missed],extra);
   assert.equal(elements(off.env.doc.body).filter(e=>e.className==='doki-toast').length,1);assert.equal(links(off.env).length,0);off.runtime.dispose();
  }
 });
 test('a named failure shows its note under the result',async()=>{
- const {env,runtime}=await showAttention([{...missed,kind:'Failed',step:'transient',targetTitle:'Second season'}],{userPages:true});
+ const {env,runtime}=await showAttention([{...missed,kind:'Failed',step:'transient',targetTitle:'Second season',retrying:true}],{userPages:true});
  assert.deepEqual(elements(env.doc.body).filter(e=>e.className==='doki-toast-line-sub').map(e=>e.textContent),['Update failed','Will retry automatically.']);
  assert.equal(links(env).length,0,'a failure that retries needs no settings');runtime.dispose();
 });
@@ -208,11 +209,13 @@ test('an attention toast does not report a progress change',async()=>{
  const runtime=startNotifications(env.win,env.doc);await flush();await flush();
  assert.equal(elements(env.doc.body).filter(e=>e.className==='doki-toast').length,1);assert.equal(changes,0);runtime.dispose();
 });
-test('a skipped manual card links to tracking settings',async()=>{
+test('a skipped manual card links to tracking settings only when the settings page has a route',async()=>{
  const card={...manualOperation('Skipped',2),outcomes:[missed]};
- const env=setup(async()=>response({enabled:false,userPages:true}),async url=>url.endsWith('/capability')?{ok:true,status:204}:{ok:true,status:200,json:async()=>({operations:[card]})});
- const runtime=startNotifications(env.win,env.doc);await flush();await flush();
- assert.deepEqual(links(env).map(a=>a.href),[settingsHref]);runtime.dispose();
+ for(const [settingsPage,expected] of [[true,[settingsHref]],[false,[]]]){
+  const env=setup(async()=>response({enabled:false,userPages:true,settingsPage}),async url=>url.endsWith('/capability')?{ok:true,status:204}:{ok:true,status:200,json:async()=>({operations:[card]})});
+  const runtime=startNotifications(env.win,env.doc);await flush();await flush();
+  assert.deepEqual(links(env).map(a=>a.href),expected,`settingsPage ${settingsPage}`);runtime.dispose();
+ }
 });
 
 test('a poll leaves the toasts and their host in place, so a focused link keeps its focus',async()=>{

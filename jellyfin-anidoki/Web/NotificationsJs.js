@@ -125,8 +125,9 @@ export function startNotifications(win = window, doc = document) {
     // displayMs: how long each notification stays, from the admin's setting in every events response (MessageTiming.cs).
     // hostWatch follows the theme's accent for the current host only.
     let displayMs = 6000, hostWatch = null;
-    // Whether the viewer has a settings page to link to, from every events response.
-    let userPages = false;
+    // From every events response: whether user pages are on (Edit progress opens the popup), and whether the settings page
+    // has a route (Tracking settings needs Plugin Pages too).
+    let userPages = false, settingsPage = false;
     let host, announcement, request, requestTimer, bootstrapTimer, pollTimer, renderTimer, userKey, blockedIdentity, failures = 0, stopped = false, suspended = false, ready = false, nativeVideoFullscreen = false, bootAttempts = 0, transitionUntil = 0;
     const clearToasts = () => {
         for (const entry of rendered.values()) entry.root.remove();
@@ -170,7 +171,7 @@ export function startNotifications(win = window, doc = document) {
         append(content, actionRow({
             undo: presentation.undoTargets.length ? () => startUndo(event.operationId, presentation.undoTargets, repaint) : null,
             busy: Boolean(undo?.busy), itemId: event.sourceItemId, edit: presentation.editLink && userPages && Boolean(event.sourceItemId),
-            settings: presentation.settingsLink && userPages, close: () => dismiss(event.eventId) }));
+            settings: presentation.settingsLink && settingsPage, close: () => dismiss(event.eventId) }));
         entry.content?.remove(); root.insertBefore(content, close); entry.content = content;
         root.dataset.tone = presentation.tone;
         undo?.busy ? timer.pause('undo') : timer.resume('undo');
@@ -228,7 +229,7 @@ export function startNotifications(win = window, doc = document) {
         if (visible.length && !host) createHost();
         for (const operation of visible) {
             const id = operation.operationId, busy = commands.has(id), old = manualRendered.get(id), undo = undos.get(id), undoVersion = undo?.version ?? 0;
-            if (old?.revision === operation.revision && old.busy === busy && old.undoVersion === undoVersion && old.userPages === userPages) continue;
+            if (old?.revision === operation.revision && old.busy === busy && old.undoVersion === undoVersion && old.userPages === userPages && old.settingsPage === settingsPage) continue;
             const focused = old?.root.contains(doc.activeElement); old?.root.remove();
             const p = withUndo(buildManualMarkPresentation(operation), operation.outcomes ?? [], operation.sourceTitle, undo, { userPages });
             const root = themeSurface(node('section', 'doki-toast doki-manual-toast'), doc), content = node('div', 'doki-toast-content');
@@ -244,7 +245,7 @@ export function startNotifications(win = window, doc = document) {
             const hide = () => { manual.hide(id); render(); };
             if (p.terminal) append(content, actionRow({
                 undo: p.undoTargets.length ? () => startUndo(id, p.undoTargets, render) : null, busy: Boolean(undo?.busy),
-                itemId: operation.sourceItemId, edit: p.editLink && userPages && Boolean(operation.sourceItemId), settings: p.settingsLink && userPages, close: hide }));
+                itemId: operation.sourceItemId, edit: p.editLink && userPages && Boolean(operation.sourceItemId), settings: p.settingsLink && settingsPage, close: hide }));
             if (operation.state === 'Pending') {
                 // One decision: confirm. The × dismisses, so the card needs no second button for it.
                 const actions = node('div','doki-toast-actions doki-toast-confirm');
@@ -265,7 +266,7 @@ export function startNotifications(win = window, doc = document) {
             }
             root.addEventListener('mouseenter',()=>timer.pause('hover'),{signal:lifetime.signal});root.addEventListener('mouseleave',()=>timer.resume('hover'),{signal:lifetime.signal});
             root.addEventListener('focusin',()=>timer.pause('focus'),{signal:lifetime.signal});root.addEventListener('focusout',e=>{if(!root.contains(e.relatedTarget))timer.resume('focus');},{signal:lifetime.signal});
-            manualRendered.set(id,{root,timer,bar,duration,terminal:p.terminal,revision:operation.revision,busy,undoVersion,userPages});host.append(root);
+            manualRendered.set(id,{root,timer,bar,duration,terminal:p.terminal,revision:operation.revision,busy,undoVersion,userPages,settingsPage});host.append(root);
             announcement.textContent = [p.heading,operation.sourceTitle,p.detail,...spokenLines(p.lines)].filter(Boolean).join('. ');
             if(focused && typeof close.focus==='function')close.focus({preventScroll:true});
         }
@@ -325,7 +326,7 @@ export function startNotifications(win = window, doc = document) {
             if (!result.ok) throw result;
             const response = await result.json();
             if (stopped || controller.signal.aborted || identity(win.ApiClient) !== key) return;
-            state.receive(response); failures = 0; userPages = response.userPages === true;
+            state.receive(response); failures = 0; userPages = response.userPages === true; settingsPage = response.settingsPage === true;
             if (Number.isInteger(response.displaySeconds) && response.displaySeconds >= 2 && response.displaySeconds <= 30) displayMs = response.displaySeconds * 1000;
             if (response.events?.some(event => event.outcomes?.some(outcome => outcome.kind === 'Confirmed' && outcome.meaningfulChange)))
                 doc.dispatchEvent(new Event('anidoki:progress-changed'));

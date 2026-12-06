@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Auth;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using jellyfin_anidoki_unit_tests.Trackers.Mal;
@@ -105,13 +106,40 @@ public partial class UserConfigurationTests {
         });
     }
 
-    [TestCase(true, "#/configurationpage?name=AniDoki")]
-    [TestCase(false, "#/userpluginsettings.html?pageUrl=/AniDoki/settings")]
-    public async Task CallbackLeadsBackToThePageTheSignInStartedOn(bool fromAdmin, string expectedHref) {
-        _plugin.Configuration.enableUserPages = true;
-        string state = MemoryCacheHelper.GenerateState(_memoryCache, _requester.Id, ApiName.AniList, returnToAdmin: fromAdmin);
-        var result = (ContentResult)await _auth.AuthCallback(null, state, "access_denied");
-        Assert.That(result.Content, Does.Contain($"href=\"../web/index.html{expectedHref}\""));
+    [TestCase(true, true, "#/configurationpage?name=AniDoki")]
+    [TestCase(false, true, "#/userpluginsettings.html?pageUrl=/AniDoki/settings")]
+    [TestCase(false, false, "#/configurationpage?name=AniDoki")]
+    public async Task CallbackLeadsBackToThePageTheSignInStartedOn(bool fromAdmin, bool pluginPages, string expectedHref) {
+        // Without Plugin Pages the user page has no route, so the result page links to the admin page instead.
+        UserPages.UseProbe(() => pluginPages);
+        try {
+            _plugin.Configuration.enableUserPages = true;
+            string state = MemoryCacheHelper.GenerateState(_memoryCache, _requester.Id, ApiName.AniList, returnToAdmin: fromAdmin);
+            var result = (ContentResult)await _auth.AuthCallback(null, state, "access_denied");
+            Assert.That(result.Content, Does.Contain($"href=\"../web/index.html{expectedHref}\""));
+        } finally {
+            UserPages.UseProbe(null);
+        }
+    }
+
+    [TestCase(false, false, false)]
+    [TestCase(false, true, false)]
+    [TestCase(true, false, false)]
+    [TestCase(true, true, true)]
+    public void TheSettingsPageNeedsUserPagesAndPluginPages(bool userPages, bool pluginPages, bool available) {
+        int probes = 0;
+        UserPages.UseProbe(() => {
+            probes++;
+            return pluginPages;
+        });
+        try {
+            _plugin.Configuration.enableUserPages = userPages;
+            Assert.That(UserPages.Available, Is.EqualTo(available));
+            Assert.That(UserPages.Available, Is.EqualTo(available));
+            Assert.That(probes, Is.LessThanOrEqualTo(1), "Plugin Pages is looked up once per process");
+        } finally {
+            UserPages.UseProbe(null);
+        }
     }
 
     [Test]

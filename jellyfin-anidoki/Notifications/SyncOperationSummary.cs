@@ -10,16 +10,15 @@ namespace jellyfin_anidoki.Notifications;
 public enum SyncNotificationTrigger { Playback, LegacyManual, ConfirmedManual }
 /// <param name="SessionId">The Jellyfin session that played, so delivery can tell whether its toast was seen (Phase 7 D10).
 /// Only <c>PlaybackListener</c> fills it; toggles, requeues, retries and manual marks have none.</param>
-/// <param name="IsRetry">An automatic retry, which may be the last one, so its message never promises another.</param>
 public sealed record SyncOperationSummary(Guid OperationId, Guid UserId, Guid SourceItemId, Guid ShowItemId,
     string ShowTitle, int? EpisodeNumber, int? EpisodeEndNumber, string EpisodeTitle, bool IsMovie,
-    DateTimeOffset CreatedUtc, SyncNotificationTrigger Trigger, ProviderWriteOutcome[] Outcomes, string? SessionId = null, bool IsRetry = false) {
+    DateTimeOffset CreatedUtc, SyncNotificationTrigger Trigger, ProviderWriteOutcome[] Outcomes, string? SessionId = null) {
     internal static SyncOperationSummary Capture(BaseItem item, Guid user, Guid operation, SyncNotificationTrigger trigger, PlaybackOutcomeCollector collector,
-        string? sessionId = null, bool isRetry = false) =>
+        string? sessionId = null) =>
         new(operation, user, item.Id, item is Episode e ? e.SeriesId : item.Id,
             item is Episode episode ? episode.SeriesName ?? "Show title unavailable" : item.Name,
             item is Episode ? item.IndexNumber : null, item is Episode range ? range.IndexNumberEnd : null,
-            MetadataEpisodeTitle(item), item is Movie, DateTimeOffset.UtcNow, trigger, collector.Outcomes, sessionId, isRetry);
+            MetadataEpisodeTitle(item), item is Movie, DateTimeOffset.UtcNow, trigger, collector.Outcomes, sessionId);
     private static string MetadataEpisodeTitle(BaseItem item) {
         var title = item.Name?.Trim() ?? "";
         if (item is not Episode || string.IsNullOrWhiteSpace(item.Path))

@@ -14,7 +14,8 @@ public enum MatchOrigin { Personal, Shared, Automatic }
 /// <summary>One series or movie with each linked tracker's entries per season: what the progress popup shows.</summary>
 /// <param name="Images">The image types the item has; the client builds <c>/Items/{id}/Images/{type}</c>.</param>
 /// <param name="DefaultSeason">The season to select first: the one opened from, else the most recently played, else the first.</param>
-/// <param name="MatchesLinkAvailable">Whether the Matches tab may link to Your matches in the user settings.</param>
+/// <param name="MatchesLinkAvailable">Whether the popup may link to the user settings page (<see cref="Settings.UserPages.Available"/>):
+/// Your matches from the Matches tab, and the header's settings link.</param>
 public sealed record SeriesViewContract(
     [property: JsonPropertyName("id")] Guid Id,
     [property: JsonPropertyName("name")] string Name,

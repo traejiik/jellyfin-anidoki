@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using MediaBrowser.Common.Api;
 using MediaBrowser.Model;
 using MediaBrowser.Model.Plugins;
 using Microsoft.AspNetCore.Authorization;
@@ -67,8 +69,19 @@ public sealed class PagesController : ControllerBase {
         if (stream == null)
             return NotFound();
         Response.Headers.CacheControl = "no-store";
+        if (resource == "CommonJs.js") {
+            // The settings pages send this build with every request, so a save from a page of another build is refused.
+            using var reader = new StreamReader(stream);
+            return Content(reader.ReadToEnd().Replace(PageBuild.Token, PageBuild.Current, StringComparison.Ordinal), MimeTypes.GetMimeType(resource));
+        }
         return File(stream, MimeTypes.GetMimeType(resource));
     }
+
+    /// <summary>Asks whether the calling page is this build's, before the admin page saves through Jellyfin's own route.</summary>
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [HttpPost("page/check")]
+    [CurrentPage]
+    public IActionResult CheckPage() => NoContent();
 
     [Authorize]
     [HttpGet("{viewName}")]

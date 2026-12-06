@@ -27,6 +27,7 @@ GET AniDoki/matches/{sourceKey}/{provider}/automatic | auth=policy:RequiresEleva
 POST AniDoki/matches/{sourceKey}/{provider}/preview | auth=policy:RequiresElevation | action=Preview | params=sourceKey:String, provider:ApiName, userId[Query]:Guid?, request[Body]:PreviewRequest, cancellationToken:CancellationToken | api=yes | order=- | precedence=1.1331
 GET AniDoki/operations/{operationId:guid} | auth=policy:RequiresElevation | action=ReadOperation | params=operationId:Guid | api=yes | order=- | precedence=1.12
 POST AniDoki/operations/{operationId:guid}/cancel | auth=policy:RequiresElevation | action=CancelOperation | params=operationId:Guid | api=yes | order=- | precedence=1.121
+POST AniDoki/page/check | auth=policy:RequiresElevation | action=CheckPage | params= | api=yes | order=- | precedence=1.11
 GET AniDoki/parameters | auth=policy:RequiresElevation | action=FrontendParameters | params=includes:ParameterInclude[], onlyConfiguredProviders:Boolean | api=yes | order=- | precedence=1.1
 POST AniDoki/passwordGrant | auth=policy:RequiresElevation | action=PasswordGrantAuthenticationBody | params=request[Body]:PasswordGrantRequest | api=yes | order=- | precedence=1.1
 POST AniDoki/preview | auth=policy:RequiresElevation | action=Start | params=userId[Query]:Guid, syncAction[Query]:SyncAction, provider[Query]:String, status[Query]:StatusFilter | api=yes | order=- | precedence=1.1

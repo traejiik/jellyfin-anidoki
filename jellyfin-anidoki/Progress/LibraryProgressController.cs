@@ -27,6 +27,7 @@ public sealed class LibraryProgressController(IUserManager users, LibraryProgres
         if (provider is { } selected && !Enum.IsDefined(selected))
             return BadRequest();
         var view = await library.Read(userId, provider, refresh, SeriesProgressController.ApplySavedMatches, cancellationToken, afterChange);
-        return view == null ? StatusCode(StatusCodes.Status503ServiceUnavailable, "Could not read the tracker list. Try refreshing again.") : Ok(view);
+        return view == null ? StatusCode(StatusCodes.Status503ServiceUnavailable, "Could not read the tracker list. Try refreshing again.")
+            : Ok(view with { SettingsLinkAvailable = UserPages.Available });
     }
 }

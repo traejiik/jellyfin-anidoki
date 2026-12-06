@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Trackers;
@@ -76,5 +79,31 @@ public class PlaybackOutcomeCollectorTests {
         Assert.That(collector.Outcomes[0].TargetTitle, Is.EqualTo("Season 1"));
         Assert.That(collector.Outcomes[0].ConfirmedProgress, Is.EqualTo(13));
         Assert.That(collector.Outcomes[1].ConfirmedProgress, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void NoteRetriesMarksOnlyTheFailuresOfTheTrackersTheQueueTook() {
+        var collector = new PlaybackOutcomeCollector();
+        ProviderWriteOutcome Line(ApiName provider, OutcomeKind kind, string step) => new(provider, "1", "Show", kind, null, null, false, step, false);
+        collector.Record(Line(ApiName.AniList, OutcomeKind.Failed, "transient"));
+        collector.Record(Line(ApiName.AniList, OutcomeKind.Failed, "rejected"));
+        collector.Record(Line(ApiName.AniList, OutcomeKind.NoChange, "progress"));
+        collector.Record(Line(ApiName.Kitsu, OutcomeKind.Failed, "transient"));
+
+        collector.NoteRetries(new HashSet<ApiName> { ApiName.AniList });
+
+        Assert.That(collector.Outcomes.Select(o => o.Retrying), Is.EqualTo(new[] { true, true, false, false }));
+    }
+
+    [Test]
+    public void TheToastSaysRetryingOnlyWhenItIs() {
+        var retrying = new ProviderWriteOutcome(ApiName.AniList, "10", "Anime", OutcomeKind.Failed, null, null, false, "transient", false, Retrying: true);
+        var item = new NotificationEvent(Guid.NewGuid(), Guid.NewGuid(), 1, DateTimeOffset.UtcNow, Guid.NewGuid(), "session", Guid.NewGuid(), "Anime", 5, false,
+            [retrying, retrying with { Provider = ApiName.Kitsu, Retrying = false }]);
+
+        JsonElement[] outcomes = JsonSerializer.SerializeToElement(PublicNotificationEvent.From(item)).GetProperty("outcomes").EnumerateArray().ToArray();
+
+        Assert.That(outcomes[0].GetProperty("retrying").GetBoolean(), Is.True);
+        Assert.That(outcomes[1].TryGetProperty("retrying", out _), Is.False, "a line that is not retried serialises as before");
     }
 }

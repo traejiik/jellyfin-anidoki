@@ -27,6 +27,15 @@ public partial class UserConfigurationTests {
         Assert.That(_pages.Response.Headers.CacheControl.ToString(), Is.EqualTo("no-store"));
     }
 
+    [Test]
+    public void CommonJsCarriesThisBuildSoAnOutdatedPageIsRefused() {
+        var file = (ContentResult)_pages.GetAsset("common.js");
+        Assert.That(file.ContentType, Does.Contain("javascript"));
+        Assert.That(file.Content, Does.Contain($"export const pageBuild = '{jellyfin_anidoki.Settings.PageBuild.Current}';"));
+        Assert.That(file.Content, Does.Not.Contain("__ANIDOKI_PAGE_BUILD__"));
+        Assert.That(_pages.Response.Headers.CacheControl.ToString(), Is.EqualTo("no-store"));
+    }
+
     [TestCase("provider-anilist.svg")]
     [TestCase("provider-mal.svg")]
     [TestCase("provider-kitsu.svg")]

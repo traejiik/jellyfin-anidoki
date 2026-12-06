@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Notifications;
+using jellyfin_anidoki.Trackers;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -15,7 +16,8 @@ namespace jellyfin_anidoki.Operations;
 /// Records every sync as an operation and runs it in the background, one at a time per user through
 /// <see cref="SyncExecutionGate"/>. Work run here already holds the user's gate, and <c>SyncPipeline.Run</c> never takes it.
 /// </summary>
-/// <remarks>When an update that may be retried finishes, its outcomes go to <see cref="RetryQueue"/> (D6).</remarks>
+/// <remarks>When an update that may be retried finishes, its outcomes go to <see cref="RetryQueue"/> (D6), through
+/// <see cref="OperationContext.SettleRetries"/> so the update's messages can say what was queued.</remarks>
 public sealed class OperationRunner(OperationStore store, ILogger<OperationRunner> logger, RetryQueue? retries = null) : IHostedService, IDisposable {
     public static readonly TimeSpan Retention = TimeSpan.FromDays(30);
 
@@ -95,7 +97,8 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
 
     private async Task Execute(Guid id, Guid userId, OperationKind kind, Func<OperationContext, Task> run, RetrySubject? retry, Task<IDisposable> gate,
         CancellationTokenSource cancellation, TaskCompletionSource completion) {
-        var context = new OperationContext(id, userId, store, logger, cancellation.Token);
+        var context = new OperationContext(id, userId, store, logger, cancellation.Token,
+            retry != null && retries != null ? outcomes => ScheduleRetries(id, userId, retry, outcomes) : null);
         IDisposable? lease = null;
         IDisposable? scope = null;
         try {
@@ -116,8 +119,8 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
             OperationState state = context.Result ?? OperationStates.FromOutcomes(context.Outcomes);
             store.Finish(id, state, context.Message);
             logger.LogInformation("{OperationKind} {OperationId} finished as {OperationState}", kind, id, state);
-            if (retry != null)
-                ScheduleRetries(id, userId, retry, context.Outcomes);
+            // Usually settled already, by work that said whether each tracker will be retried before it finished.
+            context.SettleRetries();
         } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
             bool stopping = _stopping.IsCancellationRequested;
             OperationState state = stopping ? OperationState.Interrupted : OperationState.Cancelled;
@@ -137,20 +140,25 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         }
     }
 
-    /// <summary>Hands the outcomes to the retry queue. A storage failure here never fails the update that already ran.</summary>
-    private void ScheduleRetries(Guid id, Guid userId, RetrySubject retry, IReadOnlyCollection<ProviderWriteOutcome> outcomes) {
+    /// <summary>
+    /// Hands the outcomes to the retry queue. A storage failure here never fails the update that already ran.
+    /// </summary>
+    /// <returns>The trackers that will be retried; none when the queue could not be written.</returns>
+    private IReadOnlySet<ApiName> ScheduleRetries(Guid id, Guid userId, RetrySubject retry, IReadOnlyCollection<ProviderWriteOutcome> outcomes) {
+        var scheduled = new HashSet<ApiName>();
         if (retries == null)
-            return;
+            return scheduled;
         IReadOnlyList<RetryDecision> decisions;
         try {
             decisions = retries.AfterOperation(id, userId, retry, outcomes);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
             logger.LogWarning("Could not schedule tracker retries: {ErrorMessage}", error.Message);
-            return;
+            return scheduled;
         }
         foreach (var decision in decisions) {
             switch (decision.Kind) {
                 case RetryDecisionKind.Scheduled:
+                    scheduled.Add(decision.Provider);
                     int minutes = (int)Math.Ceiling(((decision.DueUtc ?? DateTimeOffset.UtcNow) - DateTimeOffset.UtcNow).TotalMinutes);
                     logger.LogInformation("({Provider}) Will retry {Title} in {Minutes} minutes, attempt {Attempt} of {MaxAttempts}",
                         decision.Provider, decision.Title, Math.Max(minutes, 1), decision.Attempt, RetryQueue.MaxAttempts);
@@ -163,6 +171,7 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
                     break;
             }
         }
+        return scheduled;
     }
 
     private void TryFinish(Guid id, OperationState state, string message) {

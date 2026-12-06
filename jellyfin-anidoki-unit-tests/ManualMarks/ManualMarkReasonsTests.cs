@@ -8,25 +8,32 @@ namespace jellyfin_anidoki_unit_tests.ManualMarks;
 
 [TestFixture]
 public class ManualMarkReasonsTests {
-    private static ProviderWriteOutcome O(ApiName provider, OutcomeKind kind, string step = "progress") =>
-        new(provider, "1", "Title", kind, null, null, false, step, false);
+    private static ProviderWriteOutcome O(ApiName provider, OutcomeKind kind, string step = "progress", bool retrying = false) =>
+        new(provider, "1", "Title", kind, null, null, false, step, false, Retrying: retrying);
 
-    [TestCase("rate-limited", "Will retry automatically.")]
-    [TestCase("transient", "Will retry automatically.")]
-    [TestCase("unauthorized", "Sign in to MyAnimeList again.")]
-    [TestCase("rejected", "Not retried automatically.")]
-    public void AFailureSaysWhetherItIsRetried(string step, string expected) =>
-        Assert.That(ManualMarkReasons.For(ManualMarkState.Failed, [O(ApiName.Mal, Failed, step)]), Is.EqualTo(expected));
+    [TestCase("rate-limited", true, "Will retry automatically.")]
+    [TestCase("transient", true, "Will retry automatically.")]
+    [TestCase("transient", false, "Not retried automatically.")]
+    [TestCase("unauthorized", false, "Sign in to MyAnimeList again.")]
+    [TestCase("rejected", false, "Not retried automatically.")]
+    public void AFailureSaysWhetherTheQueueRetriesIt(string step, bool retrying, string expected) =>
+        Assert.That(ManualMarkReasons.For(ManualMarkState.Failed, [O(ApiName.Mal, Failed, step, retrying)]), Is.EqualTo(expected));
 
     [Test]
     public void DifferentFailuresNameTheirTrackers() =>
         Assert.That(ManualMarkReasons.For(ManualMarkState.Failed, [
-            O(ApiName.AniList, Failed, "transient"), O(ApiName.Kitsu, Failed, "unauthorized"), O(ApiName.Mal, Failed, "rejected"), O(ApiName.Simkl, NoChange)
+            O(ApiName.AniList, Failed, "transient", true), O(ApiName.Kitsu, Failed, "unauthorized"), O(ApiName.Mal, Failed, "rejected"), O(ApiName.Simkl, NoChange)
         ]), Is.EqualTo("AniList: Will retry automatically. Sign in to Kitsu again. MyAnimeList: Not retried automatically."));
 
     [Test]
     public void TheSameFailureOnTwoTrackersIsSaidOnce() =>
-        Assert.That(ManualMarkReasons.For(ManualMarkState.Failed, [O(ApiName.AniList, Failed, "transient"), O(ApiName.Kitsu, Failed, "rate-limited")]),
+        Assert.That(ManualMarkReasons.For(ManualMarkState.Failed, [O(ApiName.AniList, Failed, "transient", true), O(ApiName.Kitsu, Failed, "rate-limited", true)]),
+            Is.EqualTo("Will retry automatically."));
+
+    [Test]
+    public void OneTrackersRetryCoversBothOfItsFailures() =>
+        // A sequel walk: the retry re-plans the whole season, so both lines say so and the card says it once.
+        Assert.That(ManualMarkReasons.For(ManualMarkState.Failed, [O(ApiName.Kitsu, Failed, "transient", true), O(ApiName.Kitsu, Failed, "rejected", true)]),
             Is.EqualTo("Will retry automatically."));
 
     [TestCase(new[] { ApiName.Mal }, "MyAnimeList")]

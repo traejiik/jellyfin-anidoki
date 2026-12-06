@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using jellyfin_anidoki.Notifications;
+using jellyfin_anidoki.Trackers;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -15,13 +16,20 @@ public sealed class OperationContext {
     private readonly OperationStore _store;
     private readonly ILogger _logger;
     private readonly List<ProviderWriteOutcome> _outcomes = new();
+    private readonly Func<IReadOnlyCollection<ProviderWriteOutcome>, IReadOnlySet<ApiName>>? _settleRetries;
+    private readonly object _retryLock = new();
+    private IReadOnlySet<ApiName>? _retrying;
 
-    internal OperationContext(Guid operationId, Guid userId, OperationStore store, ILogger logger, CancellationToken cancellationToken) {
+    /// <param name="settleRetries">Queues the retries of this operation's outcomes and returns the trackers that will be
+    /// retried; null when the operation is never retried.</param>
+    internal OperationContext(Guid operationId, Guid userId, OperationStore store, ILogger logger, CancellationToken cancellationToken,
+        Func<IReadOnlyCollection<ProviderWriteOutcome>, IReadOnlySet<ApiName>>? settleRetries = null) {
         OperationId = operationId;
         UserId = userId;
         _store = store;
         _logger = logger;
         CancellationToken = cancellationToken;
+        _settleRetries = settleRetries;
     }
 
     public Guid OperationId { get; }
@@ -55,6 +63,23 @@ public sealed class OperationContext {
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
             _logger.LogWarning("Could not record an outcome for operation {OperationId}: {ErrorMessage}", OperationId, error.Message);
         }
+    }
+
+    /// <summary>
+    /// Settles this update's retries from the outcomes recorded so far, once: later calls return the first answer. Work that
+    /// tells the user whether a tracker will be retried calls it after its update finished and before it says so; the runner
+    /// calls it after any other update that finished. Never call it for an update that stopped early.
+    /// </summary>
+    /// <returns>The trackers the retry queue will try again; empty when the operation is never retried.</returns>
+    public IReadOnlySet<ApiName> SettleRetries() {
+        lock (_retryLock)
+            return _retrying ??= _settleRetries?.Invoke(Outcomes) ?? new HashSet<ApiName>();
+    }
+
+    /// <summary>Settles with no retries: for work that stopped early yet returns normally, and says nothing will be retried.</summary>
+    public void ForgoRetries() {
+        lock (_retryLock)
+            _retrying ??= new HashSet<ApiName>();
     }
 
     public void ReportProgress(int done, int? total) {

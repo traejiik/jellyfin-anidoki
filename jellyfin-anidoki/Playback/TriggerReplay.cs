@@ -55,12 +55,17 @@ public sealed class TriggerReplay(
             ClientOverride = ClientOverride,
             OnlyProvider = only
         };
+        bool finished = false;
         try {
             await pipeline.Run(item, userId, true, collector, source, operation.CancellationToken);
+            finished = true;
         } finally {
+            // A retry's message says whether another was queued, so the last one never promises more.
+            if (finished)
+                collector.NoteRetries(operation.SettleRetries());
             if (collector.HasConfirmedChange)
                 manualMarks?.Supersede(userId, item.Id);
-            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, notification, collector, isRetry: only != null));
+            discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, notification, collector));
         }
     }
 }
