@@ -24,10 +24,16 @@ public static class AniDokiLogFile {
     /// </summary>
     private const string AttachedKey = "jellyfin_anidoki.LogFile.Folder";
 
+    /// <summary>The DLL of the load that last attached, so a reload of the same DLL is told from a second copy.</summary>
+    private const string LocationKey = "jellyfin_anidoki.LogFile.Location";
+
+    /// <summary>The level switch the attached wrapper reads, so a later load's admin setting still reaches the file.</summary>
+    private const string LevelKey = "jellyfin_anidoki.LogFile.Level";
+
     private static readonly object Gate = new();
 
     /// <summary>The file's lowest level: Debug, or Information while the admin has debug lines switched off.</summary>
-    private static readonly LoggingLevelSwitch FileLevel = new(LogEventLevel.Debug);
+    private static LoggingLevelSwitch FileLevel = new(LogEventLevel.Debug);
 
     /// <summary>The folder the file is written to, or null when it could not be set up (Jellyfin's log still has every line).</summary>
     public static string? Folder { get; private set; }
@@ -47,11 +53,20 @@ public static class AniDokiLogFile {
             AppDomain domain = AppDomain.CurrentDomain;
             // Another load's gate is not this one; the AppDomain lock is the one both share.
             lock (domain) {
+                string own = typeof(AniDokiLogFile).Assembly.Location;
                 if (domain.GetData(AttachedKey) is string attached) {
-                    // Another copy of AniDōki already writes the file; its wrapper takes this copy's lines too.
+                    // An earlier load already writes the file; its wrapper takes this load's lines too, and reads the
+                    // level switch it was given, so this load takes that switch over.
                     Folder = attached;
-                    Log.Logger.ForContext(Constants.SourceContextPropertyName, typeof(AniDokiLogFile).FullName)
-                        .Warning("A second copy of AniDoki was loaded; remove older AniDoki folders from Jellyfin's plugins folder and restart Jellyfin");
+                    if (domain.GetData(LevelKey) is LoggingLevelSwitch shared)
+                        FileLevel = shared;
+                    string? earlier = domain.GetData(LocationKey) as string;
+                    domain.SetData(LocationKey, own);
+                    var logger = Log.Logger.ForContext(Constants.SourceContextPropertyName, typeof(AniDokiLogFile).FullName);
+                    if (IsSecondCopy(earlier, own, File.Exists))
+                        logger.Warning("A second copy of AniDoki was loaded from {Path}; remove older AniDoki folders from Jellyfin's plugins folder and restart Jellyfin", earlier);
+                    else
+                        logger.Debug("AniDoki was loaded again, as Jellyfin restarted without leaving its process; the log file carries on");
                     return;
                 }
                 string? folder = Environment.GetEnvironmentVariable("JELLYFIN_LOG_DIR");
@@ -59,10 +74,20 @@ public static class AniDokiLogFile {
                     return;
                 Log.Logger = Wrap(Log.Logger, folder, FileLevel);
                 domain.SetData(AttachedKey, folder);
+                domain.SetData(LocationKey, own);
+                domain.SetData(LevelKey, FileLevel);
                 Folder = folder;
             }
         }
     }
+
+    /// <summary>
+    /// True when the earlier load came from another DLL that is still installed. Jellyfin restarts without leaving its
+    /// process, so it loads the same DLL again (same path), or after an update a new folder whose old one is gone; only an
+    /// old folder left in place is a second copy. An earlier load that recorded no path is taken as a restart.
+    /// </summary>
+    internal static bool IsSecondCopy(string? earlier, string own, Func<string, bool> exists) =>
+        !string.IsNullOrEmpty(earlier) && !string.Equals(earlier, own, StringComparison.Ordinal) && exists(earlier);
 
     /// <summary>
     /// A logger that hands every event to <paramref name="jellyfin"/> and also writes AniDōki's events at

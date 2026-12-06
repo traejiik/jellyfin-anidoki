@@ -129,4 +129,13 @@ public class AniDokiLogFileTests {
 
         Assert.That(_jellyfin.Disposed, Is.True, "Jellyfin closes only the wrapper at shutdown; its own sinks must still flush");
     }
+
+    private const string Current = "/config/plugins/AniDoki_2.4.0.0/jellyfin-anidoki.dll";
+
+    [TestCase(Current, true, false, TestName = "A restart reloads the same DLL, which is no second copy")]
+    [TestCase("/config/plugins/AniDoki_2.3.0.0/jellyfin-anidoki.dll", false, false, TestName = "An update's old folder is gone, so it is no second copy")]
+    [TestCase(null, true, false, TestName = "A load that recorded no path counts as a restart")]
+    [TestCase("/config/plugins/AniDoki_2.3.0.0/jellyfin-anidoki.dll", true, true, TestName = "An old folder still installed is a second copy")]
+    public void ASecondCopyIsOnlyAnotherInstalledDll(string? earlier, bool earlierExists, bool expected) =>
+        Assert.That(AniDokiLogFile.IsSecondCopy(earlier, Current, _ => earlierExists), Is.EqualTo(expected));
 }
