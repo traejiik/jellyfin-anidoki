@@ -198,7 +198,7 @@ test('an attention toast links to tracking settings only with user pages on',asy
  }
 });
 test('a named failure shows its note under the result',async()=>{
- const {env,runtime}=await showAttention([{...missed,kind:'Failed',step:'transient',targetTitle:'Second season'}],{userPages:true});
+ const {env,runtime}=await showAttention([{...missed,kind:'Failed',step:'transient',targetTitle:'Second season',retrying:true}],{userPages:true});
  assert.deepEqual(elements(env.doc.body).filter(e=>e.className==='doki-toast-line-sub').map(e=>e.textContent),['Update failed','Will retry automatically.']);
  assert.equal(links(env).length,0,'a failure that retries needs no settings');runtime.dispose();
 });

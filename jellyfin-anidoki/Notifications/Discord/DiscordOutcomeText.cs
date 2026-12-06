@@ -36,11 +36,11 @@ internal static class DiscordOutcomeText {
         _ => "No matching entry found"
     };
 
-    /// <summary>What happens next after a failed original update.</summary>
+    /// <summary>What happens next after a failed update: as the retry queue decided, never guessed from the step.</summary>
     internal static string FailureNote(ProviderWriteOutcome outcome) {
         if (outcome.Step == SignInStep)
             return $"Sign in to {ProviderName(outcome.Provider)} again.";
-        return RetryQueue.Retries(outcome) ? "Will retry automatically." : "Not retried automatically.";
+        return outcome.Retrying ? "Will retry automatically." : "Not retried automatically.";
     }
 
     internal static string Result(ProviderWriteOutcome outcome, bool isMovie) {
@@ -74,11 +74,10 @@ internal static class DiscordOutcomeText {
     }
 
     /// <summary>One result: the outcome on its own line, with the entry it applied to and a failure's note as Discord subtext below it.</summary>
-    /// <param name="isRetry">Leaves out the promise of another retry, since this one may have been the last.</param>
-    internal static string Line(ProviderWriteOutcome outcome, string showTitle, bool isMovie, bool isRetry = false) {
+    internal static string Line(ProviderWriteOutcome outcome, string showTitle, bool isMovie) {
         var named = !string.IsNullOrWhiteSpace(outcome.TargetTitle) &&
             !string.Equals(outcome.TargetTitle, showTitle, StringComparison.OrdinalIgnoreCase);
-        var noted = outcome.Kind == OutcomeKind.Failed && !(isRetry && RetryQueue.Retries(outcome));
+        var noted = outcome.Kind == OutcomeKind.Failed;
         return Result(outcome, isMovie) +
             (named ? "\n-# " + DiscordEmbedBuilder.Escape(Shorten(outcome.TargetTitle, 100)) : "") +
             (noted ? "\n-# " + FailureNote(outcome) : "");

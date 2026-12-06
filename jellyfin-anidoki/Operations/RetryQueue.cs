@@ -47,8 +47,11 @@ public sealed class RetryQueue(AniDokiDatabase database, TimeProvider clock, Fun
     /// <summary>How long a running retry is held back; one cut off by a restart runs again after it, at the same attempt.</summary>
     public static readonly TimeSpan LeaseTime = TimeSpan.FromMinutes(30);
 
-    /// <summary>Whether an original update that ended this way is tried again; the toast, the manual card and Discord say so.</summary>
-    internal static bool Retries(ProviderWriteOutcome outcome) =>
+    /// <summary>
+    /// Whether a failure like this may be tried again. Messages read the queue's decision instead
+    /// (<see cref="ProviderWriteOutcome.Retrying"/>): an operation that stopped early, or a last attempt, queues nothing.
+    /// </summary>
+    private static bool Retries(ProviderWriteOutcome outcome) =>
         outcome is { Kind: OutcomeKind.Failed, Step: "rate-limited" or "transient" };
 
     /// <summary>

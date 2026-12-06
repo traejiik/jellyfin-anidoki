@@ -119,13 +119,18 @@ test('unresolved lines say why',()=>{
   ['sequel-fetch-failed',"Couldn't read the next season"],['no-title-match','No matching entry found'],[undefined,'No matching entry found']])
   assert.equal(rows(only(missed('AniList','Unresolved','resolve',{reason})))[0][2],text);
 });
-test('failed lines say whether AniDōki retries',()=>{
- for(const [step,note] of [['rate-limited','Will retry automatically.'],['transient','Will retry automatically.'],
-  ['unauthorized','Sign in to MyAnimeList again.'],['rejected','Not retried automatically.']])
-  assert.equal(only(missed('Mal','Failed',step)).lines[0].entries[0].note,note);
+test('failed lines say whether the retry queue took them, not what the step suggests',()=>{
+ for(const [step,retrying,note] of [['rate-limited',true,'Will retry automatically.'],['transient',true,'Will retry automatically.'],
+  ['transient',false,'Not retried automatically.'],['rate-limited',undefined,'Not retried automatically.'],
+  ['unauthorized',true,'Sign in to MyAnimeList again.'],['rejected',false,'Not retried automatically.']])
+  assert.equal(only(missed('Mal','Failed',step,{retrying})).lines[0].entries[0].note,note,`${step} ${retrying}`);
+});
+test("one tracker's failures read alike when its retry covers them all",()=>{
+ const p=only(missed('Kitsu','Failed','transient',{targetId:'1',retrying:true}),missed('Kitsu','Failed','rejected',{targetId:'2',targetTitle:'Second season',retrying:true}));
+ assert.deepEqual(p.lines[0].entries.map(entry=>entry.note),['Will retry automatically.','Will retry automatically.']);
 });
 test('a named entry keeps its failure note',()=>{
- const [entry]=only(missed('AniList','Failed','transient',{targetTitle:'Second season'})).lines[0].entries;
+ const [entry]=only(missed('AniList','Failed','transient',{targetTitle:'Second season',retrying:true})).lines[0].entries;
  assert.equal(entry.entry,'Second season');assert.equal(entry.text,'Update failed');assert.equal(entry.note,'Will retry automatically.');
 });
 test('the settings link follows the results',()=>{

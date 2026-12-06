@@ -130,8 +130,10 @@ test('finished cards word their results as the playback toast does',()=>{
 });
 test('a partial card says what happens to its failure in the failed line',()=>{
  const p=buildManualMarkPresentation({state:'Partial',outcomes:[{provider:'AniList',targetId:'1',kind:'Confirmed',progress:7,status:'Watching',meaningfulChange:true},
-  {provider:'Kitsu',targetId:'2',kind:'Failed',step:'transient'}]});
+  {provider:'Kitsu',targetId:'2',kind:'Failed',step:'transient',retrying:true}]});
  assert.equal(p.lines[1].entries[0].note,'Will retry automatically.');
+ const stopped=buildManualMarkPresentation({state:'Partial',outcomes:[{provider:'Kitsu',targetId:'2',kind:'Failed',step:'transient'}]});
+ assert.equal(stopped.lines[0].entries[0].note,'Not retried automatically.','nothing was queued');
 });
 test('the card offers Undo for its undoable writes and Edit progress once it has results',()=>{
  const write={provider:'AniList',targetId:'1',kind:'Confirmed',progress:7,status:'Watching',meaningfulChange:true,undoable:true};

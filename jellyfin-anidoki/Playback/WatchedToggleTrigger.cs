@@ -126,9 +126,13 @@ public sealed class WatchedToggleTrigger(
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, delayer) {
             WatchState = watchState
         };
+        bool finished = false;
         try {
             await pipeline.Run(item, userId, true, collector, SyncUpdateSource.LegacyManual, operation.CancellationToken);
+            finished = true;
         } finally {
+            if (finished)
+                collector.NoteRetries(operation.SettleRetries());
             discord?.Enqueue(SyncOperationSummary.Capture(item, userId, operation.OperationId, SyncNotificationTrigger.LegacyManual, collector));
         }
     }

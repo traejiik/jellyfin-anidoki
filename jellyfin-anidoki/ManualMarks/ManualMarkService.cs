@@ -46,6 +46,7 @@ public sealed class ManualMarkService(ManualMarkStore store, IUserManager users,
             operation.CancellationToken.ThrowIfCancellationRequested();
             var updater = new SyncPipeline(library, loggers, context, host, clients, arm, animeList, cache, new Delayer()) { WatchState = new Matching.JellyfinSeasonWatchState(users, data) };
             await updater.Run(item, request.UserId, true, collector, SyncUpdateSource.ConfirmedManual, operation.CancellationToken);
+            collector.NoteRetries(operation.SettleRetries());
             discord.Enqueue(SyncOperationSummary.Capture(item, request.UserId, operationId, SyncNotificationTrigger.ConfirmedManual, collector));
             var outcomes = collector.Outcomes;
             var hasChange = collector.HasConfirmedChange;
@@ -58,6 +59,8 @@ public sealed class ManualMarkService(ManualMarkStore store, IUserManager users,
                 request.UserId, "", request.SourceItemId, request.SourceTitle, request.SourceEpisode, false, outcomes));
             store.Complete(operationId, state, presentation.Outcomes, ManualMarkReasons.For(state, outcomes));
         } catch (Exception) {
+            // The card says it will not be retried; this keeps the runner, which sees a normal return, from retrying it.
+            operation.ForgoRetries();
             if (collector.HasConfirmedChange && sourceItem != null)
                 discord.Enqueue(SyncOperationSummary.Capture(sourceItem, request.UserId, operationId, SyncNotificationTrigger.ConfirmedManual, collector));
             var outcomes = PublicNotificationEvent.From(new(Guid.NewGuid(), operationId, 0, request.CreatedUtc,
