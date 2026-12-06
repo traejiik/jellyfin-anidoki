@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/traejiik/jellyfin-anidoki/development/docs/assets/branding/anidoki-card.png",
     "versions": [
       {
+        "version": "2.3.1.0",
+        "targetAbi": "12.4.0.0",
+        "changelog": "## What's Changed\n### Fixes\n* Stop the false second-copy warning after a restart, and log when playback updates trackers by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/124\n* Say \"Will retry\" only when a retry is queued, hide settings links that lead nowhere, and stop old settings pages from saving by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/125\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.3.0...v2.3.1",
+        "timestamp": "2026-12-06T09:53:16Z",
+        "checksum": "bc79aa633dea68a24b6935afbbe79477",
+        "sourceUrl": "https://github.com/traejiik/jellyfin-anidoki/releases/download/v2.3.1/anidoki_2.3.1.0.zip"
+      },
+      {
         "version": "2.3.0.0",
         "targetAbi": "12.4.0.0",
         "changelog": "## What's Changed\n### Features\n* Show page sections as underline tabs and stack settings on phones by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/118\n* Show a toast when a tracker was not updated by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/119\n* Undo a tracker update or edit progress from the toast by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/120\n* Send Discord only when Jellyfin could not show the result by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/121\n### Documentation\n* Describe Phase 7's toasts, Undo and Discord choice by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/122\n### Other changes\n* Rework Sync notifications and actions by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/123\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.2.0...v2.3.0",
