@@ -1120,6 +1120,27 @@ test('the Settings gear removes the popup parameter before navigating', async ()
     popup.dispose();
 });
 
+test('the header settings link shows only when the view says the settings page has a route', async () => {
+    for (const [available, hidden] of [[true, false], [false, true]]) {
+        const env = setup({ routes: { 'progress/series/': () => ({ body: seriesView({ matchesLinkAvailable: available }) }) } });
+        const popup = await openPopup(env);
+        assert.equal(dialog(env.doc).querySelector('.doki-popup-settings').hidden, hidden, `matchesLinkAvailable ${available}`);
+        popup.dispose();
+    }
+});
+
+test('Your anime shows the settings link only when its view allows it', async () => {
+    for (const [available, hidden] of [[true, false], [false, true], [undefined, true]]) {
+        const env = setup({ href: 'http://jf/web/#/home', routes: { '/library': () => ({ body: { ...libraryView(), settingsLinkAvailable: available } }) } });
+        const { label } = pluginPagesLink(env.doc);
+        const runtime = startProgressPopup(env.win, env.doc);
+        assert.equal(activateMenuLink(env.doc, label), true);
+        await flush();
+        assert.equal(dialog(env.doc).querySelector('.doki-popup-settings').hidden, hidden, `settingsLinkAvailable ${available}`);
+        runtime.dispose();
+    }
+});
+
 test('the popup makes the Jellyfin background inert until it closes', async () => {
     const env = setup();
     const root = env.doc.createElement('div');

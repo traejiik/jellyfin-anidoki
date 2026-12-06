@@ -105,7 +105,7 @@ Under the results, a toast offers up to three actions:
 
 - **Undo** puts a tracker back where it was before this update.
 - **Edit progress** opens the [progress popup](#progress-popup) for the item you played. It needs the administrator's user authentication pages.
-- **Tracking settings** opens your settings.
+- **Tracking settings** opens your settings. It appears only when your settings page can open, which needs Plugin Pages; the progress popup's settings links follow the same rule.
 
 Undo is offered only for a change AniDōki made, and only from the toast or card that showed it. It has these limits:
 

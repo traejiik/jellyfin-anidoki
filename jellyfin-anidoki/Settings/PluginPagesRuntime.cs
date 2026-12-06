@@ -6,6 +6,10 @@ using System.Runtime.Loader;
 namespace jellyfin_anidoki.Settings;
 
 internal static class PluginPagesRuntime {
+    /// <summary>The Plugin Pages assembly when Jellyfin loaded it, or null when Plugin Pages is not installed.</summary>
+    internal static Assembly? Find() =>
+        AssemblyLoadContext.All.SelectMany(context => context.Assemblies).FirstOrDefault(assembly => assembly.FullName?.Contains("Jellyfin.Plugin.PluginPages") ?? false);
+
     internal static void RemovePage(string id) {
         var interfaceType = AssemblyLoadContext.All.SelectMany(context => context.Assemblies)
             .Distinct()

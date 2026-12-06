@@ -60,6 +60,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     background: rgb(16 16 16 / .62); color: #fff; cursor: pointer; backdrop-filter: blur(8px); text-decoration: none;
 }
 .anidoki .doki-popup-chip:hover { background: rgb(16 16 16 / .8); }
+.anidoki .doki-popup-chip[hidden] { display: none; }
 .anidoki .doki-popup-actions .doki-popup-chip { color: #fff; }
 .anidoki .doki-popup-chip-icon {
     width: 20px; height: 20px; background: currentColor;

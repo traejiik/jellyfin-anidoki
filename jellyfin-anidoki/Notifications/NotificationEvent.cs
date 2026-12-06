@@ -65,7 +65,12 @@ public sealed record NotificationReadResponse(
     [JsonPropertyName("displaySeconds")]
     public int DisplaySeconds { get; init; } = Settings.MessageTiming.DefaultNotificationSeconds;
 
-    /// <summary>Whether the viewer has a tracking settings page, so a toast or manual card may link to it.</summary>
+    /// <summary>Whether user pages are on, so a toast or manual card may open the progress popup (Edit progress).</summary>
     [JsonPropertyName("userPages")]
     public bool UserPages { get; init; }
+
+    /// <summary>Whether the viewer's tracking settings page has a route (<see cref="Settings.UserPages.Available"/>), so a toast
+    /// or manual card may link to it.</summary>
+    [JsonPropertyName("settingsPage")]
+    public bool SettingsPage { get; init; }
 }

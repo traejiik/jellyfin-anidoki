@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Runtime.Loader;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using MediaBrowser.Common.Configuration;
@@ -181,7 +180,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
         }
 
         if (!pages.OfType<JsonObject>().Any(IsOwnPage)) {
-            Assembly? pluginPagesAssembly = AssemblyLoadContext.All.SelectMany(x => x.Assemblies).FirstOrDefault(x => x.FullName?.Contains("Jellyfin.Plugin.PluginPages") ?? false);
+            Assembly? pluginPagesAssembly = PluginPagesRuntime.Find();
 
             Version earliestVersionWithSubUrls = new Version("2.4.1.0");
             bool supportsSubUrls = pluginPagesAssembly != null && pluginPagesAssembly.GetName().Version >= earliestVersionWithSubUrls;

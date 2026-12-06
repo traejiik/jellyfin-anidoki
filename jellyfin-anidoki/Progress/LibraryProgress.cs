@@ -45,7 +45,11 @@ public sealed record LibraryProgressView(
     [property: JsonPropertyName("selectedProvider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName? SelectedProvider,
     [property: JsonPropertyName("rows")] IReadOnlyList<LibraryProgressRow> Rows,
     [property: JsonPropertyName("statusCounts")] IReadOnlyList<LibraryStatusCount> StatusCounts,
-    [property: JsonPropertyName("notOnListCount")] int NotOnListCount);
+    [property: JsonPropertyName("notOnListCount")] int NotOnListCount) {
+    /// <summary>Whether the popup may link to the user's settings page (<see cref="Settings.UserPages.Available"/>).</summary>
+    [JsonPropertyName("settingsLinkAvailable")]
+    public bool SettingsLinkAvailable { get; init; }
+}
 
 public sealed class LibraryProgress(ProgressSources sources, IMatchTrackers trackers, TrackerLibraryCache lists,
     TimeProvider clock, ILogger<LibraryProgress> logger) {

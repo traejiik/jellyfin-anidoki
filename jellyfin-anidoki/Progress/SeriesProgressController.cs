@@ -31,7 +31,7 @@ public sealed class SeriesProgressController(SeriesProgressReader reader, EntryE
             return NotFound();
         if (Me() is not { } user)
             return Unauthorized();
-        SeriesViewContract? view = await reader.Read(itemId, user, ApplySavedMatches, ConfigHelper.UserPagesEnabled(), cancellationToken);
+        SeriesViewContract? view = await reader.Read(itemId, user, ApplySavedMatches, UserPages.Available, cancellationToken);
         return view == null ? NotFound() : Ok(view);
     }
 

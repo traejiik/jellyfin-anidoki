@@ -31,6 +31,8 @@ export function startProgressPopup(win = window, doc = document) {
     const lifetime = new AbortController(), signal = lifetime.signal;
     const availability = new Map(), links = [];
     let readCache = null, libraryJourney = null;
+    // Whether the user's settings page has a route (Plugin Pages installed), from the last view read: null until one says.
+    let settingsLinkAvailable = null;
     let popup = null, disposed = false, ready = false, bootTimer = null, bootAttempts = 0;
 
     const api = () => win.ApiClient;
@@ -467,6 +469,14 @@ export function startProgressPopup(win = window, doc = document) {
         }, { signal: current.controller.signal });
     }
 
+    /** Shows the header's settings link only once a view said the page has a route, so it never leads nowhere. */
+    function showSettingsLink(current, available) {
+        if (typeof available === 'boolean')
+            settingsLinkAvailable = available;
+        if (current.settingsLink)
+            current.settingsLink.hidden = settingsLinkAvailable !== true;
+    }
+
     function chip(tag, className, label, icon) {
         const element = tag === 'a' ? node('a', `doki-popup-chip ${className}`) : button(`doki-popup-chip ${className}`);
         element.setAttribute('aria-label', label);
@@ -507,6 +517,8 @@ export function startProgressPopup(win = window, doc = document) {
         const openOn = node('div', 'doki-popup-open-on');
         const settings = chip('a', 'doki-popup-settings', 'AniDōki settings', 'gear');
         bindSettingsLink(current, settings);
+        current.settingsLink = settings;
+        showSettingsLink(current);
         const closeButton = chip('button', 'doki-popup-close', 'Close', 'close');
         closeButton.addEventListener('click', () => close(), { signal });
         actions.append(openOn, settings, closeButton);
@@ -755,6 +767,7 @@ export function startProgressPopup(win = window, doc = document) {
         const revision = library.revision;
         if (reuse) {
             Object.assign(state, { view: snapshot.view, provider: snapshot.view.selectedProvider, busy: false, refreshing: false, error: null });
+            showSettingsLink(current, snapshot.view.settingsLinkAvailable);
             ui.render();
             if (restore)
                 ui.restoreFocus();
@@ -802,6 +815,7 @@ export function startProgressPopup(win = window, doc = document) {
                     library.results.set('', entry);
             }
             Object.assign(state, { view, provider: selected });
+            showSettingsLink(current, view.settingsLinkAvailable);
         } catch (error) {
             if (!isCurrent())
                 return;
@@ -927,6 +941,7 @@ export function startProgressPopup(win = window, doc = document) {
     /** Takes a fresh view: its rows, a row that still exists, and only the drafts that still differ from the trackers. */
     function adopt(current, view) {
         current.view = view;
+        showSettingsLink(current, view.matchesLinkAvailable);
         current.rows = buildRows(view);
         if (!current.rows.some(row => row.key === current.rowKey))
             current.rowKey = defaultRow(view, current.rows)?.key ?? null;
