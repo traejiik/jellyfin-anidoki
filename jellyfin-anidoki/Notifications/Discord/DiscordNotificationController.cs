@@ -19,6 +19,7 @@ public sealed class DiscordNotificationController(AuthenticatedSessionResolver r
     [HttpGet("settings")]
     public async Task<IActionResult> Read() { var caller = await Identity(); return caller.Identity == null ? Rejected(caller) : Ok(settings.Read(caller.Identity.UserId)); }
     [HttpPut("settings")]
+    [Settings.CurrentPage]
     public async Task<IActionResult> Save([FromBody] DiscordSettingsCommand command) {
         var caller = await Identity();
         if (caller.Identity == null)

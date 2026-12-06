@@ -252,6 +252,7 @@ public sealed class SettingsController : ControllerBase {
     [Authorize]
     [HttpPut]
     [Route("user/configuration")]
+    [CurrentPage]
     public ActionResult UpdateConfigurationUser(
         [FromQuery] Guid user,
         [FromBody] UserEditableConfig dto) {

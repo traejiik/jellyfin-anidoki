@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { errorMessage, json, request, safeExternalUrl } from '../../../jellyfin-anidoki/Web/CommonJs.js';
+import { errorMessage, json, pageBuild, request, safeExternalUrl } from '../../../jellyfin-anidoki/Web/CommonJs.js';
 
 test('JSON request errors show their message instead of serialized JSON', async () => {
     assert.equal(await errorMessage(Response.json('Check the address — then try again.', { status: 400 })), 'Check the address — then try again.');
@@ -43,4 +43,19 @@ test('failed mutation is reported without a retry', async t => {
     t.after(() => delete globalThis.ApiClient);
     await assert.rejects(request('AniDoki/user/configuration', { method: 'PUT', body: {} }), response => response.status === 403);
     assert.equal(calls, 1);
+});
+
+test('every request names the build its page was served with, and an outdated save says to reload', async t => {
+    const sent = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        sent.push(options.headers['X-AniDoki-Page']);
+        return new Response(JSON.stringify({ message: 'AniDōki was updated. Reload this page to see the new settings.', code: 'page-outdated' }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } });
+    });
+    globalThis.ApiClient = { getUrl: path => path, setRequestHeaders: () => {} };
+    t.after(() => delete globalThis.ApiClient);
+    const refused = await request('AniDoki/user/configuration', { method: 'PUT', body: {} }).catch(error => error);
+    assert.deepEqual(sent, [pageBuild]);
+    assert.equal(pageBuild, '__ANIDOKI_PAGE_BUILD__', 'the server fills in the build when it serves common.js');
+    assert.equal(await errorMessage(refused), 'AniDōki was updated. Reload this page to see the new settings.');
 });

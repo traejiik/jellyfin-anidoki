@@ -519,6 +519,8 @@ export default function (view) {
             const expiry = draft.authenticationLinkExpireTimeMinutes;
             if (expiry !== baseline.authenticationLinkExpireTimeMinutes && (!Number.isSafeInteger(expiry) || expiry < 1)) throw new Error('Authentication expiry must be a positive whole number of minutes.');
             await guard(async () => {
+                // Jellyfin's own route saves the configuration, so ask first whether this page is the server's build.
+                await common.request('AniDoki/page/check', { method: 'POST', signal });
                 await common.json(`AniDoki/callbackPreview?address=${encodeURIComponent(draft.callbackUrl ?? '')}`, { signal });
                 const latest = await ApiClient.getPluginConfiguration(common.pluginId);
                 const merged = state.mergeChanges(latest, baseline, draft);
