@@ -69,7 +69,7 @@ export default function renderHistory(container, { load, own = true, userName, r
     };
     const rowFor = entry => {
         const item = historyRow(entry);
-        const row = common.element('tr');
+        const row = common.element('tr'); row.dataset.operation = entry.operationId;
         const episode = common.element('td', 'doki-update-episode');
         const who = userName ? userName(entry.userId) : '';
         episode.append(common.element('span', 'doki-update-meta', [item.when, who, item.trigger].filter(Boolean).join(' · ')));
@@ -86,7 +86,12 @@ export default function renderHistory(container, { load, own = true, userName, r
             if (!retry && !undoable) return;
             const provider = entry.results[index]?.provider;
             const notes = common.element('span', 'doki-update-notes'); result.append(notes);
-            tools.append(retry ? retryAction(line.retryId, provider, notes) : undoAction(line.undo, provider, notes, !Number.isInteger(entry.episode)));
+            if (retry) { tools.append(retryAction(line.retryId, provider, notes, entry.operationId)); return; }
+            // An undo this page ran (or is running) keeps its result when the row is drawn again, and is not offered twice.
+            const key = `${line.undo.operationId}:${provider}`;
+            undoNotes.set(key, notes);
+            if (undone.has(key)) notes.append(noteFor(undone.get(key)));
+            else if (!undoing.has(key)) tools.append(undoAction(line.undo, provider, key, !Number.isInteger(entry.episode)));
         });
         row.append(episode);
         if (userName) row.append(common.element('td', 'doki-update-user', who));
@@ -97,36 +102,56 @@ export default function renderHistory(container, { load, own = true, userName, r
         }
         return row;
     };
+    // Undo results by `${operationId}:${provider}`: the message once finished, whether one is running, and the line's current
+    // notes, so a row drawn again (Retry now on another line, paging back) shows them instead of offering Undo again.
+    const undone = new Map(), undoing = new Set(), undoNotes = new Map();
+    const noteFor = message => {
+        const node = common.element('span', 'doki-update-line', message.text); node.dataset.tone = message.tone;
+        return node;
+    };
+    const sizeActions = rows => table.style?.setProperty('--doki-action-count', String(Math.max(1, ...rows.map(row => Number(row.dataset.actions ?? 0)))));
+    // Draws one entry again from a fresh page read, leaving every other row (and its results and focus) alone.
+    const refreshRow = async operationId => {
+        let page;
+        try { page = await load(offset, pageSize); } catch { return; }
+        if (signal.aborted) return;
+        const fresh = page.entries.find(each => each.operationId === operationId);
+        const old = [...body.children].find(row => row.dataset.operation === operationId);
+        if (!fresh || !old) { await show(offset); return; }
+        old.replaceWith(rowFor(fresh));
+        sizeActions([...body.children]);
+    };
     // An action in the Actions column: an icon named by a delayed tooltip, with what came of it under the tracker's line.
     // The icon is never moved or disabled while it has focus (aria-disabled instead), so a keyboard user keeps their place.
     // run(step) does the work; step.finish(message) ends the action (the icon goes and the message takes its focus),
-    // step.again(message) keeps the icon to try again, step.say(text) speaks without ending it.
+    // step.again(message) keeps the icon to try again, step.say(text) speaks without ending it. notes is the line's notes,
+    // or a function giving its current ones when the row may be drawn again meanwhile.
     const iconAction = (icon, label, notes, run) => {
         const button = common.element('button', 'doki-icon-action'); button.type = 'button'; button.dataset.icon = icon;
         button.setAttribute('aria-label', label);
         const tip = common.element('span', 'doki-icon-tip', label); tip.setAttribute('aria-hidden', 'true'); button.append(tip);
-        const note = message => {
-            const node = common.element('span', 'doki-update-line', message.text); node.dataset.tone = message.tone;
-            return node;
-        };
+        const note = noteFor, lines = () => typeof notes === 'function' ? notes() : notes;
         let sending = false;
         const step = {
             say: text => { spoken.textContent = text; },
             finish: message => {
                 button.removeAttribute('aria-busy');
+                // Focus follows only if the icon still has it: an undo can answer long after the user moved on.
+                const had = (button.ownerDocument ?? globalThis.document)?.activeElement === button;
                 const node = note(message); node.setAttribute('tabindex', '-1');
-                notes.replaceChildren(node); button.remove(); node.focus?.();
+                lines()?.replaceChildren(node); button.remove();
+                if (had) node.focus?.();
                 spoken.textContent = message.spoken;
             },
             again: message => {
                 sending = false; button.removeAttribute('aria-busy'); button.removeAttribute('aria-disabled');
-                notes.replaceChildren(note(message)); spoken.textContent = message.spoken;
+                lines()?.replaceChildren(note(message)); spoken.textContent = message.spoken;
             }
         };
         button.addEventListener('click', async () => {
             if (sending) return;
             sending = true; button.setAttribute('aria-disabled', 'true'); button.setAttribute('aria-busy', 'true');
-            notes.replaceChildren();
+            lines()?.replaceChildren();
             await run(step);
         }, { signal });
         return button;
@@ -143,8 +168,8 @@ export default function renderHistory(container, { load, own = true, userName, r
         return null;
     };
     const refusalOf = async error => error?.status === 409 ? await error.json().catch(() => null) : null;
-    // Retry now (Phase 8 D9): runs the queued retry, then shows the page again once it finished.
-    const retryAction = (retryId, provider, notes) => iconAction('retry', retryNowLabel(provider), notes, async step => {
+    // Retry now (Phase 8 D9): runs the queued retry, then draws its entry again once it finished.
+    const retryAction = (retryId, provider, notes, entryId) => iconAction('retry', retryNowLabel(provider), notes, async step => {
         let operationId;
         try {
             ({ operationId } = await runRetry(retryId));
@@ -152,7 +177,7 @@ export default function renderHistory(container, { load, own = true, userName, r
             if (signal.aborted) return;
             const refusal = await refusalOf(error);
             const message = retryNowMessage(refusal?.reason ?? 'failed', provider, { untilUtc: refusal?.untilUtc });
-            if (message.reload) { await show(offset); if (!signal.aborted) step.say(message.spoken); return; }
+            if (message.reload) { await refreshRow(entryId); if (!signal.aborted) step.say(message.spoken); return; }
             // A refusal ends the action; a failure keeps the icon to try again.
             if (['running', 'rate-limited'].includes(refusal?.reason)) step.finish(message);
             else step.again(message);
@@ -161,32 +186,36 @@ export default function renderHistory(container, { load, own = true, userName, r
         if (signal.aborted) return;
         step.finish(retryNowMessage('started', provider));
         if (await poll(() => watch(operationId), operation => !['Queued', 'Running'].includes(operation.state))) {
-            await show(offset);
+            await refreshRow(entryId);
             if (!signal.aborted) step.say(historyUpdated);
         }
     });
     // Undo (Phase 8 D10): the toast's undo of this tracker's writes in that update, shown under the line. No reload,
     // which would offer Undo again on the same line.
-    const undoAction = (reference, provider, notes, isMovie) => iconAction('undo', undoLabel(provider), notes, async step => {
+    const undoAction = (reference, provider, key, isMovie) => iconAction('undo', undoLabel(provider), () => undoNotes.get(key), async step => {
         const targets = reference.targets.map(targetId => ({ provider, targetId }));
+        const done = message => { undone.set(key, message); undoing.delete(key); step.finish(message); };
+        undoing.add(key);
         let started;
         try {
             started = await undo(reference.operationId, targets);
         } catch (error) {
             if (signal.aborted) return;
             const refusal = await refusalOf(error);
-            if (refusal?.reason) step.finish(undoMessage({ refused: refusal.reason }, provider));
-            else step.again(undoMessage({ refused: 'failed' }, provider));
+            if (refusal?.reason) done(undoMessage({ refused: refusal.reason }, provider));
+            else { undoing.delete(key); step.again(undoMessage({ refused: 'failed' }, provider)); }
             return;
         }
         if (signal.aborted) return;
         step.say(undoingSpoken(provider));
         const outcome = await poll(() => undoResult(started.operationId), answer => answer.finished);
         if (signal.aborted) return;
-        // A target the undo never answered for could not be undone, as in the toast.
-        const results = targets.map(target => outcome?.results?.find(each => each.provider === provider && each.entryId === target.targetId)?.result ?? 'Refused');
+        // Still running when History stopped waiting (it queues behind the user's other updates): it may yet take effect.
+        // Once finished, a target the undo never answered for could not be undone, as in the toast.
+        const results = targets.map(target => !outcome?.finished ? 'Unconfirmed'
+            : outcome.results?.find(each => each.provider === provider && each.entryId === target.targetId)?.result ?? 'Refused');
         const restored = started.restored?.find(each => each.provider === provider);
-        step.finish(undoMessage({ results }, provider, { restored, isMovie }));
+        done(undoMessage({ results }, provider, { restored, isMovie }));
     });
     const failure = async error => {
         if (error?.status === 503) {
@@ -208,8 +237,7 @@ export default function renderHistory(container, { load, own = true, userName, r
                 const shown = page.entries.map(rowFor);
                 body.replaceChildren(...shown);
                 // The Actions column is as wide as the busiest row on the page, so a row's icons sit side by side.
-                const most = Math.max(1, ...shown.map(row => Number(row.dataset.actions ?? 0)));
-                table.style?.setProperty('--doki-action-count', String(most));
+                sizeActions(shown);
             }
             pager.hidden = offset === 0 && !page.more;
             previous.disabled = offset === 0; next.disabled = !page.more;
