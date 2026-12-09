@@ -166,4 +166,77 @@ public class RetryWorkerTests {
         Assert.That(worker.RunDue(), Is.Zero, "the lease holds it back");
         await _runner.Drain();
     }
+
+    // Retry now (Phase 8 D9)
+
+    [Test]
+    public async Task RunNowStartsTheRetryAtOnceWithTheSameAttempt() {
+        await PlayWithAniListDown();
+        var row = _retries.ForUser(_user).Single();
+        Assert.That(row.Attempt, Is.EqualTo(1));
+
+        var run = Worker().RunNow(row.Id, _user);
+        await _runner.Drain();
+
+        var retry = _store.ReadForUser(_user).Single(view => view.Kind == OperationKind.Retry);
+        Assert.That(run, Is.EqualTo(new RetryRun.Started(retry.OperationId)));
+        Assert.That(retry.RetryAttempt, Is.EqualTo(1), "a try that ran early is not an extra try");
+        Assert.That(retry.State, Is.EqualTo(OperationState.Succeeded));
+        Assert.That(_harness.Tracker(ApiName.AniList).Writes.Single().Progress, Is.EqualTo(5));
+        Assert.That(_retries.ForUser(_user), Is.Empty);
+    }
+
+    [Test]
+    public async Task ARunNowThatFailsAgainSchedulesTheNextBackoffFromNow() {
+        await PlayWithAniListDown();
+        _harness.Tracker(ApiName.AniList).ReadFailure = TrackerFailureKind.Transient;
+        _clock.Now = Start.AddSeconds(30);
+
+        Assert.That(Worker().RunNow(_retries.ForUser(_user).Single().Id, _user), Is.InstanceOf<RetryRun.Started>());
+        await _runner.Drain();
+
+        var row = _retries.ForUser(_user).Single();
+        Assert.That(row.Attempt, Is.EqualTo(2));
+        Assert.That(row.DueUtc, Is.EqualTo(_clock.Now + RetryQueue.Backoff[1]));
+    }
+
+    [Test]
+    public async Task RunNowAfterATickLeasedTheRowSaysRunning() {
+        await PlayWithAniListDown();
+        Guid id = _retries.ForUser(_user).Single().Id;
+        // Holds the user's queue, so the retry stays queued behind it.
+        var hold = new TaskCompletionSource();
+        _runner.Enqueue(_user, OperationKind.Playback, "Another Show · episode 1", _ => hold.Task);
+        var worker = Worker();
+        try {
+            Assert.That(worker.RunNow(id, _user), Is.InstanceOf<RetryRun.Started>());
+            // Past the row's own due time, inside the lease.
+            _clock.Now = Start.AddMinutes(5);
+            Assert.That(worker.RunDue(), Is.Zero, "the lease holds it back from the timer");
+            Assert.That(worker.RunNow(id, _user), Is.EqualTo(new RetryRun.Refused(RetryRun.Running)));
+        } finally {
+            hold.SetResult();
+        }
+        await _runner.Drain();
+        Assert.That(_store.ReadForUser(_user).Count(view => view.Kind == OperationKind.Retry), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task RunNowOnAnItemThatIsGoneRemovesTheRowAndSaysGone() {
+        await PlayWithAniListDown();
+        _harness.Library.Library.Setup(manager => manager.GetItemById(_episode.Id)).Returns((Episode?)null);
+
+        Assert.That(Worker().RunNow(_retries.ForUser(_user).Single().Id, _user), Is.EqualTo(new RetryRun.Refused(RetryRun.Gone)));
+
+        Assert.That(_retries.ForUser(_user), Is.Empty);
+        Assert.That(_store.ReadForUser(_user).Any(view => view.Kind == OperationKind.Retry), Is.False);
+    }
+
+    [Test]
+    public async Task RunNowPassesOnTheQueuesRefusals() {
+        await PlayWithAniListDown();
+
+        Assert.That(Worker().RunNow(_retries.ForUser(_user).Single().Id, Guid.NewGuid()), Is.InstanceOf<RetryRun.Forbidden>());
+        Assert.That(Worker().RunNow(Guid.NewGuid(), _user), Is.EqualTo(new RetryRun.Refused(RetryRun.Gone)));
+    }
 }

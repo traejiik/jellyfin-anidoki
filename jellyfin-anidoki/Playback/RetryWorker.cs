@@ -14,14 +14,15 @@ namespace jellyfin_anidoki.Playback;
 /// <summary>
 /// D6: at startup and every minute, runs the retries that are due. Each is a fresh <see cref="OperationKind.Retry"/> for one
 /// tracker, queued behind the user's other updates, that re-plans from the tracker's current state. Registered after
-/// <see cref="OperationRunner"/>.
+/// <see cref="OperationRunner"/>, as a singleton so Retry now (Phase 8 D9) reaches the same instance.
 /// </summary>
 public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, TriggerReplay replay, ILibraryManager libraryManager,
     ILogger<RetryWorker> logger) : IHostedService, IDisposable {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
     private Timer? _timer;
-    private int _running;
+    // One runner at a time: a tick skips while it is held, Retry now waits for it.
+    private readonly Lock _gate = new();
 
     /// <summary>The season an item belongs to, which a newer completion's retry replaces; a movie, or an item that is gone, is its own.</summary>
     public static string SeriesKey(ILibraryManager libraryManager, Guid itemId) => libraryManager.GetItemById(itemId) switch {
@@ -45,12 +46,12 @@ public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, Trig
     /// <summary>Starts every due retry. A tick that finds the last one still going does nothing.</summary>
     /// <returns>How many retries were started.</returns>
     internal int RunDue() {
-        if (Interlocked.Exchange(ref _running, 1) == 1)
+        if (!_gate.TryEnter())
             return 0;
         try {
             int started = 0;
             foreach (RetryRow row in retries.Due()) {
-                if (Start(row))
+                if (Start(row) is RetryRun.Started)
                     started++;
             }
             return started;
@@ -58,16 +59,34 @@ public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, Trig
             logger.LogWarning("Could not read the tracker retries that are due: {ErrorMessage}", error.Message);
             return 0;
         } finally {
-            Volatile.Write(ref _running, 0);
+            _gate.Exit();
         }
     }
 
-    private bool Start(RetryRow row) {
+    /// <summary>
+    /// Phase 8 D9: starts <paramref name="userId"/>'s retry <paramref name="retryId"/> at once, at the attempt it was going to
+    /// run, unless <see cref="RetryQueue.CheckRunNow"/> refuses it. Never returns <see cref="RetryRun.Ready"/>.
+    /// Throws <see cref="InvalidOperationException"/> or <see cref="SqliteException"/> when storage is unavailable.
+    /// </summary>
+    public RetryRun RunNow(Guid retryId, Guid userId) {
+        using (_gate.EnterScope()) {
+            RetryRun check = retries.CheckRunNow(retryId, userId);
+            if (check is not RetryRun.Ready ready)
+                return check;
+            RetryRun run = Start(ready.Row);
+            if (run is RetryRun.Started)
+                logger.LogInformation("({Provider}) Retry for {ItemName} was started early by the user", ready.Row.Provider,
+                    libraryManager.GetItemById(ready.Row.SourceItem)?.Name);
+            return run;
+        }
+    }
+
+    private RetryRun Start(RetryRow row) {
         BaseItem? item = libraryManager.GetItemById(row.SourceItem);
         if (item == null || SyncHelper.MediaShouldBeIgnored(item)) {
             retries.Remove(row.Id);
             logger.LogDebug("({Provider}) Dropped a retry, because its item is gone or ignored", row.Provider);
-            return false;
+            return new RetryRun.Refused(RetryRun.Gone);
         }
         Guid operationId = Guid.NewGuid();
         // Before enqueuing, so the next tick does not start it twice. The row read before the lease still names the
@@ -78,9 +97,9 @@ public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, Trig
             operation => replay.Run(item, row.UserId, row.Trigger, row.Provider, operation), operationId, retry: subject);
         if (handle == null) {
             logger.LogWarning("({Provider}) Retry for {ItemName} was not started because AniDoki storage is unavailable", row.Provider, item.Name);
-            return false;
+            return new RetryRun.Unavailable();
         }
         logger.LogDebug("({Provider}) Retrying {ItemName}, attempt {Attempt}", row.Provider, item.Name, row.Attempt);
-        return true;
+        return new RetryRun.Started(operationId);
     }
 }
