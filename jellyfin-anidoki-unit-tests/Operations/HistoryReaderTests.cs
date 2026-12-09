@@ -295,6 +295,23 @@ public class HistoryReaderTests {
         Assert.That(Only().Results.Single().Undo, Is.Null);
     }
 
+    [TestCase("planned_change")]
+    [TestCase("planned_against")]
+    public void AnUnreadableStoredWriteGetsNoUndoInsteadOfBreakingHistory(string column) {
+        Guid update = Recorded(OperationKind.Playback, null, null, Write("500"));
+        using (var connection = _database.Open()) {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"UPDATE operation_actions SET {column} = '{{\"Progress\": \"not a number\"' WHERE operation_id = $id";
+            command.Parameters.AddWithValue("$id", update.ToString("D"));
+            command.ExecuteNonQuery();
+        }
+
+        var line = Only().Results.Single();
+
+        Assert.That(line.Result, Is.EqualTo("Updated"));
+        Assert.That(line.Undo, Is.Null);
+    }
+
     private static bool SameUndo(HistoryUndo left, HistoryUndo right) => left.OperationId == right.OperationId && left.Targets.SequenceEqual(right.Targets);
 
     [Test]

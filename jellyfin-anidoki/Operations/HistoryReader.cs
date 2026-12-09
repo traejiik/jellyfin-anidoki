@@ -196,8 +196,8 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
                 bool undoable = outcome == nameof(OutcomeKind.Confirmed) && meaningful;
                 operation.Actions.Add(new Action(reader.GetString(1), outcome, reader.GetString(3), meaningful, reader.GetString(5),
                     undoable && !reader.IsDBNull(6) && Enum.TryParse(reader.GetString(6), out Status status) ? status : null,
-                    undoable && !reader.IsDBNull(7) ? ActionJson.Read<EntryChange>(reader.GetString(7)) : null,
-                    undoable && !reader.IsDBNull(8) ? ActionJson.Read<EntryState>(reader.GetString(8)) : null));
+                    undoable && !reader.IsDBNull(7) ? Stored<EntryChange>(reader.GetString(7)) : null,
+                    undoable && !reader.IsDBNull(8) ? Stored<EntryState>(reader.GetString(8)) : null));
             }
         }
         using (var command = connection.CreateCommand()) {
@@ -280,6 +280,15 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
             return (source, null);
         string number = source[(marker + EpisodeMarker.Length)..];
         return (source[..marker], int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int episode) ? episode : null);
+    }
+
+    /// <summary>A stored planned change or snapshot, or null when it cannot be read: that write just gets no Undo.</summary>
+    private static T? Stored<T>(string json) where T : class {
+        try {
+            return ActionJson.Read<T>(json);
+        } catch (System.Text.Json.JsonException) {
+            return null;
+        }
     }
 
     private static int Order(string provider) => Enum.TryParse(provider, out ApiName api) ? (int)api : int.MaxValue;
