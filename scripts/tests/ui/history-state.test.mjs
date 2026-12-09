@@ -101,7 +101,7 @@ test('Retry now says what happened, in the wording of the plan', () => {
     assert.deepEqual(retryNowMessage('started', 'AniList'), { text: 'Retrying now…', tone: 'muted', spoken: 'Retrying AniList now', reload: false });
     assert.deepEqual(retryNowMessage('running', 'Kitsu'), { text: 'Kitsu is already retrying.', tone: 'muted', spoken: 'Kitsu is already retrying.', reload: false });
     assert.deepEqual(retryNowMessage('rate-limited', 'AniList', { untilUtc: '2026-12-09T21:40:00Z', formatTime: at }),
-        { text: 'AniList is limiting requests until 9:40 PM. The retry runs then.', tone: 'attention', spoken: 'AniList is limiting requests until 9:40 PM. The retry runs then.', reload: false });
+        { text: 'AniList is limiting requests. The retry runs at 9:40 PM.', tone: 'attention', spoken: 'AniList is limiting requests. The retry runs at 9:40 PM.', reload: false });
     assert.deepEqual(retryNowMessage('gone', 'AniList'), { text: 'That retry already ran', tone: 'muted', spoken: 'That retry already ran', reload: true });
     const failed = { text: 'Could not start the retry. Check your connection to Jellyfin, then try again.', tone: 'attention',
         spoken: 'Could not start the retry. Check your connection to Jellyfin, then try again.', reload: false };

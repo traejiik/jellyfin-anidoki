@@ -325,4 +325,14 @@ public class RetryQueueTests {
         _rateLimitedUntil = Start.AddSeconds(-1);
         Assert.That(_queue.CheckRunNow(row.Id, _user), Is.InstanceOf<RetryRun.Ready>());
     }
+
+    [Test]
+    public void ARateLimitThatEndsBeforeTheRowIsDueNamesWhenTheRetryRuns() {
+        var row = PendingAfter(finished: true);
+        Assert.That(row.DueUtc, Is.EqualTo(Start.AddMinutes(2)));
+
+        _rateLimitedUntil = Start.AddMinutes(1);
+
+        Assert.That(_queue.CheckRunNow(row.Id, _user), Is.EqualTo(new RetryRun.Refused(RetryRun.RateLimited, Start.AddMinutes(2))));
+    }
 }

@@ -78,17 +78,26 @@ export default function renderHistory(container, { load, own = true, userName, r
         row.append(common.element('td', 'doki-update-trigger', item.trigger), common.element('td', 'doki-update-when', item.when), result);
         return row;
     };
-    // Retry now: the button, then what came of it, in the line's place under the result.
+    // Retry now: the button, then what came of it, in the line's place under the result. The button is never moved or
+    // disabled while it has focus (aria-disabled instead), so a keyboard user keeps their place.
     const retryAction = (retryId, provider) => {
         const action = common.element('span', 'doki-update-action');
         const button = common.element('button', 'doki-button', retryNowLabel); button.type = 'button';
+        const notes = common.element('span', 'doki-update-notes');
         const note = message => {
             const node = common.element('span', 'doki-update-line', message.text); node.dataset.tone = message.tone;
             return node;
         };
+        // The action is over: what the line says replaces the button and takes its focus.
+        const finish = message => {
+            const node = note(message); node.setAttribute('tabindex', '-1');
+            action.replaceChildren(node); node.focus?.();
+        };
+        let sending = false;
         button.addEventListener('click', async () => {
-            button.disabled = true; action.setAttribute('aria-busy', 'true');
-            action.replaceChildren(button);
+            if (sending) return;
+            sending = true; button.setAttribute('aria-disabled', 'true'); action.setAttribute('aria-busy', 'true');
+            notes.replaceChildren();
             let operationId;
             try {
                 ({ operationId } = await runRetry(retryId));
@@ -97,16 +106,16 @@ export default function renderHistory(container, { load, own = true, userName, r
                 const refusal = error?.status === 409 ? await error.json().catch(() => null) : null;
                 const message = retryNowMessage(refusal?.reason ?? 'failed', provider, { untilUtc: refusal?.untilUtc });
                 action.removeAttribute('aria-busy');
-                if (message.reload) { await show(offset); spoken.textContent = message.spoken; return; }
+                if (message.reload) { await show(offset); if (!signal.aborted) spoken.textContent = message.spoken; return; }
                 // A refusal ends the action; a failure keeps the button to try again.
-                if (['running', 'rate-limited'].includes(refusal?.reason)) action.replaceChildren(note(message));
-                else { button.disabled = false; action.append(note(message)); }
+                if (['running', 'rate-limited'].includes(refusal?.reason)) finish(message);
+                else { sending = false; button.removeAttribute('aria-disabled'); notes.replaceChildren(note(message)); }
                 spoken.textContent = message.spoken;
                 return;
             }
             if (signal.aborted) return;
             const started = retryNowMessage('started', provider);
-            action.removeAttribute('aria-busy'); action.replaceChildren(note(started)); spoken.textContent = started.spoken;
+            action.removeAttribute('aria-busy'); finish(started); spoken.textContent = started.spoken;
             for (let attempt = 0; attempt < retryPollLimit; attempt++) {
                 await delay(retryPollMs);
                 if (signal.aborted) return;
@@ -119,7 +128,7 @@ export default function renderHistory(container, { load, own = true, userName, r
                 }
             }
         }, { signal });
-        action.append(button);
+        action.append(button, notes);
         return action;
     };
     const failure = async error => {

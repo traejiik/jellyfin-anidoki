@@ -43,7 +43,7 @@ public abstract record RetryRun {
     public sealed record Forbidden : RetryRun;
 
     /// <param name="Reason"><see cref="Running"/>, <see cref="RateLimited"/> or <see cref="Gone"/>.</param>
-    /// <param name="UntilUtc">When a rate-limited tracker accepts calls again.</param>
+    /// <param name="UntilUtc">For <see cref="RateLimited"/>: when the queued retry runs, its due time or the end of the limit, whichever is later.</param>
     public sealed record Refused(string Reason, DateTimeOffset? UntilUtc = null) : RetryRun;
 
     /// <summary>The runner could not record the operation (storage).</summary>
@@ -141,7 +141,7 @@ public sealed class RetryQueue(AniDokiDatabase database, TimeProvider clock, Fun
         if (lastState is nameof(OperationState.Queued) or nameof(OperationState.Running))
             return new RetryRun.Refused(RetryRun.Running);
         if (rateLimitedUntil?.Invoke(row.Provider) is { } until && until > clock.GetUtcNow())
-            return new RetryRun.Refused(RetryRun.RateLimited, until);
+            return new RetryRun.Refused(RetryRun.RateLimited, until > row.DueUtc ? until : row.DueUtc);
         return new RetryRun.Ready(row);
     }
 

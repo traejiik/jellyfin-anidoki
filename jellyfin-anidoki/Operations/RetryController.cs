@@ -14,7 +14,7 @@ namespace jellyfin_anidoki.Operations;
 public sealed record RetryStarted([property: JsonPropertyName("operationId")] Guid OperationId);
 
 /// <param name="Reason"><see cref="RetryRun.Running"/>, <see cref="RetryRun.RateLimited"/> or <see cref="RetryRun.Gone"/>.</param>
-/// <param name="UntilUtc">When a rate-limited tracker accepts calls again.</param>
+/// <param name="UntilUtc">For a rate-limited tracker: when the queued retry runs.</param>
 public sealed record RetryRefused(
     [property: JsonPropertyName("reason")] string Reason,
     [property: JsonPropertyName("untilUtc")] DateTimeOffset? UntilUtc);

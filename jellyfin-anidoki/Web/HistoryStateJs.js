@@ -83,7 +83,7 @@ const shortTime = time => new Date(time).toLocaleTimeString(undefined, { hour: '
 
 /**
  * What the line says after Retry now: { text, tone, spoken, reload }. answer: 'started', or the route's refusal
- * ('running', 'rate-limited' with untilUtc, 'gone'), or 'failed'. reload: show the page again instead of a line.
+ * ('running', 'rate-limited' with untilUtc, when the queued retry runs, 'gone'), or 'failed'. reload: show the page again instead of a line.
  */
 export function retryNowMessage(answer, provider, { untilUtc, formatTime = shortTime } = {}) {
     const name = providerName(provider);
@@ -91,7 +91,7 @@ export function retryNowMessage(answer, provider, { untilUtc, formatTime = short
     switch (answer) {
         case 'started': return said('Retrying now…', 'muted', { spoken: `Retrying ${name} now` });
         case 'running': return said(`${name} is already retrying.`, 'muted');
-        case 'rate-limited': return said(`${name} is limiting requests until ${formatTime(untilUtc)}. The retry runs then.`, 'attention');
+        case 'rate-limited': return said(`${name} is limiting requests. The retry runs at ${formatTime(untilUtc)}.`, 'attention');
         case 'gone': return said('That retry already ran', 'muted', { reload: true });
         default: return said('Could not start the retry. Check your connection to Jellyfin, then try again.', 'attention');
     }
