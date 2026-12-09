@@ -1,14 +1,20 @@
 // The History table on the user's page and the admin's History section, with its loading, failed, storage and empty
 // states and pages of 10. Every state keeps the heading row, so the panel does not jump when rows arrive.
-import { historyMessages, historyRow, pageRange } from './history-state.js';
+import { historyMessages, historyRow, pageRange, retryNowLabel, retryNowMessage, historyUpdated } from './history-state.js';
 
 export const pageSize = 10;
+
+/** How often, and how many times, Retry now asks whether its retry finished (as the popup does). */
+export const retryPollMs = 1000, retryPollLimit = 60;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
  * Renders into container. load(offset, limit) resolves to { entries, more } or rejects with the failed Response.
  * own: the signed-in user's history (wording "your"). userName(id): adds a User column, for the admin's all-users table.
+ * runRetry(retryId) resolves to { operationId } or rejects with the Response, and watch(operationId) resolves to the
+ * operation: given both, a Retrying line offers Retry now (the user's own page only). delay(ms): a test seam.
  */
-export default function renderHistory(container, { load, own = true, userName }, common, signal) {
+export default function renderHistory(container, { load, own = true, userName, runRetry, watch, delay = wait }, common, signal) {
     const columns = userName ? ['Episode', 'User', 'Trigger', 'When', 'Result'] : ['Episode', 'Trigger', 'When', 'Result'];
     const table = common.element('table', 'doki-update-table');
     if (userName) table.classList.add('doki-update-table-users');
@@ -63,11 +69,58 @@ export default function renderHistory(container, { load, own = true, userName },
         if (item.episode) name.append(common.element('span', 'doki-muted doki-update-number', item.episode));
         episode.append(name);
         const result = common.element('td', 'doki-update-result');
-        for (const line of item.lines) { const node = common.element('span', 'doki-update-line', line.text); node.dataset.tone = line.tone; result.append(node); }
+        for (const line of item.lines) {
+            const node = common.element('span', 'doki-update-line', line.text); node.dataset.tone = line.tone; result.append(node);
+            if (line.retryId && runRetry && watch) result.append(retryAction(line.retryId, entry.results.find(each => each.retryId === line.retryId)?.provider));
+        }
         row.append(episode);
         if (userName) row.append(common.element('td', 'doki-update-user', who));
         row.append(common.element('td', 'doki-update-trigger', item.trigger), common.element('td', 'doki-update-when', item.when), result);
         return row;
+    };
+    // Retry now: the button, then what came of it, in the line's place under the result.
+    const retryAction = (retryId, provider) => {
+        const action = common.element('span', 'doki-update-action');
+        const button = common.element('button', 'doki-button', retryNowLabel); button.type = 'button';
+        const note = message => {
+            const node = common.element('span', 'doki-update-line', message.text); node.dataset.tone = message.tone;
+            return node;
+        };
+        button.addEventListener('click', async () => {
+            button.disabled = true; action.setAttribute('aria-busy', 'true');
+            action.replaceChildren(button);
+            let operationId;
+            try {
+                ({ operationId } = await runRetry(retryId));
+            } catch (error) {
+                if (signal.aborted) return;
+                const refusal = error?.status === 409 ? await error.json().catch(() => null) : null;
+                const message = retryNowMessage(refusal?.reason ?? 'failed', provider, { untilUtc: refusal?.untilUtc });
+                action.removeAttribute('aria-busy');
+                if (message.reload) { await show(offset); spoken.textContent = message.spoken; return; }
+                // A refusal ends the action; a failure keeps the button to try again.
+                if (['running', 'rate-limited'].includes(refusal?.reason)) action.replaceChildren(note(message));
+                else { button.disabled = false; action.append(note(message)); }
+                spoken.textContent = message.spoken;
+                return;
+            }
+            if (signal.aborted) return;
+            const started = retryNowMessage('started', provider);
+            action.removeAttribute('aria-busy'); action.replaceChildren(note(started)); spoken.textContent = started.spoken;
+            for (let attempt = 0; attempt < retryPollLimit; attempt++) {
+                await delay(retryPollMs);
+                if (signal.aborted) return;
+                const operation = await watch(operationId).catch(() => null);
+                if (signal.aborted) return;
+                if (operation && !['Queued', 'Running'].includes(operation.state)) {
+                    await show(offset);
+                    if (!signal.aborted) spoken.textContent = historyUpdated;
+                    return;
+                }
+            }
+        }, { signal });
+        action.append(button);
+        return action;
     };
     const failure = async error => {
         if (error?.status === 503) {

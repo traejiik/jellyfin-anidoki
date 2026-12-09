@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { importConfiguration } from './load-configuration.mjs';
-const { relativeTime, relativeLabel, lastUpdateCell, lastUpdateLine, attentionText, resultLine, historyRow, pageRange } = await importConfiguration('HistoryStateJs.js');
+const { relativeTime, relativeLabel, lastUpdateCell, lastUpdateLine, attentionText, resultLine, historyRow, pageRange, retryNowLabel, retryNowMessage, historyUpdated } = await importConfiguration('HistoryStateJs.js');
 
 const now = Date.parse('2026-11-22T20:00:00Z');
 const ago = ms => new Date(now - ms).toISOString();
@@ -86,4 +86,25 @@ test('the pager names the rows shown', () => {
     assert.equal(pageRange(10, 3, 13), '11–13 of 13');
     assert.equal(pageRange(0, 10), '1–10', 'without a total, just the range');
     assert.equal(pageRange(0, 0), '');
+});
+
+test('a Retrying line carries its retry for Retry now; no other line does', () => {
+    assert.deepEqual(resultLine({ provider: 'AniList', result: 'Retrying', retryId: 'r1' }), { text: 'AniList failed, retrying', tone: 'attention', retryId: 'r1' });
+    assert.deepEqual(resultLine({ provider: 'AniList', result: 'Updated', retryId: 'r1' }), { text: 'AniList updated', tone: 'success' });
+    assert.deepEqual(resultLine({ provider: 'AniList', result: 'Failed', retryId: 'r1' }), { text: 'AniList failed', tone: 'attention' });
+});
+
+test('Retry now says what happened, in the wording of the plan', () => {
+    const at = () => '9:40 PM';
+    assert.equal(retryNowLabel, 'Retry now');
+    assert.equal(historyUpdated, 'History updated');
+    assert.deepEqual(retryNowMessage('started', 'AniList'), { text: 'Retrying now…', tone: 'muted', spoken: 'Retrying AniList now', reload: false });
+    assert.deepEqual(retryNowMessage('running', 'Kitsu'), { text: 'Kitsu is already retrying.', tone: 'muted', spoken: 'Kitsu is already retrying.', reload: false });
+    assert.deepEqual(retryNowMessage('rate-limited', 'AniList', { untilUtc: '2026-12-09T21:40:00Z', formatTime: at }),
+        { text: 'AniList is limiting requests until 9:40 PM. The retry runs then.', tone: 'attention', spoken: 'AniList is limiting requests until 9:40 PM. The retry runs then.', reload: false });
+    assert.deepEqual(retryNowMessage('gone', 'AniList'), { text: 'That retry already ran', tone: 'muted', spoken: 'That retry already ran', reload: true });
+    const failed = { text: 'Could not start the retry. Check your connection to Jellyfin, then try again.', tone: 'attention',
+        spoken: 'Could not start the retry. Check your connection to Jellyfin, then try again.', reload: false };
+    assert.deepEqual(retryNowMessage('failed', 'AniList'), failed);
+    assert.deepEqual(retryNowMessage('something-new', 'AniList'), failed, 'an answer this page does not know reads as a failure');
 });

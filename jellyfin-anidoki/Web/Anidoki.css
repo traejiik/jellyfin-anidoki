@@ -988,6 +988,8 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 .anidoki .doki-update-line + .doki-update-line { margin-top: 2px; }
 .anidoki .doki-update-line[data-tone="success"] { color: var(--tjk-success); }
 .anidoki .doki-update-line[data-tone="attention"] { color: var(--tjk-warning); }
+.anidoki .doki-update-action { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+.anidoki .doki-update-action > .doki-update-line { margin: 0; }
 .anidoki .doki-update-skeleton { display: block; width: 70%; height: .75rem; margin-block: .25rem; border-radius: var(--tjk-radius-pill); background: var(--doki-edge); }
 .anidoki .doki-update-table td.doki-update-message { padding: 16px; color: var(--doki-muted); }
 .anidoki .doki-update-message > p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }

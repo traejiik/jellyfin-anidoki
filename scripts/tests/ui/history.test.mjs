@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as common from '../../../jellyfin-anidoki/Web/CommonJs.js';
 import { importConfiguration } from './load-configuration.mjs';
-const { default: renderHistory } = await importConfiguration('HistoryJs.js');
+const { default: renderHistory, retryPollLimit } = await importConfiguration('HistoryJs.js');
 
 class Node extends EventTarget {
     children = [];
@@ -151,4 +151,119 @@ test('unavailable storage says trackers are not being updated either, in the att
     assert.ok(message.find(node => node.tag === 'svg'), 'the icon carries it as well as the colour');
     assert.match(message.textContent, /^History is unavailable because AniDōki could not open its storage\. Trackers are not being updated either\./);
     assert.equal(container.button('Try again'), null);
+});
+
+// Retry now (Phase 8 D9)
+
+const retrying = (episode = 5) => entry(episode, [{ provider: 'AniList', result: 'Retrying', retryId: 'r1' }]);
+const refused = (reason, extra = {}) => Response.json({ reason, ...extra }, { status: 409 });
+const instant = () => Promise.resolve();
+const actionLine = container => container.byClass('doki-update-action');
+const spokenText = container => container.find(node => node.getAttribute?.('role') === 'status').textContent;
+
+test('a Retrying line offers Retry now on the user’s page', async t => {
+    setup(t);
+    const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => ({ operationId: 'op' }), watch: async () => ({ state: 'Running' }), delay: instant });
+    await settle();
+    assert.ok(container.button('Retry now'));
+});
+
+test('the admin’s table offers no Retry now', async t => {
+    setup(t);
+    const container = render(async () => ({ entries: [{ ...retrying(), userId: 'u1' }], more: false }), { userName: () => 'test' });
+    await settle();
+    assert.equal(container.button('Retry now'), null);
+});
+
+test('Retry now disables itself while sending, says Retrying now…, then reloads the page it is on when the retry finished', async t => {
+    setup(t);
+    const loads = [];
+    let answer, states = ['Queued', 'Running', 'NoChange'];
+    const container = render(async (offset, limit) => { loads.push(offset); return { entries: [retrying()], more: false }; }, {
+        runRetry: id => { assert.equal(id, 'r1'); return new Promise(resolve => { answer = resolve; }); },
+        watch: async id => { assert.equal(id, 'op'); return { state: states.shift() }; },
+        delay: instant
+    });
+    await settle();
+    const button = container.button('Retry now');
+    button.click(); await settle();
+    assert.equal(button.disabled, true);
+    assert.equal(actionLine(container).getAttribute('aria-busy'), 'true');
+    answer({ operationId: 'op' });
+    for (let i = 0; i < 8; i++) await settle();
+    assert.deepEqual(loads, [0, 0]);
+    assert.equal(states.length, 0, 'it watched until the operation finished');
+    assert.equal(spokenText(container), 'History updated');
+});
+
+test('while the retry runs the line reads Retrying now… and the status says so', async t => {
+    setup(t);
+    let release;
+    const container = render(async () => ({ entries: [retrying()], more: false }), {
+        runRetry: async () => ({ operationId: 'op' }), watch: async () => ({ state: 'Running' }), delay: () => new Promise(resolve => { release = resolve; })
+    });
+    await settle();
+    container.button('Retry now').click(); await settle(); await settle();
+    assert.equal(actionLine(container).textContent, 'Retrying now…');
+    assert.equal(spokenText(container), 'Retrying AniList now');
+    assert.equal(container.button('Retry now'), null);
+    release();
+});
+
+test('a refused Retry now says why: already retrying, or rate limited until a time', async t => {
+    setup(t);
+    for (const [response, text] of [
+        [refused('running'), 'AniList is already retrying.'],
+        [refused('rate-limited', { untilUtc: '2026-12-09T21:40:00Z' }), /^AniList is limiting requests until .+\. The retry runs then\.$/]
+    ]) {
+        const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => { throw response; }, watch: async () => ({}), delay: instant });
+        await settle();
+        container.button('Retry now').click();
+        for (let i = 0; i < 4; i++) await settle();
+        if (typeof text === 'string') assert.equal(actionLine(container).textContent, text);
+        else assert.match(actionLine(container).textContent, text);
+        assert.equal(container.button('Retry now'), null);
+    }
+});
+
+test('a retry that already ran reloads the page and says so', async t => {
+    setup(t);
+    const loads = [];
+    const container = render(async offset => { loads.push(offset); return { entries: [retrying()], more: false }; }, { runRetry: async () => { throw refused('gone'); }, watch: async () => ({}), delay: instant });
+    await settle();
+    container.button('Retry now').click();
+    for (let i = 0; i < 6; i++) await settle();
+    assert.deepEqual(loads, [0, 0]);
+    assert.equal(spokenText(container), 'That retry already ran');
+});
+
+test('a failed Retry now can be tried again', async t => {
+    setup(t);
+    let calls = 0;
+    const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => { calls++; throw new Response('', { status: 500 }); }, watch: async () => ({}), delay: instant });
+    await settle();
+    container.button('Retry now').click();
+    for (let i = 0; i < 4; i++) await settle();
+    const action = actionLine(container);
+    assert.match(action.textContent, /^Retry nowCould not start the retry\. Check your connection to Jellyfin, then try again\.$/);
+    assert.equal(action.getAttribute('aria-busy'), null);
+    const again = container.button('Retry now');
+    assert.equal(again.disabled, false);
+    again.click();
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(calls, 2);
+});
+
+test('Retry now stops watching after the limit and keeps Retrying now…', async t => {
+    setup(t);
+    let watched = 0, loads = 0;
+    const container = render(async () => { loads++; return { entries: [retrying()], more: false }; }, {
+        runRetry: async () => ({ operationId: 'op' }), watch: async () => { watched++; return { state: 'Running' }; }, delay: instant
+    });
+    await settle();
+    container.button('Retry now').click();
+    for (let i = 0; i < retryPollLimit * 3 + 10; i++) await settle();
+    assert.equal(watched, retryPollLimit);
+    assert.equal(loads, 1, 'no reload');
+    assert.equal(actionLine(container).textContent, 'Retrying now…');
 });
