@@ -278,14 +278,16 @@ public sealed class SettingsController : ControllerBase {
             if (dto.DefaultTracker is { } defaultTracker && !Enum.IsDefined(defaultTracker))
                 return BadRequest("Choose a default tracker from the ones AniDōki supports.");
 
+            // Phase 8 D8: while the admin manages notifications, the user's stored choices are kept, not saved over.
+            bool usersChoose = NotificationPermission.UsersChoose(config);
             if (userConfig == null) {
                 userConfig = new UserConfig {
                     UserId = jellyfinUser.Id,
                     PlanToWatchOnly = dto.PlanToWatchOnly,
                     RewatchCompleted = dto.RewatchCompleted,
                     AddUnlistedAnime = dto.AddUnlistedAnime,
-                    ShowLogNotifications = dto.ShowLogNotifications,
-                    ShowAttentionNotifications = dto.ShowAttentionNotifications,
+                    ShowLogNotifications = !usersChoose || dto.ShowLogNotifications,
+                    ShowAttentionNotifications = !usersChoose || dto.ShowAttentionNotifications,
                     TrackerThresholdPercent = dto.TrackerThresholdPercent,
                     DefaultTracker = dto.DefaultTracker
                 };
@@ -297,8 +299,10 @@ public sealed class SettingsController : ControllerBase {
                 userConfig.PlanToWatchOnly = dto.PlanToWatchOnly;
                 userConfig.RewatchCompleted = dto.RewatchCompleted;
                 userConfig.AddUnlistedAnime = dto.AddUnlistedAnime;
-                userConfig.ShowLogNotifications = dto.ShowLogNotifications;
-                userConfig.ShowAttentionNotifications = dto.ShowAttentionNotifications;
+                if (usersChoose) {
+                    userConfig.ShowLogNotifications = dto.ShowLogNotifications;
+                    userConfig.ShowAttentionNotifications = dto.ShowAttentionNotifications;
+                }
                 userConfig.TrackerThresholdPercent = dto.TrackerThresholdPercent;
                 userConfig.DefaultTracker = dto.DefaultTracker;
             }
@@ -322,7 +326,8 @@ public sealed class SettingsController : ControllerBase {
         Parameters toReturn = new Parameters {
             maxResumePct = MaxResumePct,
             defaultThresholdPercent = TrackerThreshold.Effective(Plugin.Instance?.PluginConfiguration.DefaultTrackerThresholdPercent, MaxResumePct),
-            toastSeconds = MessageTiming.ToastSeconds(Plugin.Instance?.PluginConfiguration)
+            toastSeconds = MessageTiming.ToastSeconds(Plugin.Instance?.PluginConfiguration),
+            userNotifications = NotificationPermission.UsersChoose(Plugin.Instance?.PluginConfiguration)
         };
 
         if (includes == null || includes.Contains(ParameterInclude.ProviderList)) {

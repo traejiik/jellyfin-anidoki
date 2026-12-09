@@ -33,6 +33,9 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
         try {
             if (!summary.Outcomes.Any(o => o.Kind == OutcomeKind.Confirmed && o.MeaningfulChange))
                 return false;
+            // Phase 8 D8: the webhook is the user's own, so nothing is sent while the admin manages notifications.
+            if (!Settings.NotificationPermission.UsersChoose(Plugin.Instance?.PluginConfiguration))
+                return false;
             var own = settings.Read(summary.UserId);
             if (!own.Enabled)
                 return false;

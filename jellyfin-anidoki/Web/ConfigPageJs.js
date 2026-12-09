@@ -74,6 +74,8 @@ export default function (view) {
             if (field) {
                 draft[field] = event.target.type === 'checkbox' ? event.target.checked : event.target.type === 'number' ? Number(event.target.value) : event.target.value;
                 if (field === 'callbackUrl') schedulePreview(signal);
+                // Phase 8 D8: the open user's toast switches show only while users set up their own notifications.
+                if (field === 'AllowUserNotifications' && selectedUser) renderUser(signal);
                 updateDirty();
             }
         }, { signal });
@@ -487,8 +489,12 @@ export default function (view) {
             nested[field] = label;
         }
         // Adding unlisted anime only applies with Plan to watch only on, so it is hidden otherwise; the not-updated toasts only
-        // with toasts on, so their switch is disabled otherwise. Both keep their value.
-        function nest() { nested.AddUnlistedAnime.hidden = !prefs.PlanToWatchOnly; nested.ShowAttentionNotifications.children[0].disabled = !prefs.ShowLogNotifications; }
+        // with toasts on, so their switch is disabled otherwise. Both keep their value. While the admin manages notifications
+        // (Phase 8 D8) the user's toast switches do nothing, so they are hidden; their values are kept.
+        function nest() {
+            nested.AddUnlistedAnime.hidden = !prefs.PlanToWatchOnly; nested.ShowAttentionNotifications.children[0].disabled = !prefs.ShowLogNotifications;
+            nested.ShowLogNotifications.hidden = nested.ShowAttentionNotifications.hidden = !state.usersChooseNotifications(draft);
+        }
         nest();
     }
     async function accountAction(userId, kind, provider, credentials, signal) {

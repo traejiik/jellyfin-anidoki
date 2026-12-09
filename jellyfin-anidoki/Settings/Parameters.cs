@@ -15,6 +15,9 @@ public class Parameters {
     /// <summary>The admin's default completion percentage as it applies on this server, or null for player exit.</summary>
     public int? defaultThresholdPercent { get; set; }
 
+    /// <summary>Phase 8 D8: whether users set up their own notifications; false while the admin manages them.</summary>
+    public bool userNotifications { get; set; } = true;
+
     /// <summary>Seconds a confirmation toast stays, as the admin chose it.</summary>
     public int toastSeconds { get; set; } = MessageTiming.DefaultToastSeconds;
 }

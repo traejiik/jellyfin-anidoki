@@ -255,3 +255,15 @@ test('a chosen player exit (0) is not above the server’s percentage', () => {
     assert.equal(thresholdFallsBack(0, 85), false);
     assert.equal(thresholdFallsBack(90, 85), true);
 });
+
+test('the admin’s notification permission is saved with the page and defaults to letting users choose (Phase 8 D8)', async () => {
+    const { usersChooseNotifications } = await import('../../../jellyfin-anidoki/Web/ConfigStateJs.js');
+    assert.equal(createDraft({ AllowUserNotifications: false }).AllowUserNotifications, false);
+    assert.equal(changedValues(createDraft({ AllowUserNotifications: true }), { ...createDraft({ AllowUserNotifications: true }), AllowUserNotifications: false })
+        .find(change => change.field === 'AllowUserNotifications')?.value, false);
+    assert.equal(createDraft({}).AllowUserNotifications, true, 'a configuration from before 2.4.0 lets users choose');
+    assert.equal(usersChooseNotifications({ AllowUserNotifications: false }), false);
+    assert.equal(usersChooseNotifications({}), true);
+    assert.equal(usersChooseNotifications({ userNotifications: false }), false, 'the user page reads the same answer from its parameters');
+    assert.equal(usersChooseNotifications(undefined), true);
+});

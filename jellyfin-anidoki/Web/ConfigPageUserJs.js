@@ -126,12 +126,17 @@ export default function (view, host = view) {
     function render(signal) {
         for (const field of ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'ShowAttentionNotifications']) find(`#${field}`).checked = cache.draft[field];
         renderThreshold(signal);
-        nestSwitches();
+        nestSwitches(); showNotificationPermission();
         renderAccounts(signal);
         updateDirty();
     }
     // Adding unlisted anime only applies with Plan to watch only on, so it is hidden otherwise, and the not-updated toasts only
     // with toasts on, so their switch is disabled otherwise. Both keep their value.
+    // Phase 8 D8: while the admin manages notifications, the section says so in place of its controls; the stored choices stay.
+    function showNotificationPermission() {
+        const usersChoose = state.usersChooseNotifications(cache.parameters);
+        find('#notificationControls').hidden = !usersChoose; find('#notificationsManaged').hidden = usersChoose;
+    }
     function nestSwitches() { find('#addUnlistedRow').hidden = !cache.draft.PlanToWatchOnly; find('#ShowAttentionNotifications').disabled = !cache.draft.ShowLogNotifications; }
     // Re-rendered with the page, so Discard and a save show the stored choice again.
     function renderThreshold(signal) {

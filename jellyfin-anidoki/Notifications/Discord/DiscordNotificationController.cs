@@ -16,11 +16,16 @@ public sealed class DiscordNotificationController(AuthenticatedSessionResolver r
     DiscordNotificationDispatcher dispatcher, DiscordPosterProvider posters, IUserManager users, ILibraryManager library, IServerApplicationHost host) : ControllerBase {
     private async Task<AuthenticatedSessionResolution> Identity() { Response.Headers.CacheControl = "no-store"; return await resolver.Resolve(HttpContext); }
     private ActionResult Rejected(AuthenticatedSessionResolution identity) => identity.FailureStatus == 401 ? Unauthorized() : Forbid();
+    // Phase 8 D8: while the admin manages notifications, a user's Discord setup is kept but cannot change or send.
+    private ObjectResult? Managed() => Settings.NotificationPermission.UsersChoose(Plugin.Instance?.PluginConfiguration)
+        ? null : StatusCode(403, new { message = Settings.NotificationPermission.ManagedMessage });
     [HttpGet("settings")]
     public async Task<IActionResult> Read() { var caller = await Identity(); return caller.Identity == null ? Rejected(caller) : Ok(settings.Read(caller.Identity.UserId)); }
     [HttpPut("settings")]
     [Settings.CurrentPage]
     public async Task<IActionResult> Save([FromBody] DiscordSettingsCommand command) {
+        if (Managed() is { } managed)
+            return managed;
         var caller = await Identity();
         if (caller.Identity == null)
             return Rejected(caller);
@@ -78,6 +83,8 @@ public sealed class DiscordNotificationController(AuthenticatedSessionResolver r
     }
     [HttpPost("test")]
     public async Task<IActionResult> Test([FromBody] DiscordTestCommand command) {
+        if (Managed() is { } managed)
+            return managed;
         var caller = await Identity();
         if (caller.Identity == null)
             return Rejected(caller);

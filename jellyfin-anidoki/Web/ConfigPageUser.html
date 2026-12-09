@@ -21,29 +21,33 @@
                         <label class="doki-check"><input class="doki-switch" type="checkbox" role="switch" id="RewatchCompleted"><span><strong>Rewatch completed anime</strong><span class="doki-help" id="rewatchHelp">Automatically treat completed titles as rewatches. Simkl and Annict do not support this option.</span></span></label>
                     </section>
                     <section class="doki-panel" id="doki-notifications"><h2>Notifications</h2><p class="doki-help">Feedback after your tracker updates.</p>
-                        <label class="doki-check"><input class="doki-switch" type="checkbox" role="switch" id="ShowLogNotifications"><span><strong>Show tracker update toasts</strong><span class="doki-help">Show confirmed updates after playback stops in this Jellyfin web session. Requires compatible File Transformation and a web refresh.</span></span></label>
-                        <label class="doki-check doki-check-nested"><input class="doki-switch" type="checkbox" role="switch" id="ShowAttentionNotifications"><span><strong>Also tell me when a tracker wasn’t updated</strong><span class="doki-help">Show a toast when an update was skipped, failed or found no match.</span></span></label>
-                        <label class="doki-check"><input id="discordEnabled" class="doki-switch" type="checkbox" role="switch" aria-controls="discordDetail"><span><strong>Send updates to Discord</strong><span class="doki-help">Post each confirmed update to a Discord channel through a webhook.</span></span></label>
-                        <!-- Shown only while Discord is on. Saved with the rest of the page. -->
-                        <div id="discordDetail" class="doki-account-detail doki-discord-settings" hidden>
-                            <div class="doki-field"><label for="discordWebhook">Webhook link</label><div class="doki-discord-webhook-row"><div id="discordWebhookControl" class="doki-discord-webhook-input"><input id="discordWebhook" class="doki-input" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="discordHelp"></div><button type="button" id="clearDiscord" class="doki-button">Remove webhook</button></div></div>
-                            <p id="discordHelp" class="doki-help">AniDoki uses its own name and avatar. Your webhook is kept in the AniDōki database on the server.</p>
-                            <div class="doki-discord-delivery">
-                                <div class="doki-discord-delivery-text">
-                                    <span class="doki-discord-delivery-label" id="discordDeliveryLabel">Send results to Discord</span>
-                                    <p class="doki-help" id="discordDeliveryHelp">When missed posts only what Jellyfin couldn’t show you.</p>
+                        <!-- Phase 8 D8: hidden while the admin manages notifications; the line below shows instead. -->
+                        <p id="notificationsManaged" class="doki-help" hidden>Your administrator manages notifications.</p>
+                        <div id="notificationControls">
+                            <label class="doki-check"><input class="doki-switch" type="checkbox" role="switch" id="ShowLogNotifications"><span><strong>Show tracker update toasts</strong><span class="doki-help">Show confirmed updates after playback stops in this Jellyfin web session. Requires compatible File Transformation and a web refresh.</span></span></label>
+                            <label class="doki-check doki-check-nested"><input class="doki-switch" type="checkbox" role="switch" id="ShowAttentionNotifications"><span><strong>Also tell me when a tracker wasn’t updated</strong><span class="doki-help">Show a toast when an update was skipped, failed or found no match.</span></span></label>
+                            <label class="doki-check"><input id="discordEnabled" class="doki-switch" type="checkbox" role="switch" aria-controls="discordDetail"><span><strong>Send updates to Discord</strong><span class="doki-help">Post each confirmed update to a Discord channel through a webhook.</span></span></label>
+                            <!-- Shown only while Discord is on. Saved with the rest of the page. -->
+                            <div id="discordDetail" class="doki-account-detail doki-discord-settings" hidden>
+                                <div class="doki-field"><label for="discordWebhook">Webhook link</label><div class="doki-discord-webhook-row"><div id="discordWebhookControl" class="doki-discord-webhook-input"><input id="discordWebhook" class="doki-input" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="discordHelp"></div><button type="button" id="clearDiscord" class="doki-button">Remove webhook</button></div></div>
+                                <p id="discordHelp" class="doki-help">AniDoki uses its own name and avatar. Your webhook is kept in the AniDōki database on the server.</p>
+                                <div class="doki-discord-delivery">
+                                    <div class="doki-discord-delivery-text">
+                                        <span class="doki-discord-delivery-label" id="discordDeliveryLabel">Send results to Discord</span>
+                                        <p class="doki-help" id="discordDeliveryHelp">When missed posts only what Jellyfin couldn’t show you.</p>
+                                    </div>
+                                    <fieldset class="doki-segmented" aria-labelledby="discordDeliveryLabel" aria-describedby="discordDeliveryHelp">
+                                        <label><input class="doki-sr-only" type="radio" name="discordDelivery" id="discordAlways" value="always"><span>Always</span></label>
+                                        <label><input class="doki-sr-only" type="radio" name="discordDelivery" id="discordUnseen" value="unseen"><span>When missed</span></label>
+                                    </fieldset>
                                 </div>
-                                <fieldset class="doki-segmented" aria-labelledby="discordDeliveryLabel" aria-describedby="discordDeliveryHelp">
-                                    <label><input class="doki-sr-only" type="radio" name="discordDelivery" id="discordAlways" value="always"><span>Always</span></label>
-                                    <label><input class="doki-sr-only" type="radio" name="discordDelivery" id="discordUnseen" value="unseen"><span>When missed</span></label>
-                                </fieldset>
+                                <details id="discordPreviewToggle" class="doki-discord-preview-section">
+                                    <summary>Preview<span class="doki-discord-preview-chevron" aria-hidden="true"></span></summary>
+                                    <div id="discordPreview" class="doki-discord-preview" hidden></div>
+                                </details>
+                                <div class="doki-actions"><button type="button" id="testDiscord" class="doki-button">Send test</button></div>
+                                <p id="discordStatus" class="doki-status" role="status"></p>
                             </div>
-                            <details id="discordPreviewToggle" class="doki-discord-preview-section">
-                                <summary>Preview<span class="doki-discord-preview-chevron" aria-hidden="true"></span></summary>
-                                <div id="discordPreview" class="doki-discord-preview" hidden></div>
-                            </details>
-                            <div class="doki-actions"><button type="button" id="testDiscord" class="doki-button">Send test</button></div>
-                            <p id="discordStatus" class="doki-status" role="status"></p>
                         </div>
                     </section>
                     <section class="doki-panel" id="doki-history" aria-labelledby="historyTitle">
