@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Serialization;
+using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
 
 namespace jellyfin_anidoki.Operations;
 
@@ -15,12 +17,21 @@ public enum HistoryResultKind { Updated, Retrying, GaveUp, NeedsSignIn, Unconfir
 /// <param name="Try">The try that updated the tracker, when a retry did: 2 for the first retry.</param>
 /// <param name="Step">The planner's reason for a skip.</param>
 /// <param name="RetryId">On a Retrying line, the queued retry it waits on, for Retry now (Phase 8 D9).</param>
+/// <param name="Undo">On an Updated line, the writes Undo can restore (Phase 8 D10).</param>
 public sealed record HistoryResult(
     [property: JsonPropertyName("provider")] string Provider,
     [property: JsonPropertyName("result")] string Result,
     [property: JsonPropertyName("try")] int? Try = null,
     [property: JsonPropertyName("step")] string? Step = null,
-    [property: JsonPropertyName("retryId")] Guid? RetryId = null);
+    [property: JsonPropertyName("retryId")] Guid? RetryId = null,
+    [property: JsonPropertyName("undo")] HistoryUndo? Undo = null);
+
+/// <summary>Phase 8 D10: what Undo on a line sends to <c>AniDoki/user/progress/undo</c>: the operation that wrote, and its targets.</summary>
+/// <param name="OperationId">The update that wrote the tracker: the line's original update, or the retry that landed.</param>
+/// <param name="Targets">The tracker's entries that write can restore, in the order they were written.</param>
+public sealed record HistoryUndo(
+    [property: JsonPropertyName("operationId")] Guid OperationId,
+    [property: JsonPropertyName("targets")] IReadOnlyList<string> Targets);
 
 /// <summary>One update from playback, a watched mark, a confirmed mark or an orphaned retry, with one line per tracker that did something.</summary>
 /// <param name="Results">Empty when no tracker needed a change.</param>
@@ -77,7 +88,8 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
 
     private const string EpisodeMarker = " · episode ";
 
-    private sealed record Action(string Provider, string Outcome, string Step, bool Meaningful);
+    private sealed record Action(string Provider, string Outcome, string Step, bool Meaningful, string TargetId = "", Status? ConfirmedStatus = null,
+        EntryChange? PlannedChange = null, EntryState? PlannedAgainst = null);
 
     private sealed record Operation(string Id, Guid UserId, OperationKind Kind, string State, string Source, DateTimeOffset Created, DateTimeOffset? Finished,
         int? Attempt, string? RetryOf, List<Action> Actions) {
@@ -108,7 +120,8 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
             .OrderByDescending(chain => chain.Root.Created)
             .Take(max)
             .ToList();
-        var page = entries.Skip(offset).Take(limit).Select(chain => Entry(chain.Root, chain.Retries, pending)).ToList();
+        DateTimeOffset now = clock.GetUtcNow();
+        var page = entries.Skip(offset).Take(limit).Select(chain => Entry(chain.Root, chain.Retries, pending, now)).ToList();
         return new HistoryPage(page, offset + limit < entries.Count, entries.Count);
     }
 
@@ -168,15 +181,23 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
         }
         using (var command = connection.CreateCommand()) {
             command.CommandText = """
-                SELECT a.operation_id, a.provider, a.outcome, a.step, a.meaningful
+                SELECT a.operation_id, a.provider, a.outcome, a.step, a.meaningful, a.target_id, a.status, a.planned_change, a.planned_against
                 FROM operation_actions a JOIN operations o ON o.id = a.operation_id
                 WHERE ($user IS NULL OR o.user_id = $user) ORDER BY a.operation_id, a.seq
                 """;
             command.Parameters.AddWithValue("$user", user);
             using var reader = command.ExecuteReader();
             while (reader.Read()) {
-                if (operations.TryGetValue(reader.GetString(0), out var operation))
-                    operation.Actions.Add(new Action(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt32(4) == 1));
+                if (!operations.TryGetValue(reader.GetString(0), out var operation))
+                    continue;
+                string outcome = reader.GetString(2);
+                bool meaningful = reader.GetInt32(4) == 1;
+                // Only a meaningful confirmed write can be undone, so only its planned state is parsed.
+                bool undoable = outcome == nameof(OutcomeKind.Confirmed) && meaningful;
+                operation.Actions.Add(new Action(reader.GetString(1), outcome, reader.GetString(3), meaningful, reader.GetString(5),
+                    undoable && !reader.IsDBNull(6) && Enum.TryParse(reader.GetString(6), out Status status) ? status : null,
+                    undoable && !reader.IsDBNull(7) ? ActionJson.Read<EntryChange>(reader.GetString(7)) : null,
+                    undoable && !reader.IsDBNull(8) ? ActionJson.Read<EntryState>(reader.GetString(8)) : null));
             }
         }
         using (var command = connection.CreateCommand()) {
@@ -189,7 +210,7 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
         return (operations.Values.ToList(), pending);
     }
 
-    private static HistoryEntry Entry(Operation root, List<Operation> retries, List<PendingRetry> pending) {
+    private static HistoryEntry Entry(Operation root, List<Operation> retries, List<PendingRetry> pending, DateTimeOffset now) {
         var chainIds = retries.Select(retry => retry.Id).Append(root.Id).ToHashSet();
         var results = new List<HistoryResult>();
         foreach (string provider in root.Actions.Concat(retries.SelectMany(retry => retry.Actions)).Select(action => action.Provider).Distinct()) {
@@ -202,8 +223,10 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
                 .Select(action => Classify(action, decisive, retryId, tryNumber))
                 .OfType<HistoryResult>()
                 .ToList();
-            if (candidates.Count > 0)
-                results.Add(candidates.OrderBy(candidate => Array.IndexOf(Priority, Enum.Parse<HistoryResultKind>(candidate.Result))).First());
+            if (candidates.Count == 0)
+                continue;
+            HistoryResult line = candidates.OrderBy(candidate => Array.IndexOf(Priority, Enum.Parse<HistoryResultKind>(candidate.Result))).First();
+            results.Add(line.Result == nameof(HistoryResultKind.Updated) ? line with { Undo = Undo(decisive, provider, now) } : line);
         }
         results.Sort((left, right) => Order(left.Provider).CompareTo(Order(right.Provider)));
         var (title, episode) = Describe(root.Source);
@@ -231,6 +254,23 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
             HistoryResultKind.Retrying => new HistoryResult(action.Provider, kind.Value.ToString(), RetryId: retryId),
             _ => new HistoryResult(action.Provider, kind.Value.ToString())
         };
+    }
+
+    /// <summary>
+    /// Phase 8 D10: the writes of <paramref name="operation"/> to <paramref name="provider"/> that Undo can restore, by the toast's
+    /// rules (<see cref="UndoEligibility"/>), or null when there are none, the operation is a day old, or there are more than
+    /// one undo request takes (<see cref="Progress.ProgressUndo.MaxTargets"/>).
+    /// </summary>
+    private static HistoryUndo? Undo(Operation operation, string provider, DateTimeOffset now) {
+        if (!UndoEligibility.Within(operation.Finished, now))
+            return null;
+        var targets = operation.Actions
+            .Where(action => action.Provider == provider && Enum.TryParse(action.Outcome, out OutcomeKind outcome)
+                && UndoEligibility.Allows(operation.Kind, outcome, action.Meaningful, action.ConfirmedStatus, action.PlannedChange, action.PlannedAgainst))
+            .Select(action => action.TargetId)
+            .Distinct()
+            .ToList();
+        return targets.Count is > 0 and <= Progress.ProgressUndo.MaxTargets ? new HistoryUndo(Guid.Parse(operation.Id), targets) : null;
     }
 
     /// <summary>Title and episode from <see cref="OperationSources.Describe"/>'s label: "Series · episode N", or a movie's name.</summary>
