@@ -77,7 +77,8 @@ export function resultLine(result) {
 export const noChangeLine = { text: 'No change needed', tone: 'muted' };
 
 // Retry now on a Retrying line (Phase 8 D9).
-export const retryNowLabel = 'Retry now';
+/** The Retry now icon's name, for its tooltip and assistive technology. */
+export const retryNowLabel = provider => `Retry ${providerName(provider)} now`;
 export const historyUpdated = 'History updated';
 const shortTime = time => new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 

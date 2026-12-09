@@ -13,11 +13,15 @@ class Node extends EventTarget {
     className = '';
     #text = '';
     constructor(tag) { super(); this.tag = tag; }
-    get classList() { return { add: name => { this.className = `${this.className} ${name}`.trim(); } }; }
+    get classList() {
+        const names = () => this.className.split(' ').filter(Boolean);
+        return { add: name => { this.className = [...names(), name].join(' '); }, remove: name => { this.className = names().filter(each => each !== name).join(' '); }, contains: name => names().includes(name) };
+    }
     get textContent() { return this.#text + this.children.map(child => typeof child === 'string' ? child : child.textContent).join(''); }
     set textContent(value) { this.#text = String(value); this.children = []; }
-    append(...children) { this.children.push(...children); }
-    replaceChildren(...children) { this.#text = ''; this.children = children; }
+    append(...children) { for (const child of children) if (child instanceof Node) child.parent = this; this.children.push(...children); }
+    replaceChildren(...children) { for (const child of children) if (child instanceof Node) child.parent = this; this.#text = ''; this.children = children; }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     removeAttribute(name) { this.attributes.delete(name); }
@@ -160,38 +164,52 @@ test('unavailable storage says trackers are not being updated either, in the att
 const retrying = (episode = 5) => entry(episode, [{ provider: 'AniList', result: 'Retrying', retryId: 'r1' }]);
 const refused = (reason, extra = {}) => Response.json({ reason, ...extra }, { status: 409 });
 const instant = () => Promise.resolve();
-const actionLine = container => container.byClass('doki-update-action');
+const retryIcon = container => container.byLabel('Retry AniList now');
+const notesOf = container => container.byClass('doki-update-notes');
 const spokenText = container => container.find(node => node.getAttribute?.('role') === 'status').textContent;
+const own = (load, options) => render(load, { watch: async () => ({ state: 'Running' }), delay: instant, ...options });
 
-test('a Retrying line offers Retry now on the user’s page', async t => {
+test('the user’s table has a narrow Actions column, and a Retrying line an icon there named by its tooltip', async t => {
     setup(t);
-    const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => ({ operationId: 'op' }), watch: async () => ({ state: 'Running' }), delay: instant });
+    const container = own(async () => ({ entries: [retrying(), entry(4)], more: false }), { runRetry: async () => ({ operationId: 'op' }) });
     await settle();
-    assert.ok(container.button('Retry now'));
+    const heading = container.byClass('doki-update-table').find(node => node.tag === 'th' && node.className === 'doki-update-actions');
+    assert.equal(heading.textContent, 'Actions', 'named for assistive technology');
+    assert.equal(heading.children[0].className, 'doki-sr-only', 'but not shown, so the column stays narrow');
+    const [first, second] = rows(container);
+    const icon = retryIcon(container);
+    assert.equal(icon.parent, first.byClass('doki-update-actions'));
+    assert.equal(icon.dataset.icon, 'retry');
+    const tip = icon.byClass('doki-icon-tip');
+    assert.equal(tip.textContent, 'Retry AniList now');
+    assert.equal(tip.getAttribute('aria-hidden'), 'true');
+    assert.ok(first.classList.contains('doki-update-has-action'));
+    assert.equal(second.byClass('doki-update-actions').children.length, 0, 'a row with nothing to do keeps an empty cell');
+    assert.equal(second.classList.contains('doki-update-has-action'), false);
 });
 
-test('the admin’s table offers no Retry now', async t => {
+test('the admin’s table has no Actions column and no Retry now', async t => {
     setup(t);
     const container = render(async () => ({ entries: [{ ...retrying(), userId: 'u1' }], more: false }), { userName: () => 'test' });
     await settle();
-    assert.equal(container.button('Retry now'), null);
+    assert.equal(container.byClass('doki-update-actions'), null);
+    assert.equal(retryIcon(container), null);
 });
 
-test('Retry now disables itself while sending, says Retrying now…, then reloads the page it is on when the retry finished', async t => {
+test('Retry now spins while sending, says Retrying now…, then reloads the page it is on when the retry finished', async t => {
     setup(t);
     const loads = [];
     let answer, states = ['Queued', 'Running', 'NoChange'];
-    const container = render(async (offset, limit) => { loads.push(offset); return { entries: [retrying()], more: false }; }, {
+    const container = own(async offset => { loads.push(offset); return { entries: [retrying()], more: false }; }, {
         runRetry: id => { assert.equal(id, 'r1'); return new Promise(resolve => { answer = resolve; }); },
-        watch: async id => { assert.equal(id, 'op'); return { state: states.shift() }; },
-        delay: instant
+        watch: async id => { assert.equal(id, 'op'); return { state: states.shift() }; }
     });
     await settle();
-    const button = container.button('Retry now');
-    button.click(); await settle();
-    assert.equal(button.getAttribute('aria-disabled'), 'true');
-    assert.equal(actionLine(container).getAttribute('aria-busy'), 'true');
-    button.click(); await settle();
+    const icon = retryIcon(container);
+    icon.click(); await settle();
+    assert.equal(icon.getAttribute('aria-disabled'), 'true');
+    assert.equal(icon.getAttribute('aria-busy'), 'true');
+    icon.click(); await settle();
     assert.equal(states.length, 3, 'a second press while sending sends nothing');
     answer({ operationId: 'op' });
     for (let i = 0; i < 8; i++) await settle();
@@ -200,108 +218,86 @@ test('Retry now disables itself while sending, says Retrying now…, then reload
     assert.equal(spokenText(container), 'History updated');
 });
 
-test('while the retry runs the line reads Retrying now… and the status says so', async t => {
+test('while the retry runs the line reads Retrying now… under it, the icon goes, and the status says so', async t => {
     setup(t);
-    let release;
-    const container = render(async () => ({ entries: [retrying()], more: false }), {
-        runRetry: async () => ({ operationId: 'op' }), watch: async () => ({ state: 'Running' }), delay: () => new Promise(resolve => { release = resolve; })
-    });
+    const container = own(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => ({ operationId: 'op' }), delay: () => new Promise(() => {}) });
     await settle();
-    container.button('Retry now').click(); await settle(); await settle();
-    assert.equal(actionLine(container).textContent, 'Retrying now…');
+    retryIcon(container).click(); await settle(); await settle();
+    assert.equal(notesOf(container).textContent, 'Retrying now…');
     assert.equal(spokenText(container), 'Retrying AniList now');
-    assert.equal(container.button('Retry now'), null);
-    release();
+    assert.equal(retryIcon(container), null);
 });
 
-test('a refused Retry now says why: already retrying, or rate limited until a time', async t => {
+test('a refused Retry now says why under the line: already retrying, or rate limited', async t => {
     setup(t);
     for (const [response, text] of [
         [refused('running'), 'AniList is already retrying.'],
         [refused('rate-limited', { untilUtc: '2026-12-09T21:40:00Z' }), /^AniList is limiting requests\. The retry runs at .+\.$/]
     ]) {
-        const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => { throw response; }, watch: async () => ({}), delay: instant });
+        const container = own(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => { throw response; } });
         await settle();
-        container.button('Retry now').click();
+        retryIcon(container).click();
         for (let i = 0; i < 4; i++) await settle();
-        if (typeof text === 'string') assert.equal(actionLine(container).textContent, text);
-        else assert.match(actionLine(container).textContent, text);
-        assert.equal(container.button('Retry now'), null);
+        if (typeof text === 'string') assert.equal(notesOf(container).textContent, text);
+        else assert.match(notesOf(container).textContent, text);
+        assert.equal(retryIcon(container), null);
     }
 });
 
 test('a retry that already ran reloads the page and says so', async t => {
     setup(t);
     const loads = [];
-    const container = render(async offset => { loads.push(offset); return { entries: [retrying()], more: false }; }, { runRetry: async () => { throw refused('gone'); }, watch: async () => ({}), delay: instant });
+    const container = own(async offset => { loads.push(offset); return { entries: [retrying()], more: false }; }, { runRetry: async () => { throw refused('gone'); } });
     await settle();
-    container.button('Retry now').click();
+    retryIcon(container).click();
     for (let i = 0; i < 6; i++) await settle();
     assert.deepEqual(loads, [0, 0]);
     assert.equal(spokenText(container), 'That retry already ran');
 });
 
-test('a failed Retry now can be tried again', async t => {
+test('a failed Retry now says so under the line and can be tried again from the same icon', async t => {
     setup(t);
     let calls = 0;
-    const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => { calls++; throw new Response('', { status: 500 }); }, watch: async () => ({}), delay: instant });
+    const container = own(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => { calls++; throw new Response('', { status: 500 }); } });
     await settle();
-    container.button('Retry now').click();
+    const icon = retryIcon(container), cell = icon.parent;
+    icon.click();
     for (let i = 0; i < 4; i++) await settle();
-    const action = actionLine(container);
-    assert.match(action.textContent, /^Retry nowCould not start the retry\. Check your connection to Jellyfin, then try again\.$/);
-    assert.equal(action.getAttribute('aria-busy'), null);
-    const again = container.button('Retry now');
-    assert.equal(again.getAttribute('aria-disabled'), null);
-    again.click();
+    assert.equal(notesOf(container).textContent, 'Could not start the retry. Check your connection to Jellyfin, then try again.');
+    assert.equal(icon.getAttribute('aria-busy'), null);
+    assert.equal(icon.getAttribute('aria-disabled'), null);
+    assert.equal(retryIcon(container), icon);
+    assert.equal(icon.parent, cell, 'never moved, so it keeps keyboard focus');
+    icon.click();
     for (let i = 0; i < 4; i++) await settle();
     assert.equal(calls, 2);
+    assert.equal(notesOf(container).children.length, 1, 'a second failure replaces the first message');
 });
 
 test('Retry now stops watching after the limit and keeps Retrying now…', async t => {
     setup(t);
     let watched = 0, loads = 0;
-    const container = render(async () => { loads++; return { entries: [retrying()], more: false }; }, {
-        runRetry: async () => ({ operationId: 'op' }), watch: async () => { watched++; return { state: 'Running' }; }, delay: instant
+    const container = own(async () => { loads++; return { entries: [retrying()], more: false }; }, {
+        runRetry: async () => ({ operationId: 'op' }), watch: async () => { watched++; return { state: 'Running' }; }
     });
     await settle();
-    container.button('Retry now').click();
+    retryIcon(container).click();
     for (let i = 0; i < retryPollLimit * 3 + 10; i++) await settle();
     assert.equal(watched, retryPollLimit);
     assert.equal(loads, 1, 'no reload');
-    assert.equal(actionLine(container).textContent, 'Retrying now…');
+    assert.equal(notesOf(container).textContent, 'Retrying now…');
 });
 
-test('Retry now keeps keyboard focus: the button is never moved, and a failure leaves it ready on the same button', async t => {
-    setup(t);
-    const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry: async () => { throw new Response('', { status: 500 }); }, watch: async () => ({}), delay: instant });
-    await settle();
-    const action = actionLine(container), button = container.button('Retry now');
-    const replace = action.replaceChildren.bind(action);
-    let moved = false;
-    action.replaceChildren = (...children) => { if (children.includes(button)) moved = true; replace(...children); };
-    const append = action.append.bind(action);
-    action.append = (...children) => { if (children.includes(button)) moved = true; append(...children); };
-    button.click();
-    for (let i = 0; i < 4; i++) await settle();
-    assert.equal(moved, false, 'moving the focused button would drop focus to the page');
-    assert.equal(action.children[0], button);
-    assert.equal(container.button('Retry now'), button);
-    button.click();
-    for (let i = 0; i < 4; i++) await settle();
-    assert.equal(action.findAll(node => node.className === 'doki-update-line').length, 1, 'a second failure replaces the first message');
-});
-
-test('when Retry now ends the action, focus moves to what the line now says', async t => {
+test('when Retry now ends the action, focus moves from the icon to what the line now says', async t => {
     setup(t);
     for (const [runRetry, text] of [
         [async () => { throw refused('running'); }, 'AniList is already retrying.'],
         [async () => ({ operationId: 'op' }), 'Retrying now…']
     ]) {
         Node.focused = null;
-        const container = render(async () => ({ entries: [retrying()], more: false }), { runRetry, watch: async () => ({ state: 'Running' }), delay: () => new Promise(() => {}) });
+        const container = own(async () => ({ entries: [retrying()], more: false }), { runRetry, delay: () => new Promise(() => {}) });
         await settle();
-        container.button('Retry now').click();
+        retryIcon(container).click();
         for (let i = 0; i < 4; i++) await settle();
         assert.equal(Node.focused?.textContent, text);
         assert.equal(Node.focused.getAttribute('tabindex'), '-1');

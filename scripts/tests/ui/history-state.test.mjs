@@ -96,7 +96,8 @@ test('a Retrying line carries its retry for Retry now; no other line does', () =
 
 test('Retry now says what happened, in the wording of the plan', () => {
     const at = () => '9:40 PM';
-    assert.equal(retryNowLabel, 'Retry now');
+    assert.equal(retryNowLabel('AniList'), 'Retry AniList now');
+    assert.equal(retryNowLabel('Mal'), 'Retry MyAnimeList now');
     assert.equal(historyUpdated, 'History updated');
     assert.deepEqual(retryNowMessage('started', 'AniList'), { text: 'Retrying now…', tone: 'muted', spoken: 'Retrying AniList now', reload: false });
     assert.deepEqual(retryNowMessage('running', 'Kitsu'), { text: 'Kitsu is already retrying.', tone: 'muted', spoken: 'Kitsu is already retrying.', reload: false });
