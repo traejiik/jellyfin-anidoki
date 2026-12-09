@@ -100,7 +100,9 @@ export default function (view, host = view) {
             if (!signal.aborted) table.default(find('#historyTable'), {
                 load: (offset, limit) => common.json(`AniDoki/user/history?user=${cache.userId}&offset=${offset}&limit=${limit}`, { signal }),
                 runRetry: retryId => common.json(`AniDoki/user/retries/${retryId}/run?user=${cache.userId}`, { method: 'POST', signal }),
-                watch: operationId => common.json(`AniDoki/user/operations/${operationId}`, { signal })
+                watch: operationId => common.json(`AniDoki/user/operations/${operationId}`, { signal }),
+                undo: (operationId, targets) => common.json('AniDoki/user/progress/undo', { method: 'POST', body: { operationId, targets }, signal }),
+                undoResult: operationId => common.json(`AniDoki/user/progress/undo/${operationId}`, { signal })
             }, common, signal);
         }).catch(async error => {
             if (signal.aborted) return;

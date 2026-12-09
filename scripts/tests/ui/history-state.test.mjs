@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { importConfiguration } from './load-configuration.mjs';
-const { relativeTime, relativeLabel, lastUpdateCell, lastUpdateLine, attentionText, resultLine, historyRow, pageRange, retryNowLabel, retryNowMessage, historyUpdated } = await importConfiguration('HistoryStateJs.js');
+const { relativeTime, relativeLabel, lastUpdateCell, lastUpdateLine, attentionText, resultLine, historyRow, pageRange, retryNowLabel, retryNowMessage, historyUpdated, undoLabel, undoMessage } = await importConfiguration('HistoryStateJs.js');
 
 const now = Date.parse('2026-11-22T20:00:00Z');
 const ago = ms => new Date(now - ms).toISOString();
@@ -108,4 +108,25 @@ test('Retry now says what happened, in the wording of the plan', () => {
         spoken: 'Could not start the retry. Check your connection to Jellyfin, then try again.', reload: false };
     assert.deepEqual(retryNowMessage('failed', 'AniList'), failed);
     assert.deepEqual(retryNowMessage('something-new', 'AniList'), failed, 'an answer this page does not know reads as a failure');
+});
+
+test('an Updated line carries its Undo; no other line does', () => {
+    const undo = { operationId: 'op', targets: ['500'] };
+    assert.deepEqual(resultLine({ provider: 'AniList', result: 'Updated', undo }), { text: 'AniList updated', tone: 'success', undo });
+    assert.deepEqual(resultLine({ provider: 'AniList', result: 'Failed', undo }), { text: 'AniList failed', tone: 'attention' });
+});
+
+test('Undo is named for its tracker and says what came of it in the toast’s words', () => {
+    assert.equal(undoLabel('AniList'), 'Undo AniList update');
+    const restored = { status: 'Watching', progress: 4 };
+    assert.deepEqual(undoMessage({ results: ['Saved'] }, 'AniList', { restored }),
+        { text: 'Undone · Episode 4. Jellyfin still shows it watched.', tone: 'muted', spoken: 'Undone · Episode 4. Jellyfin still shows it watched.' });
+    assert.equal(undoMessage({ results: ['Saved'] }, 'AniList', { restored, isMovie: true }).text, 'Undone. Jellyfin still shows it watched.');
+    assert.deepEqual(undoMessage({ results: ['Stale'] }, 'Kitsu'), { text: 'Not undone. Changed on Kitsu since.', tone: 'attention', spoken: 'Not undone. Changed on Kitsu since.' });
+    assert.equal(undoMessage({ results: ['Unconfirmed'] }, 'AniList').text, 'Undo not confirmed. It may have taken effect.');
+    assert.equal(undoMessage({ results: ['Saved', 'Stale'] }, 'AniList', { restored }).text, 'Not undone. Changed on AniList since.', 'the worst result speaks for the line');
+    assert.equal(undoMessage({ refused: 'too-old' }, 'AniList').text, 'Too late to undo: updates can be undone for 24 hours.');
+    assert.equal(undoMessage({ refused: 'not-linked' }, 'AniList').text, 'AniList isn’t linked any more, so this can’t be undone.');
+    for (const answer of [{ refused: 'not-undoable' }, { refused: 'failed' }, { results: ['Failed'] }, {}])
+        assert.deepEqual(undoMessage(answer, 'AniList'), { text: "Couldn't undo. Edit progress to change it.", tone: 'attention', spoken: "Couldn't undo. Edit progress to change it." });
 });

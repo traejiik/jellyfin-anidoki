@@ -1,6 +1,6 @@
 // Wording for history, last update and account attention, from the server's codes (HistoryReader, AccountAttention).
 // Pure, so the Node tests can check every row of the Phase 5 design's Wording tables.
-import { providerName, skipReason } from './outcome-lines.js';
+import { providerName, skipReason, undoneEntry } from './outcome-lines.js';
 
 const minute = 60 * 1000, hour = 60 * minute, day = 24 * hour;
 const plural = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'}`;
@@ -60,7 +60,7 @@ export function attentionText(provider, attention, { surface, userName = 'the us
 export function resultLine(result) {
     const name = providerName(result.provider);
     switch (result.result) {
-        case 'Updated': return { text: result.try ? `${name} updated on the ${ordinal(result.try)} try` : `${name} updated`, tone: 'success' };
+        case 'Updated': return { text: result.try ? `${name} updated on the ${ordinal(result.try)} try` : `${name} updated`, tone: 'success', ...(result.undo ? { undo: result.undo } : {}) };
         case 'Retrying': return { text: `${name} failed, retrying`, tone: 'attention', ...(result.retryId ? { retryId: result.retryId } : {}) };
         case 'GaveUp': return { text: `${name} failed, gave up`, tone: 'attention' };
         case 'NeedsSignIn': return { text: `${name} needs a new ${result.provider === 'Annict' ? 'token' : 'sign-in'}`, tone: 'attention' };
@@ -123,3 +123,24 @@ export const historyMessages = {
 
 /** The pager's words for the rows shown: "11–20 of 42". */
 export const pageRange = (offset, count, total) => count ? `${offset + 1}–${offset + count}${Number.isInteger(total) ? ` of ${total}` : ''}` : '';
+
+// Undo on an Updated line (Phase 8 D10), in the toast's words (outcome-lines.js).
+/** The Undo icon's name, for its tooltip and assistive technology. */
+export const undoLabel = provider => `Undo ${providerName(provider)} update`;
+export const undoingSpoken = provider => `Undoing ${providerName(provider)} update`;
+
+/**
+ * What the line says after Undo: { text, tone, spoken }. answer: { results } (each target's result from the undo route; the
+ * worst speaks for the line, ranked as the toast ranks them) or { refused } (the route's 409 reason, or 'failed').
+ * restored: { progress } the entry went back to, for "Undone · Episode N".
+ */
+export function undoMessage(answer, provider, { restored, isMovie = false } = {}) {
+    const name = providerName(provider);
+    const said = (text, tone) => ({ text, tone, spoken: text });
+    if (answer?.refused === 'too-old') return said('Too late to undo: updates can be undone for 24 hours.', 'attention');
+    if (answer?.refused === 'not-linked') return said(`${name} isn’t linked any more, so this can’t be undone.`, 'attention');
+    const results = answer?.results?.length ? answer.results : ['Refused'];
+    const worst = results.map(result => undoneEntry({ provider }, result, restored, { isMovie, userPages: true }))
+        .reduce((low, each) => each.rank < low.rank ? each : low);
+    return said(`${worst.text}. ${worst.note}`, worst.tone === 'neutral' ? 'muted' : 'attention');
+}
