@@ -77,8 +77,8 @@ export function providerIcon(provider) {
 export function refreshFeedback(node, refreshed) {
     node.replaceChildren(); node.hidden = !refreshed;
     if (refreshed) {
-        node.title = 'Linked accounts refreshed';
-        node.append(icon('check'), element('span', 'doki-sr-only', 'Linked accounts refreshed'));
+        node.title = 'Linked trackers refreshed';
+        node.append(icon('check'), element('span', 'doki-sr-only', 'Linked trackers refreshed'));
     }
 }
 export function status(node, text, tone = '') {

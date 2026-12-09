@@ -193,7 +193,7 @@ for (const [name, key, values, text, tone] of [
     ['Shikimori without an app name', 'Shikimori', { ...ready, appName: '  ' }, 'Missing app name', 'warning'],
     ['an app name on a tracker that needs none', 'AniList', { ...ready, appName: '' }, 'Configured', 'success'],
     ['Kitsu, whatever is filled in', 'Kitsu', {}, 'Per-user sign-in', 'neutral'],
-    ['Annict, whatever is filled in', 'Annict', {}, 'Personal token under Users', 'neutral']
+    ['Annict, whatever is filled in', 'Annict', {}, 'Personal token under User Management', 'neutral']
 ]) {
     test(`provider status: ${name} reads ${text} (${tone})`, () => {
         assert.deepEqual(providerStatus(key, values), { text, tone, unsaved: false });

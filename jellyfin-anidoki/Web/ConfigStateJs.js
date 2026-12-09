@@ -161,7 +161,7 @@ export function animeLibraryChoices(libraries) {
 // unsaved edits and whether a secret is stored; this only names the state.
 export function providerStatus(key, { clientId = '', hasSecret = false, appName = '', unsaved = false } = {}) {
     const [text, tone] = key === 'Kitsu' ? ['Per-user sign-in', 'neutral']
-        : key === 'Annict' ? ['Personal token under Users', 'neutral']
+        : key === 'Annict' ? ['Personal token under User Management', 'neutral']
         : !clientId ? ['Missing client ID', 'missing']
         : !hasSecret ? ['Missing secret', 'warning']
         : key === 'Shikimori' && !appName?.trim() ? ['Missing app name', 'warning']
