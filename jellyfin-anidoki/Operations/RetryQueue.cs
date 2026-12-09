@@ -30,6 +30,26 @@ public enum RetryDecisionKind { Scheduled, Cleared, Dropped }
 /// <param name="Attempt">The attempt scheduled, or the attempts made when dropped.</param>
 public sealed record RetryDecision(ApiName Provider, RetryDecisionKind Kind, int Attempt, DateTimeOffset? DueUtc, string Title);
 
+/// <summary>Phase 8 D9: what asking to run one queued retry now came to.</summary>
+public abstract record RetryRun {
+    public const string Running = "running", RateLimited = "rate-limited", Gone = "gone";
+
+    /// <summary>From the queue only: the row may start.</summary>
+    public sealed record Ready(RetryRow Row) : RetryRun;
+
+    public sealed record Started(Guid OperationId) : RetryRun;
+
+    /// <summary>The retry is another user's.</summary>
+    public sealed record Forbidden : RetryRun;
+
+    /// <param name="Reason"><see cref="Running"/>, <see cref="RateLimited"/> or <see cref="Gone"/>.</param>
+    /// <param name="UntilUtc">For <see cref="RateLimited"/>: when the queued retry runs, its due time or the end of the limit, whichever is later.</param>
+    public sealed record Refused(string Reason, DateTimeOffset? UntilUtc = null) : RetryRun;
+
+    /// <summary>The runner could not record the operation (storage).</summary>
+    public sealed record Unavailable : RetryRun;
+}
+
 /// <summary>
 /// D6: a durable queue of tracker updates that failed for a reason that may pass (rate limited, unreachable), one row per
 /// user, tracker and season. Each retry re-plans against the tracker's current state, so a stale one ends as no change.
@@ -97,6 +117,34 @@ public sealed class RetryQueue(AniDokiDatabase database, TimeProvider clock, Fun
 
     public IReadOnlyList<RetryRow> ForUser(Guid userId) => Query("WHERE user_id = $user ORDER BY due_utc", ("$user", Id(userId)));
 
+    /// <summary>
+    /// Phase 8 D9: whether <paramref name="userId"/> may run retry <paramref name="id"/> now. Running means the row's last
+    /// operation is queued or running; a lease whose operation was never recorded is not running.
+    /// </summary>
+    public RetryRun CheckRunNow(Guid id, Guid userId) {
+        RetryRow? row;
+        string? lastState;
+        using (var connection = database.Open()) {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                SELECT {Columns("r.")}, o.state FROM retries r LEFT JOIN operations o ON o.id = r.last_operation_id WHERE r.id = $id
+                """;
+            command.Parameters.AddWithValue("$id", Id(id));
+            using var reader = command.ExecuteReader();
+            row = reader.Read() ? Row(reader) : null;
+            lastState = row != null && !reader.IsDBNull(10) ? reader.GetString(10) : null;
+        }
+        if (row == null)
+            return new RetryRun.Refused(RetryRun.Gone);
+        if (row.UserId != userId)
+            return new RetryRun.Forbidden();
+        if (lastState is nameof(OperationState.Queued) or nameof(OperationState.Running))
+            return new RetryRun.Refused(RetryRun.Running);
+        if (rateLimitedUntil?.Invoke(row.Provider) is { } until && until > clock.GetUtcNow())
+            return new RetryRun.Refused(RetryRun.RateLimited, until > row.DueUtc ? until : row.DueUtc);
+        return new RetryRun.Ready(row);
+    }
+
     /// <summary>Holds a retry back while <paramref name="operationId"/> runs it, and ties the row to that operation.</summary>
     public void Lease(Guid id, Guid operationId) =>
         Execute("UPDATE retries SET due_utc = $due, last_operation_id = $operation WHERE id = $id",
@@ -136,19 +184,28 @@ public sealed class RetryQueue(AniDokiDatabase database, TimeProvider clock, Fun
     private IReadOnlyList<RetryRow> Query(string where, params (string Name, object Value)[] parameters) {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT id, user_id, provider, source_item, series_key, trigger, attempt, due_utc, last_operation_id, last_step FROM retries {where}";
+        command.CommandText = $"SELECT {Columns()} FROM retries {where}";
         foreach (var (name, value) in parameters)
             command.Parameters.AddWithValue(name, value);
         using var reader = command.ExecuteReader();
         var rows = new List<RetryRow>();
         while (reader.Read()) {
-            // A row naming a tracker or trigger this version does not know is skipped, not fatal.
-            if (!Enum.TryParse(reader.GetString(2), out ApiName provider) || !Enum.TryParse(reader.GetString(5), out OperationKind trigger))
-                continue;
-            rows.Add(new RetryRow(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), provider, Guid.Parse(reader.GetString(3)),
-                reader.GetString(4), trigger, reader.GetInt32(6), Parse(reader.GetString(7)), Guid.Parse(reader.GetString(8)), reader.GetString(9)));
+            if (Row(reader) is { } row)
+                rows.Add(row);
         }
         return rows;
+    }
+
+    private static string Columns(string prefix = "") =>
+        string.Join(", ", new[] { "id", "user_id", "provider", "source_item", "series_key", "trigger", "attempt", "due_utc", "last_operation_id", "last_step" }
+            .Select(column => prefix + column));
+
+    /// <summary>The row at the reader, or null for one naming a tracker or trigger this version does not know (skipped, not fatal).</summary>
+    private static RetryRow? Row(SqliteDataReader reader) {
+        if (!Enum.TryParse(reader.GetString(2), out ApiName provider) || !Enum.TryParse(reader.GetString(5), out OperationKind trigger))
+            return null;
+        return new RetryRow(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), provider, Guid.Parse(reader.GetString(3)),
+            reader.GetString(4), trigger, reader.GetInt32(6), Parse(reader.GetString(7)), Guid.Parse(reader.GetString(8)), reader.GetString(9));
     }
 
     private void Execute(string sql, params (string Name, object Value)[] parameters) {

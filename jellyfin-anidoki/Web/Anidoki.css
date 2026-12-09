@@ -464,6 +464,7 @@
 .anidoki [data-icon="question"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M6.3 6.3a1.8 1.8 0 113 1.4c-.8.5-1.3.9-1.3 1.7M8 11.4v.1'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="cross"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="triangle"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5l6 10.5H2z'/%3E%3Cpath d='M8 6.5v3M8 11.3v.1'/%3E%3C/svg%3E"); }
+.anidoki [data-icon="retry"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9c2.5 0 4.9 1 6.7 2.7L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="undo"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14l-4-4 4-4'/%3E%3Cpath d='M5 10h9a5 5 0 010 10h-1'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="pencil"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L18.5 9.5a2.83 2.83 0 00-4-4L4 16v4'/%3E%3Cpath d='M13.5 6.5l4 4'/%3E%3C/svg%3E"); }
 .anidoki [data-icon="gear"] { --doki-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z'/%3E%3C/svg%3E"); }
@@ -505,31 +506,42 @@
 .anidoki.doki-notification-host .doki-toast-actions.doki-toast-confirm { gap: .65rem; margin: 1rem 0 0; }
 /* Toast actions: an icon in a 44px target with no box, starting at the content edge. Hover and focus brighten it toward the
    theme's accent; the tooltip names it. Colours come from the theme, so the look follows it. */
-.anidoki .doki-toast-icon {
+.anidoki :is(.doki-toast-icon, .doki-icon-action) {
     position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
     border-radius: var(--tjk-radius-md); background: transparent; color: color-mix(in srgb, var(--doki-text) 86%, transparent);
     cursor: pointer; text-decoration: none;
 }
-.anidoki .doki-toast-icon::before, .anidoki .doki-toast .doki-button[data-icon]::before {
+.anidoki :is(.doki-toast-icon, .doki-icon-action)::before, .anidoki .doki-toast .doki-button[data-icon]::before {
     content: ''; width: 20px; height: 20px; background: currentColor;
     -webkit-mask: var(--doki-icon) center / contain no-repeat; mask: var(--doki-icon) center / contain no-repeat;
 }
 .anidoki .doki-toast .doki-button[data-icon]::before { width: 16px; height: 16px; }
-.anidoki .doki-toast-icon:is(:hover, :focus-visible) { color: color-mix(in srgb, var(--doki-accent) 50%, var(--doki-text)); }
+.anidoki :is(.doki-toast-icon, .doki-icon-action):is(:hover, :focus-visible) { color: color-mix(in srgb, var(--doki-accent) 50%, var(--doki-text)); }
 .anidoki .doki-toast-icon:focus-visible { outline: none; }
+/* In a table the focused icon keeps a ring, since nothing else in the row shows where focus is. */
+.anidoki .doki-icon-action:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: -2px; }
 .anidoki .doki-toast-icon:disabled { opacity: .55; cursor: default; }
 /* The first tooltip in a row waits; once one shows, the next appears at once (the row "warms" after the same wait). */
 @property --doki-tip-wait { syntax: '<time>'; inherits: true; initial-value: .7s; }
 @keyframes doki-tip-warm { to { --doki-tip-wait: 0s; } }
-.anidoki .doki-toast-actions:is(:hover, :focus-within) { animation: doki-tip-warm 0s linear .7s forwards; }
-.anidoki .doki-toast-tip {
+.anidoki :is(.doki-toast-actions, .doki-update-table-actions tbody):is(:hover, :focus-within) { animation: doki-tip-warm 0s linear .7s forwards; }
+.anidoki :is(.doki-toast-tip, .doki-icon-tip) {
     position: absolute; bottom: calc(100% + 4px); left: 50%; z-index: 1; transform: translateX(-50%); padding: 4px 8px;
     border-radius: var(--tjk-radius-sm); background: var(--doki-text); color: var(--doki-solid-surface);
     font-size: .86em; font-weight: 600; line-height: 1.4; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .08s;
 }
 /* The first action starts at the card's content edge, so its tooltip does too instead of running past the card. */
 .anidoki .doki-toast-icon:first-child .doki-toast-tip { left: 0; transform: none; }
-.anidoki .doki-toast-icon:is(:hover, :focus-visible) .doki-toast-tip { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
+.anidoki :is(.doki-toast-icon, .doki-icon-action):is(:hover, :focus-visible) :is(.doki-toast-tip, .doki-icon-tip) { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
+/* A table icon sits at the row's end, so its tooltip opens to its left, inside the table's rounded shell. */
+.anidoki .doki-icon-tip { top: 50%; bottom: auto; left: auto; right: calc(100% + 4px); transform: translateY(-50%); }
+/* A table icon is smaller and quiet until it is pointed at, focused or running, then fully visible in the accent. */
+.anidoki .doki-icon-action { color: var(--doki-muted); opacity: .65; transition: color .12s, opacity .12s; }
+.anidoki .doki-icon-action::before { width: 16px; height: 16px; }
+.anidoki .doki-icon-action:is(:hover, :focus-visible, [aria-busy="true"]) { color: var(--doki-accent); opacity: 1; }
+.anidoki .doki-icon-action[aria-disabled="true"] { cursor: progress; }
+.anidoki .doki-icon-action[aria-busy="true"]::before { animation: doki-tracker-spin 900ms linear infinite; }
+@media (prefers-reduced-motion: reduce) { .anidoki .doki-icon-action[aria-busy="true"]::before { animation: none; opacity: .55; } }
 .anidoki.doki-notification-host .doki-update-spinner, .anidoki .doki-button .doki-update-spinner { display: inline-block; vertical-align: -.1em; width: .85em; height: .85em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; margin-right: .6em; animation: doki-tracker-spin 900ms linear infinite; }
 @keyframes doki-tracker-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .anidoki .doki-update-spinner { animation: none; } }
@@ -988,6 +1000,13 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 .anidoki .doki-update-line + .doki-update-line { margin-top: 2px; }
 .anidoki .doki-update-line[data-tone="success"] { color: var(--tjk-success); }
 .anidoki .doki-update-line[data-tone="attention"] { color: var(--tjk-warning); }
+.anidoki .doki-update-notes > .doki-update-line { margin-top: 2px; }
+.anidoki .doki-update-notes > .doki-update-line:focus { outline: none; }
+/* The user's own History: a narrow last column for the row's actions, centred on the row. */
+.anidoki .doki-update-table th.doki-update-actions { width: calc(44px + 16px); padding-inline: 8px; }
+/* No block padding: the 44px target is the height of a one-line row, so an icon does not make its row taller. */
+.anidoki .doki-update-table td.doki-update-actions { padding: 0 8px; vertical-align: middle; text-align: center; }
+.anidoki .doki-update-table td.doki-update-actions:empty { padding: 0; }
 .anidoki .doki-update-skeleton { display: block; width: 70%; height: .75rem; margin-block: .25rem; border-radius: var(--tjk-radius-pill); background: var(--doki-edge); }
 .anidoki .doki-update-table td.doki-update-message { padding: 16px; color: var(--doki-muted); }
 .anidoki .doki-update-message > p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
@@ -1022,6 +1041,10 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
     .anidoki .doki-update-meta { display: block; margin-bottom: 2px; color: var(--doki-muted); font-size: var(--doki-type-caption); }
     .anidoki .doki-update-table td.doki-update-result { margin-top: 4px; }
     .anidoki .doki-update-table td.doki-update-message { padding: 4px 0; }
+    /* An entry with an action keeps its icon at the far right, centred on the whole entry. */
+    .anidoki .doki-update-table tr.doki-update-has-action { position: relative; padding-inline-end: calc(14px + 44px + 8px); }
+    .anidoki .doki-update-table td.doki-update-actions { position: absolute; inset-block: 0; inset-inline-end: 8px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0; }
+    .anidoki .doki-update-table td.doki-update-actions:empty { display: none; }
 }
 /* The admin's table has a User column too, so it stacks sooner. */
 @container doki-history (max-width: 48rem) {

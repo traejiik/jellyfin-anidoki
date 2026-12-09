@@ -61,7 +61,7 @@ export function resultLine(result) {
     const name = providerName(result.provider);
     switch (result.result) {
         case 'Updated': return { text: result.try ? `${name} updated on the ${ordinal(result.try)} try` : `${name} updated`, tone: 'success' };
-        case 'Retrying': return { text: `${name} failed, retrying`, tone: 'attention' };
+        case 'Retrying': return { text: `${name} failed, retrying`, tone: 'attention', ...(result.retryId ? { retryId: result.retryId } : {}) };
         case 'GaveUp': return { text: `${name} failed, gave up`, tone: 'attention' };
         case 'NeedsSignIn': return { text: `${name} needs a new ${result.provider === 'Annict' ? 'token' : 'sign-in'}`, tone: 'attention' };
         case 'Unconfirmed': return { text: `${name} may have updated; check it`, tone: 'attention' };
@@ -75,6 +75,28 @@ export function resultLine(result) {
 }
 
 export const noChangeLine = { text: 'No change needed', tone: 'muted' };
+
+// Retry now on a Retrying line (Phase 8 D9).
+/** The Retry now icon's name, for its tooltip and assistive technology. */
+export const retryNowLabel = provider => `Retry ${providerName(provider)} now`;
+export const historyUpdated = 'History updated';
+const shortTime = time => new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/**
+ * What the line says after Retry now: { text, tone, spoken, reload }. answer: 'started', or the route's refusal
+ * ('running', 'rate-limited' with untilUtc, when the queued retry runs, 'gone'), or 'failed'. reload: show the page again instead of a line.
+ */
+export function retryNowMessage(answer, provider, { untilUtc, formatTime = shortTime } = {}) {
+    const name = providerName(provider);
+    const said = (text, tone, { spoken = text, reload = false } = {}) => ({ text, tone, spoken, reload });
+    switch (answer) {
+        case 'started': return said('Retrying now…', 'muted', { spoken: `Retrying ${name} now` });
+        case 'running': return said(`${name} is already retrying.`, 'muted');
+        case 'rate-limited': return said(`${name} is limiting requests. The retry runs at ${formatTime(untilUtc)}.`, 'attention');
+        case 'gone': return said('That retry already ran', 'muted', { reload: true });
+        default: return said('Could not start the retry. Check your connection to Jellyfin, then try again.', 'attention');
+    }
+}
 
 const triggers = { Playback: 'Playback', WatchedToggle: 'Marked watched', ConfirmedManual: 'Confirmed mark', Retry: 'Retry', Edit: 'Edited in AniDōki' };
 

@@ -1,19 +1,33 @@
 // The History table on the user's page and the admin's History section, with its loading, failed, storage and empty
 // states and pages of 10. Every state keeps the heading row, so the panel does not jump when rows arrive.
-import { historyMessages, historyRow, pageRange } from './history-state.js';
+import { historyMessages, historyRow, pageRange, retryNowLabel, retryNowMessage, historyUpdated } from './history-state.js';
 
 export const pageSize = 10;
+
+/** How often, and how many times, Retry now asks whether its retry finished (as the popup does). */
+export const retryPollMs = 1000, retryPollLimit = 60;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
  * Renders into container. load(offset, limit) resolves to { entries, more } or rejects with the failed Response.
  * own: the signed-in user's history (wording "your"). userName(id): adds a User column, for the admin's all-users table.
+ * runRetry(retryId) resolves to { operationId } or rejects with the Response, and watch(operationId) resolves to the
+ * operation: given both (the user's own page only), the table gets a narrow Actions column, and a Retrying line an icon
+ * there that runs Retry now. delay(ms): a test seam.
  */
-export default function renderHistory(container, { load, own = true, userName }, common, signal) {
-    const columns = userName ? ['Episode', 'User', 'Trigger', 'When', 'Result'] : ['Episode', 'Trigger', 'When', 'Result'];
+export default function renderHistory(container, { load, own = true, userName, runRetry, watch, delay = wait }, common, signal) {
+    const actions = Boolean(runRetry && watch && !userName);
+    const columns = userName ? ['Episode', 'User', 'Trigger', 'When', 'Result'] : ['Episode', 'Trigger', 'When', 'Result', ...(actions ? ['Actions'] : [])];
     const table = common.element('table', 'doki-update-table');
     if (userName) table.classList.add('doki-update-table-users');
+    if (actions) table.classList.add('doki-update-table-actions');
     const head = common.element('thead'), headRow = common.element('tr');
-    for (const name of columns) { const cell = common.element('th', `doki-update-${name.toLowerCase()}`, name); cell.scope = 'col'; headRow.append(cell); }
+    for (const name of columns) {
+        // The Actions heading is for assistive technology; the column stays as narrow as its icon.
+        const cell = common.element('th', `doki-update-${name.toLowerCase()}`, name === 'Actions' ? '' : name); cell.scope = 'col';
+        if (name === 'Actions') cell.append(common.element('span', 'doki-sr-only', name));
+        headRow.append(cell);
+    }
     head.append(headRow);
     const body = common.element('tbody');
     table.append(head, body);
@@ -63,11 +77,74 @@ export default function renderHistory(container, { load, own = true, userName },
         if (item.episode) name.append(common.element('span', 'doki-muted doki-update-number', item.episode));
         episode.append(name);
         const result = common.element('td', 'doki-update-result');
-        for (const line of item.lines) { const node = common.element('span', 'doki-update-line', line.text); node.dataset.tone = line.tone; result.append(node); }
+        const tools = common.element('td', 'doki-update-actions');
+        for (const line of item.lines) {
+            const node = common.element('span', 'doki-update-line', line.text); node.dataset.tone = line.tone; result.append(node);
+            if (!actions || !line.retryId) continue;
+            const notes = common.element('span', 'doki-update-notes'); result.append(notes);
+            tools.append(retryAction(line.retryId, entry.results.find(each => each.retryId === line.retryId)?.provider, notes));
+        }
         row.append(episode);
         if (userName) row.append(common.element('td', 'doki-update-user', who));
         row.append(common.element('td', 'doki-update-trigger', item.trigger), common.element('td', 'doki-update-when', item.when), result);
+        if (actions) {
+            row.append(tools);
+            if (tools.children.length) row.classList.add('doki-update-has-action');
+        }
         return row;
+    };
+    // Retry now: an icon in the Actions column, named by a delayed tooltip, and what came of it under the tracker's line.
+    // The icon is never moved or disabled while it has focus (aria-disabled instead), so a keyboard user keeps their place.
+    const retryAction = (retryId, provider, notes) => {
+        const label = retryNowLabel(provider);
+        const button = common.element('button', 'doki-icon-action'); button.type = 'button'; button.dataset.icon = 'retry';
+        button.setAttribute('aria-label', label);
+        const tip = common.element('span', 'doki-icon-tip', label); tip.setAttribute('aria-hidden', 'true'); button.append(tip);
+        const note = message => {
+            const node = common.element('span', 'doki-update-line', message.text); node.dataset.tone = message.tone;
+            return node;
+        };
+        // The action is over: the icon goes, and what the line now says takes its focus.
+        const finish = message => {
+            const node = note(message); node.setAttribute('tabindex', '-1');
+            notes.replaceChildren(node); button.remove(); node.focus?.();
+        };
+        let sending = false;
+        button.addEventListener('click', async () => {
+            if (sending) return;
+            sending = true; button.setAttribute('aria-disabled', 'true'); button.setAttribute('aria-busy', 'true');
+            notes.replaceChildren();
+            let operationId;
+            try {
+                ({ operationId } = await runRetry(retryId));
+            } catch (error) {
+                if (signal.aborted) return;
+                const refusal = error?.status === 409 ? await error.json().catch(() => null) : null;
+                const message = retryNowMessage(refusal?.reason ?? 'failed', provider, { untilUtc: refusal?.untilUtc });
+                button.removeAttribute('aria-busy');
+                if (message.reload) { await show(offset); if (!signal.aborted) spoken.textContent = message.spoken; return; }
+                // A refusal ends the action; a failure keeps the button to try again.
+                if (['running', 'rate-limited'].includes(refusal?.reason)) finish(message);
+                else { sending = false; button.removeAttribute('aria-disabled'); notes.replaceChildren(note(message)); }
+                spoken.textContent = message.spoken;
+                return;
+            }
+            if (signal.aborted) return;
+            const started = retryNowMessage('started', provider);
+            button.removeAttribute('aria-busy'); finish(started); spoken.textContent = started.spoken;
+            for (let attempt = 0; attempt < retryPollLimit; attempt++) {
+                await delay(retryPollMs);
+                if (signal.aborted) return;
+                const operation = await watch(operationId).catch(() => null);
+                if (signal.aborted) return;
+                if (operation && !['Queued', 'Running'].includes(operation.state)) {
+                    await show(offset);
+                    if (!signal.aborted) spoken.textContent = historyUpdated;
+                    return;
+                }
+            }
+        }, { signal });
+        return button;
     };
     const failure = async error => {
         if (error?.status === 503) {

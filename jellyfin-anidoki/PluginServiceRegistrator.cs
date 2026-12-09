@@ -57,7 +57,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
         // After the runner, which marks the operations the last restart cut off as interrupted.
         serviceCollection.AddSingleton<Playback.TriggerReplay>();
         serviceCollection.AddHostedService<Playback.CompletionRequeue>();
-        serviceCollection.AddHostedService<Playback.RetryWorker>();
+        // A singleton, so Retry now (RetryController) reaches the instance whose timer runs.
+        serviceCollection.AddSingleton<Playback.RetryWorker>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<Playback.RetryWorker>());
         serviceCollection.AddSingleton(provider => new Matching.MatchStore(
             Storage.AniDokiDatabase.ForDataPath(provider.GetRequiredService<IApplicationPaths>().DataPath), provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddHostedService<Matching.MatchSweepService>();

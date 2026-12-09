@@ -58,19 +58,22 @@ public class HistoryReaderTests {
     private Guid Retried(Guid previous, int attempt, params ProviderWriteOutcome[] results) =>
         Ran(OperationKind.Retry, "Fixture Show · episode 5", attempt, previous, results);
 
-    private void Pending(ApiName provider, Guid lastOperation) {
+    /// <summary>Queues a retry for <paramref name="provider"/> after <paramref name="lastOperation"/>, and returns the row's ID.</summary>
+    private Guid Pending(ApiName provider, Guid lastOperation) {
+        Guid id = Guid.NewGuid();
         using var connection = _database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO retries (id, user_id, provider, source_item, series_key, trigger, attempt, due_utc, last_operation_id, last_step)
             VALUES ($id, $user, $provider, $item, 'season', 'Playback', 1, 'later', $operation, 'rate-limited')
             """;
-        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("D"));
+        command.Parameters.AddWithValue("$id", id.ToString("D"));
         command.Parameters.AddWithValue("$user", _user.ToString("D"));
         command.Parameters.AddWithValue("$provider", provider.ToString());
         command.Parameters.AddWithValue("$item", Guid.NewGuid().ToString("D"));
         command.Parameters.AddWithValue("$operation", lastOperation.ToString("D"));
         command.ExecuteNonQuery();
+        return id;
     }
 
     private HistoryEntry Only() => _history.Read(_user, 0, 10).Entries.Single();
@@ -217,6 +220,39 @@ public class HistoryReaderTests {
         Pending(ApiName.AniList, original);
 
         Assert.That(Line(Only()), Is.EqualTo("Retrying"));
+    }
+
+    [Test]
+    public void ARetryingLineCarriesItsRetryId() {
+        Guid original = Ran(OperationKind.Playback, Result(OutcomeKind.Failed, "rate-limited"));
+        Guid retry = Pending(ApiName.AniList, original);
+
+        Assert.That(Only().Results.Single().RetryId, Is.EqualTo(retry));
+    }
+
+    [Test]
+    public void ARetryStillRunningCarriesTheSameRetryId() {
+        Guid original = Ran(OperationKind.Playback, Result(OutcomeKind.Failed, "rate-limited"));
+        Guid running = Guid.NewGuid();
+        _store.Create(running, _user, OperationKind.Retry, "Fixture Show · episode 5", retryAttempt: 1, retryOf: original);
+        Guid retry = Pending(ApiName.AniList, running);
+
+        Assert.That(Only().Results.Single().RetryId, Is.EqualTo(retry));
+    }
+
+    [Test]
+    public void LinesThatAreNotRetryingHaveNoRetryId() {
+        Guid original = Ran(OperationKind.Playback, Result(OutcomeKind.Failed, "transient"), Result(OutcomeKind.Confirmed, provider: ApiName.Kitsu),
+            Result(OutcomeKind.Failed, "transient", ApiName.Mal));
+        Guid previous = original;
+        for (int attempt = 1; attempt <= RetryQueue.MaxAttempts; attempt++)
+            previous = Retried(previous, attempt, Result(OutcomeKind.Failed, "transient"));
+        Pending(ApiName.Simkl, original);
+
+        var entry = Only();
+
+        Assert.That(entry.Results.Select(result => (result.Provider, result.Result, result.RetryId)),
+            Is.EqualTo(new[] { ("Mal", "Failed", (Guid?)null), ("AniList", "GaveUp", (Guid?)null), ("Kitsu", "Updated", (Guid?)null) }));
     }
 
     [Test]

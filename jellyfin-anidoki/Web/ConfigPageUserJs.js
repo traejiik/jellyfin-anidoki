@@ -97,7 +97,11 @@ export default function (view, host = view) {
         }, { signal });
         // History loads on its own, so a failure there leaves the rest of the page working.
         import(common.assetUrl('history.js')).then(table => {
-            if (!signal.aborted) table.default(find('#historyTable'), { load: (offset, limit) => common.json(`AniDoki/user/history?user=${cache.userId}&offset=${offset}&limit=${limit}`, { signal }) }, common, signal);
+            if (!signal.aborted) table.default(find('#historyTable'), {
+                load: (offset, limit) => common.json(`AniDoki/user/history?user=${cache.userId}&offset=${offset}&limit=${limit}`, { signal }),
+                runRetry: retryId => common.json(`AniDoki/user/retries/${retryId}/run?user=${cache.userId}`, { method: 'POST', signal }),
+                watch: operationId => common.json(`AniDoki/user/operations/${operationId}`, { signal })
+            }, common, signal);
         }).catch(async error => {
             if (signal.aborted) return;
             const line = common.element('p', 'doki-status'); common.status(line, await common.errorMessage(error), 'error'); find('#historyTable').replaceChildren(line);

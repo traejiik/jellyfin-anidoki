@@ -14,11 +14,13 @@ public enum HistoryResultKind { Updated, Retrying, GaveUp, NeedsSignIn, Unconfir
 
 /// <param name="Try">The try that updated the tracker, when a retry did: 2 for the first retry.</param>
 /// <param name="Step">The planner's reason for a skip.</param>
+/// <param name="RetryId">On a Retrying line, the queued retry it waits on, for Retry now (Phase 8 D9).</param>
 public sealed record HistoryResult(
     [property: JsonPropertyName("provider")] string Provider,
     [property: JsonPropertyName("result")] string Result,
     [property: JsonPropertyName("try")] int? Try = null,
-    [property: JsonPropertyName("step")] string? Step = null);
+    [property: JsonPropertyName("step")] string? Step = null,
+    [property: JsonPropertyName("retryId")] Guid? RetryId = null);
 
 /// <summary>One update from playback, a watched mark, a confirmed mark or an orphaned retry, with one line per tracker that did something.</summary>
 /// <param name="Results">Empty when no tracker needed a change.</param>
@@ -144,10 +146,12 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
         }).ToList();
     }
 
-    private (List<Operation> Operations, List<(string Provider, string Operation)> Pending) Load(Guid? userId) {
+    private sealed record PendingRetry(Guid Id, string Provider, string Operation);
+
+    private (List<Operation> Operations, List<PendingRetry> Pending) Load(Guid? userId) {
         object user = userId is { } only ? only.ToString("D") : DBNull.Value;
         var operations = new Dictionary<string, Operation>();
-        var pending = new List<(string, string)>();
+        var pending = new List<PendingRetry>();
         using var connection = database.Open();
         using (var command = connection.CreateCommand()) {
             command.CommandText = $"""
@@ -176,26 +180,26 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
             }
         }
         using (var command = connection.CreateCommand()) {
-            command.CommandText = "SELECT provider, last_operation_id FROM retries WHERE $user IS NULL OR user_id = $user";
+            command.CommandText = "SELECT id, provider, last_operation_id FROM retries WHERE $user IS NULL OR user_id = $user";
             command.Parameters.AddWithValue("$user", user);
             using var reader = command.ExecuteReader();
             while (reader.Read())
-                pending.Add((reader.GetString(0), reader.GetString(1)));
+                pending.Add(new PendingRetry(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2)));
         }
         return (operations.Values.ToList(), pending);
     }
 
-    private static HistoryEntry Entry(Operation root, List<Operation> retries, List<(string Provider, string Operation)> pending) {
+    private static HistoryEntry Entry(Operation root, List<Operation> retries, List<PendingRetry> pending) {
         var chainIds = retries.Select(retry => retry.Id).Append(root.Id).ToHashSet();
         var results = new List<HistoryResult>();
         foreach (string provider in root.Actions.Concat(retries.SelectMany(retry => retry.Actions)).Select(action => action.Provider).Distinct()) {
             // The newest finished attempt that reached this tracker decides its line.
             Operation decisive = retries.Where(retry => retry.IsFinished && retry.Actions.Any(action => action.Provider == provider))
                 .OrderBy(retry => retry.Created).LastOrDefault() ?? root;
-            bool retrying = pending.Any(row => row.Provider == provider && chainIds.Contains(row.Operation));
+            Guid? retryId = pending.FirstOrDefault(row => row.Provider == provider && chainIds.Contains(row.Operation))?.Id;
             int? tryNumber = decisive.Kind == OperationKind.Retry && decisive.Attempt is { } attempt ? attempt + 1 : null;
             var candidates = decisive.Actions.Where(action => action.Provider == provider)
-                .Select(action => Classify(action, decisive, retrying, tryNumber))
+                .Select(action => Classify(action, decisive, retryId, tryNumber))
                 .OfType<HistoryResult>()
                 .ToList();
             if (candidates.Count > 0)
@@ -206,14 +210,14 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
         return new HistoryEntry(Guid.Parse(root.Id), root.UserId, root.Kind.ToString(), root.Finished ?? root.Created, title, episode, results);
     }
 
-    private static HistoryResult? Classify(Action action, Operation source, bool retrying, int? tryNumber) {
+    private static HistoryResult? Classify(Action action, Operation source, Guid? retryId, int? tryNumber) {
         HistoryResultKind? kind = action.Outcome switch {
             "Confirmed" when action.Meaningful => HistoryResultKind.Updated,
             "Skipped" => HistoryResultKind.Skipped,
             "Unresolved" => HistoryResultKind.Unresolved,
             "Unconfirmed" => HistoryResultKind.Unconfirmed,
             "Failed" when action.Step == "unauthorized" => HistoryResultKind.NeedsSignIn,
-            "Failed" when action.Step is "rate-limited" or "transient" => retrying ? HistoryResultKind.Retrying
+            "Failed" when action.Step is "rate-limited" or "transient" => retryId != null ? HistoryResultKind.Retrying
                 : source.Kind == OperationKind.Retry && source.Attempt >= RetryQueue.MaxAttempts ? HistoryResultKind.GaveUp
                 : HistoryResultKind.Failed,
             "Failed" => HistoryResultKind.Failed,
@@ -224,6 +228,7 @@ public sealed class HistoryReader(AniDokiDatabase database, TimeProvider clock) 
             HistoryResultKind.Updated => new HistoryResult(action.Provider, kind.Value.ToString(), tryNumber),
             HistoryResultKind.Skipped => new HistoryResult(action.Provider, kind.Value.ToString(), Step: action.Step),
             HistoryResultKind.GaveUp => new HistoryResult(action.Provider, kind.Value.ToString(), Step: action.Step),
+            HistoryResultKind.Retrying => new HistoryResult(action.Provider, kind.Value.ToString(), RetryId: retryId),
             _ => new HistoryResult(action.Provider, kind.Value.ToString())
         };
     }

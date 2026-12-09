@@ -255,4 +255,84 @@ public class RetryQueueTests {
 
         Assert.That(_queue.ForUser(_user), Is.Empty);
     }
+
+    // Retry now (Phase 8 D9)
+
+    private OperationStore Store() => new(new AniDokiDatabase(Path.Combine(_directory, "anidoki.db")), _clock);
+
+    /// <summary>A pending retry whose last operation is recorded in the operations table, finished or not.</summary>
+    private RetryRow PendingAfter(bool finished) {
+        Guid operation = Guid.NewGuid();
+        var store = Store();
+        store.Create(operation, _user, OperationKind.Playback, "Fixture Show · episode 5");
+        _queue.AfterOperation(operation, _user, Playback(_episode5), [Result(OutcomeKind.Failed, "transient")]);
+        if (finished)
+            store.Finish(operation, OperationState.Failed, null);
+        return _queue.ForUser(_user).Single();
+    }
+
+    [Test]
+    public void AMissingRowIsGone() {
+        Assert.That(_queue.CheckRunNow(Guid.NewGuid(), _user), Is.EqualTo(new RetryRun.Refused(RetryRun.Gone)));
+    }
+
+    [Test]
+    public void AnotherUsersRowIsForbidden() {
+        var row = PendingAfter(finished: true);
+
+        Assert.That(_queue.CheckRunNow(row.Id, Guid.NewGuid()), Is.InstanceOf<RetryRun.Forbidden>());
+    }
+
+    [Test]
+    public void ARowWhoseLastOperationIsRunningIsRunning() {
+        var row = PendingAfter(finished: false);
+
+        Assert.That(_queue.CheckRunNow(row.Id, _user), Is.EqualTo(new RetryRun.Refused(RetryRun.Running)));
+
+        Guid retry = Guid.NewGuid();
+        Store().Finish(row.LastOperationId, OperationState.Failed, null);
+        Store().Create(retry, _user, OperationKind.Retry, "Fixture Show · episode 5", retryAttempt: 1, retryOf: row.LastOperationId);
+        _queue.Lease(row.Id, retry);
+
+        Assert.That(_queue.CheckRunNow(row.Id, _user), Is.EqualTo(new RetryRun.Refused(RetryRun.Running)));
+    }
+
+    [Test]
+    public void ARowWhoseLastOperationFinishedIsReady() {
+        var row = PendingAfter(finished: true);
+
+        var ready = (RetryRun.Ready)_queue.CheckRunNow(row.Id, _user);
+
+        Assert.That(ready.Row.Id, Is.EqualTo(row.Id));
+        Assert.That(ready.Row.Attempt, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ALeaseWithNoOperationIsReady() {
+        var row = PendingAfter(finished: true);
+        _queue.Lease(row.Id, Guid.NewGuid());
+
+        Assert.That(_queue.CheckRunNow(row.Id, _user), Is.InstanceOf<RetryRun.Ready>());
+    }
+
+    [Test]
+    public void ARateLimitedTrackerIsRefusedWithItsTime() {
+        var row = PendingAfter(finished: true);
+
+        _rateLimitedUntil = Start.AddMinutes(5);
+        Assert.That(_queue.CheckRunNow(row.Id, _user), Is.EqualTo(new RetryRun.Refused(RetryRun.RateLimited, Start.AddMinutes(5))));
+
+        _rateLimitedUntil = Start.AddSeconds(-1);
+        Assert.That(_queue.CheckRunNow(row.Id, _user), Is.InstanceOf<RetryRun.Ready>());
+    }
+
+    [Test]
+    public void ARateLimitThatEndsBeforeTheRowIsDueNamesWhenTheRetryRuns() {
+        var row = PendingAfter(finished: true);
+        Assert.That(row.DueUtc, Is.EqualTo(Start.AddMinutes(2)));
+
+        _rateLimitedUntil = Start.AddMinutes(1);
+
+        Assert.That(_queue.CheckRunNow(row.Id, _user), Is.EqualTo(new RetryRun.Refused(RetryRun.RateLimited, Start.AddMinutes(2))));
+    }
 }
