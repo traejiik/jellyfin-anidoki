@@ -92,7 +92,7 @@ export default function renderHistory(container, { load, own = true, userName, r
         if (userName) row.append(common.element('td', 'doki-update-user', who));
         row.append(common.element('td', 'doki-update-trigger', item.trigger), common.element('td', 'doki-update-when', item.when), result);
         if (actions) {
-            row.append(tools);
+            row.append(tools); row.dataset.actions = String(tools.children.length);
             if (tools.children.length) row.classList.add('doki-update-has-action');
         }
         return row;
@@ -204,7 +204,13 @@ export default function renderHistory(container, { load, own = true, userName, r
             if (signal.aborted) return;
             offset = start;
             if (!page.entries.length) message(own ? historyMessages.empty : historyMessages.emptyOther, 'muted');
-            else body.replaceChildren(...page.entries.map(rowFor));
+            else {
+                const shown = page.entries.map(rowFor);
+                body.replaceChildren(...shown);
+                // The Actions column is as wide as the busiest row on the page, so a row's icons sit side by side.
+                const most = Math.max(1, ...shown.map(row => Number(row.dataset.actions ?? 0)));
+                table.style?.setProperty('--doki-action-count', String(most));
+            }
             pager.hidden = offset === 0 && !page.more;
             previous.disabled = offset === 0; next.disabled = !page.more;
             range.textContent = pageRange(offset, page.entries.length, page.total);

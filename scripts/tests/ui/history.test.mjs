@@ -8,6 +8,7 @@ class Node extends EventTarget {
     children = [];
     attributes = new Map();
     dataset = {};
+    style = { values: new Map(), setProperty(name, value) { this.values.set(name, value); } };
     hidden = false;
     disabled = false;
     className = '';
@@ -386,4 +387,13 @@ test('Undo and Retry now share a row, in tracker order', async t => {
     const cell = rows(container)[0].byClass('doki-update-actions');
     assert.deepEqual(cell.children.map(icon => icon.getAttribute('aria-label')), ['Undo AniList update', 'Retry Kitsu now']);
     assert.equal(rows(container)[0].findAll(node => node.className === 'doki-update-notes').length, 2, 'each line keeps its own messages');
+});
+
+test('the Actions column is as wide as the busiest row, so a row’s icons sit side by side', async t => {
+    setup(t);
+    const both = entry(4, [{ provider: 'AniList', result: 'Updated', undo: { operationId: 'op1', targets: ['500'] } }, { provider: 'Kitsu', result: 'Updated', undo: { operationId: 'op1', targets: ['181'] } }]);
+    const container = undoing(async () => ({ entries: [both, entry(3)], more: false }));
+    const table = () => container.byClass('doki-update-table');
+    await settle();
+    assert.equal(table().style.values.get('--doki-action-count'), '2');
 });

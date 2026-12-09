@@ -1003,9 +1003,9 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 .anidoki .doki-update-notes > .doki-update-line { margin-top: 2px; }
 .anidoki .doki-update-notes > .doki-update-line:focus { outline: none; }
 /* The user's own History: a narrow last column for the row's actions, centred on the row. */
-.anidoki .doki-update-table th.doki-update-actions { width: calc(44px + 16px); padding-inline: 8px; }
+.anidoki .doki-update-table th.doki-update-actions { width: calc(var(--doki-action-count, 1) * 44px + 16px); padding-inline: 8px; }
 /* No block padding: the 44px target is the height of a one-line row, so an icon does not make its row taller. */
-.anidoki .doki-update-table td.doki-update-actions { padding: 0 8px; vertical-align: middle; text-align: center; }
+.anidoki .doki-update-table td.doki-update-actions { padding: 0 8px; vertical-align: middle; text-align: center; white-space: nowrap; }
 .anidoki .doki-update-table td.doki-update-actions:empty { padding: 0; }
 .anidoki .doki-update-skeleton { display: block; width: 70%; height: .75rem; margin-block: .25rem; border-radius: var(--tjk-radius-pill); background: var(--doki-edge); }
 .anidoki .doki-update-table td.doki-update-message { padding: 16px; color: var(--doki-muted); }
