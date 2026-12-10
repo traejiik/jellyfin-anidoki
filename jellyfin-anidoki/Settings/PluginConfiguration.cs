@@ -82,6 +82,12 @@ public class PluginConfiguration : BasePluginConfiguration {
     public int NotificationSeconds { get; set; } = MessageTiming.DefaultNotificationSeconds;
 
     /// <summary>
+    /// Phase 8 D8: whether users set up their own notifications (toasts, attention toasts, Discord). When false, everyone gets
+    /// toasts and nothing goes to Discord; users' own settings are kept (<see cref="NotificationPermission"/>).
+    /// </summary>
+    public bool AllowUserNotifications { get; set; } = true;
+
+    /// <summary>
     /// True (the default) to write AniDoki's Debug lines to its own log file as well as Information and above.
     /// Jellyfin's log keeps its own level either way.
     /// </summary>

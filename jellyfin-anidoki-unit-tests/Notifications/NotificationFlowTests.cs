@@ -160,6 +160,22 @@ public class NotificationFlowTests {
         Assert.That(_store.Count, Is.EqualTo(1));
     }
     [Test]
+    public async Task WhileTheAdminManagesNotificationsToastsShowEvenWhenTheUserTurnedThemOff() {
+        _plugin.Configuration.UserConfig![0].ShowLogNotifications = false;
+        _plugin.Configuration.UserConfig[0].ShowAttentionNotifications = false;
+        _plugin.Configuration.AllowUserNotifications = false;
+
+        Assert.That((await _controller.Read()).Value!.Enabled, Is.True);
+        PlaybackNotificationPublisher.Publish(Attention(), Context(), _user, _store, NullLogger.Instance);
+        PlaybackNotificationPublisher.Publish(Confirmed(), Context(), _user, _store, NullLogger.Instance);
+        Assert.That(_store.Count, Is.EqualTo(2), "a confirmed and an attention toast");
+
+        _plugin.Configuration.AllowUserNotifications = true;
+        Assert.That((await _controller.Read()).Value!.Enabled, Is.False, "turning it back on restores the user's choice");
+        Assert.That(_plugin.Configuration.UserConfig[0].ShowLogNotifications, Is.False, "and it was never changed");
+    }
+
+    [Test]
     public void NotificationsOffDropsAttentionToo() {
         _plugin.Configuration.UserConfig![0].ShowLogNotifications = false;
         PlaybackNotificationPublisher.Publish(Attention(), Context(), _user, _store, NullLogger.Instance);

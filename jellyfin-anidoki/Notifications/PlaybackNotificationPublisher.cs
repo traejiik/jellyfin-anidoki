@@ -27,10 +27,11 @@ internal static class PlaybackNotificationPublisher {
         if (kind == ToastKind.Silent)
             return;
         try {
-            var config = Plugin.Instance?.PluginConfiguration.UserConfig?.FirstOrDefault(c => c.UserId == user);
-            if (config?.ShowLogNotifications == false)
+            var configuration = Plugin.Instance?.PluginConfiguration;
+            var config = configuration?.UserConfig?.FirstOrDefault(c => c.UserId == user);
+            if (!NotificationPermission.ShowToasts(configuration, config))
                 return;
-            if (kind == ToastKind.Attention && config?.ShowAttentionNotifications == false)
+            if (kind == ToastKind.Attention && !NotificationPermission.ShowAttention(configuration, config))
                 return;
             store.Publish(new(Guid.NewGuid(), context.OperationId, 0, DateTimeOffset.UtcNow, user, context.SessionId,
                 context.SourceItemId, context.SourceTitle, context.SourceEpisode, context.IsMovie, outcomes));

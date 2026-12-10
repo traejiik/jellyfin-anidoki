@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki;
@@ -16,6 +17,7 @@ using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using MediaBrowser.Common.Configuration;
+using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Drawing;
@@ -23,6 +25,8 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Serialization;
 using MediaBrowser.Model.Session;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -151,6 +155,33 @@ public class DiscordDispatcherTests {
 
     // Long enough for the dispatcher's 100 ms loop to have picked up anything that was due.
     private static Task Settle() => Task.Delay(400);
+
+    [Test]
+    public void NothingIsQueuedForDiscordWhileUsersCannotSetUpNotifications() {
+        Plugin.Instance!.PluginConfiguration.AllowUserNotifications = false;
+
+        Assert.That(_dispatcher.Enqueue(Played()), Is.False);
+        Assert.That(_settings.Read(_user).HasWebhook, Is.True, "the user's webhook is kept");
+
+        Plugin.Instance.PluginConfiguration.AllowUserNotifications = true;
+        Assert.That(_dispatcher.Enqueue(Played()), Is.True);
+    }
+
+    [Test]
+    public async Task TheUsersDiscordSaveAndTestAreRefusedWhileTheAdminManagesNotifications() {
+        Plugin.Instance!.PluginConfiguration.AllowUserNotifications = false;
+        var controller = new DiscordNotificationController(
+            new AuthenticatedSessionResolver(new Mock<IAuthorizationContext>().Object, _sessions.Object, new Mock<IUserManager>().Object),
+            _settings, _dispatcher, new(new Mock<IImageProcessor>().Object), new Mock<IUserManager>().Object, _library.Object,
+            new Mock<IServerApplicationHost>().Object) { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+
+        foreach (var result in new[] { await controller.Save(new(false, DiscordWebhookAction.Keep, null, _revision)), await controller.Test(new(_revision)) }) {
+            var refused = (ObjectResult)result;
+            Assert.That(refused.StatusCode, Is.EqualTo(403));
+            Assert.That(JsonSerializer.SerializeToElement(refused.Value).GetProperty("message").GetString(), Is.EqualTo(NotificationPermission.ManagedMessage));
+        }
+        Assert.That(_settings.Read(_user).Enabled, Is.True, "nothing was saved");
+    }
 
     [Test]
     public async Task AlwaysPostsAPlaybackResultAtOnceAsBefore() {

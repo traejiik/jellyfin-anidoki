@@ -203,6 +203,29 @@ public partial class UserConfigurationTests {
         });
     }
 
+    [Test]
+    public void ASaveKeepsStoredNotificationChoicesWhileTheAdminManagesThem() {
+        _requesterConfig.ShowLogNotifications = false;
+        _requesterConfig.ShowAttentionNotifications = false;
+        _plugin.Configuration.AllowUserNotifications = false;
+
+        _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { ShowLogNotifications = true, ShowAttentionNotifications = true, PlanToWatchOnly = true });
+
+        Assert.Multiple(() => {
+            Assert.That(_requesterConfig.PlanToWatchOnly, Is.True, "the rest of the save went through");
+            Assert.That(_requesterConfig.ShowLogNotifications, Is.False);
+            Assert.That(_requesterConfig.ShowAttentionNotifications, Is.False);
+        });
+    }
+
+    [Test]
+    public void TheUserPageLearnsWhetherUsersSetUpNotifications() {
+        _plugin.Configuration.enableUserPages = true;
+        Assert.That(((Parameters)_settings.GetFrontendParametersUser(null)).userNotifications, Is.True);
+        _plugin.Configuration.AllowUserNotifications = false;
+        Assert.That(((Parameters)_settings.GetFrontendParametersUser(null)).userNotifications, Is.False);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void UserSavePersistsAttentionPreference(bool attention) {

@@ -3,9 +3,11 @@ using System.IO;
 using System.Linq;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Operations;
+using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
@@ -45,14 +47,28 @@ public class HistoryReaderTests {
     private Guid Ran(OperationKind kind, params ProviderWriteOutcome[] results) =>
         Ran(kind, "Fixture Show · episode 5", null, null, results);
 
-    private Guid Ran(OperationKind kind, string source, int? attempt, Guid? retryOf, params ProviderWriteOutcome[] results) {
+    private Guid Ran(OperationKind kind, string source, int? attempt, Guid? retryOf, params ProviderWriteOutcome[] results) =>
+        Recorded(kind, source, attempt, retryOf, results.Select(result => (result, (OutcomeDetail?)null)).ToArray());
+
+    private Guid Recorded(OperationKind kind, int? attempt, Guid? retryOf, params (ProviderWriteOutcome Outcome, OutcomeDetail? Detail)[] actions) =>
+        Recorded(kind, "Fixture Show · episode 5", attempt, retryOf, actions);
+
+    private Guid Recorded(OperationKind kind, string source, int? attempt, Guid? retryOf, params (ProviderWriteOutcome Outcome, OutcomeDetail? Detail)[] actions) {
         _clock.Now += TimeSpan.FromMinutes(10);
         Guid id = Guid.NewGuid();
         _store.Create(id, _user, kind, source, retryAttempt: attempt, retryOf: retryOf);
-        for (int index = 0; index < results.Length; index++)
-            _store.AddAction(id, index + 1, results[index]);
-        _store.Finish(id, OperationStates.FromOutcomes(results), null);
+        for (int index = 0; index < actions.Length; index++)
+            _store.AddAction(id, index + 1, actions[index].Outcome, actions[index].Detail);
+        _store.Finish(id, OperationStates.FromOutcomes(actions.Select(action => action.Outcome).ToArray()), null);
         return id;
+    }
+
+    /// <summary>A confirmed, meaningful write to <paramref name="target"/> over a listed entry, recorded as the planner records it.</summary>
+    private static (ProviderWriteOutcome, OutcomeDetail?) Write(string target, ApiName provider = ApiName.AniList, bool rewatching = false) {
+        var before = new EntryState(new EntryRef(provider, int.Parse(target, System.Globalization.CultureInfo.InvariantCulture), null), 12,
+            new ListState(TrackerStatus.Watching, 4, rewatching, 0), Start);
+        return (new ProviderWriteOutcome(provider, target, "Fixture Show", OutcomeKind.Confirmed, 5, Status.Watching, false, "progress", true),
+            new OutcomeDetail(null, 5, 5, null, null, new EntryChange(5, TrackerStatus.Watching), before));
     }
 
     private Guid Retried(Guid previous, int attempt, params ProviderWriteOutcome[] results) =>
@@ -221,6 +237,82 @@ public class HistoryReaderTests {
 
         Assert.That(Line(Only()), Is.EqualTo("Retrying"));
     }
+
+    // Undo (Phase 8 D10)
+
+    [Test]
+    public void AnUpdatedLineCarriesItsOperationAndTargets() {
+        Guid update = Recorded(OperationKind.Playback, null, null, Write("500"));
+
+        Assert.That(Only().Results.Single().Undo, Is.EqualTo(new HistoryUndo(update, ["500"])).Using<HistoryUndo>(SameUndo));
+    }
+
+    [Test]
+    public void AnUpdateFromARetryIsUndoneThroughTheRetry() {
+        Guid original = Ran(OperationKind.Playback, Result(OutcomeKind.Failed, "transient"));
+        Guid retry = Recorded(OperationKind.Retry, 1, original, Write("500"));
+
+        var line = Only().Results.Single();
+
+        Assert.That(line.Result, Is.EqualTo("Updated"));
+        Assert.That(line.Undo?.OperationId, Is.EqualTo(retry));
+    }
+
+    [Test]
+    public void OnlyUndoableWritesAreTargeted() {
+        Recorded(OperationKind.Playback, null, null, Write("500", rewatching: true), Write("501"));
+
+        Assert.That(Only().Results.Single().Undo?.Targets, Is.EqualTo(new[] { "501" }));
+    }
+
+    [Test]
+    public void NoUndoAfterADay() {
+        Recorded(OperationKind.Playback, null, null, Write("500"));
+
+        _clock.Now += UndoEligibility.Window - TimeSpan.FromMinutes(1);
+        Assert.That(Only().Results.Single().Undo, Is.Not.Null);
+        _clock.Now += TimeSpan.FromMinutes(1);
+        Assert.That(Only().Results.Single().Undo, Is.Null);
+    }
+
+    [Test]
+    public void NoUndoOnEditsSkipsFailuresOrRetryingLines() {
+        Recorded(OperationKind.Edit, null, null, Write("500"));
+        Ran(OperationKind.Playback, Result(OutcomeKind.Skipped, "plan-to-watch-only"));
+        Guid failed = Ran(OperationKind.Playback, Result(OutcomeKind.Failed, "transient"));
+        Pending(ApiName.AniList, failed);
+
+        var lines = _history.Read(_user, 0, 10).Entries.SelectMany(entry => entry.Results).ToList();
+
+        Assert.That(lines.Select(line => line.Result), Is.EquivalentTo(new[] { "Updated", "Skipped", "Retrying" }));
+        Assert.That(lines.Select(line => line.Undo), Is.All.Null);
+    }
+
+    [Test]
+    public void NoUndoWhenTheLineHasMoreThanTheRouteTakes() {
+        Recorded(OperationKind.Playback, null, null, Enumerable.Range(500, ProgressUndo.MaxTargets + 1).Select(id => Write(id.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToArray());
+
+        Assert.That(Only().Results.Single().Undo, Is.Null);
+    }
+
+    [TestCase("planned_change")]
+    [TestCase("planned_against")]
+    public void AnUnreadableStoredWriteGetsNoUndoInsteadOfBreakingHistory(string column) {
+        Guid update = Recorded(OperationKind.Playback, null, null, Write("500"));
+        using (var connection = _database.Open()) {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"UPDATE operation_actions SET {column} = '{{\"Progress\": \"not a number\"' WHERE operation_id = $id";
+            command.Parameters.AddWithValue("$id", update.ToString("D"));
+            command.ExecuteNonQuery();
+        }
+
+        var line = Only().Results.Single();
+
+        Assert.That(line.Result, Is.EqualTo("Updated"));
+        Assert.That(line.Undo, Is.Null);
+    }
+
+    private static bool SameUndo(HistoryUndo left, HistoryUndo right) => left.OperationId == right.OperationId && left.Targets.SequenceEqual(right.Targets);
 
     [Test]
     public void ARetryingLineCarriesItsRetryId() {

@@ -8,6 +8,7 @@ class Node extends EventTarget {
     children = [];
     attributes = new Map();
     dataset = {};
+    style = { values: new Map(), setProperty(name, value) { this.values.set(name, value); } };
     hidden = false;
     disabled = false;
     className = '';
@@ -22,6 +23,7 @@ class Node extends EventTarget {
     append(...children) { for (const child of children) if (child instanceof Node) child.parent = this; this.children.push(...children); }
     replaceChildren(...children) { for (const child of children) if (child instanceof Node) child.parent = this; this.#text = ''; this.children = children; }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
+    replaceWith(node) { if (!this.parent) return; node.parent = this.parent; this.parent.children = this.parent.children.map(child => child === this ? node : child); this.parent = null; }
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     removeAttribute(name) { this.attributes.delete(name); }
@@ -37,7 +39,7 @@ class Node extends EventTarget {
 }
 
 function setup(t) {
-    Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag) } });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag), get activeElement() { return Node.focused; } } });
     t.after(() => { delete globalThis.document; });
 }
 
@@ -164,7 +166,7 @@ test('unavailable storage says trackers are not being updated either, in the att
 const retrying = (episode = 5) => entry(episode, [{ provider: 'AniList', result: 'Retrying', retryId: 'r1' }]);
 const refused = (reason, extra = {}) => Response.json({ reason, ...extra }, { status: 409 });
 const instant = () => Promise.resolve();
-const retryIcon = container => container.byLabel('Retry AniList now');
+const retryIcon = (container, name = 'AniList') => container.byLabel(`Retry ${name} now`);
 const notesOf = container => container.byClass('doki-update-notes');
 const spokenText = container => container.find(node => node.getAttribute?.('role') === 'status').textContent;
 const own = (load, options) => render(load, { watch: async () => ({ state: 'Running' }), delay: instant, ...options });
@@ -294,12 +296,169 @@ test('when Retry now ends the action, focus moves from the icon to what the line
         [async () => { throw refused('running'); }, 'AniList is already retrying.'],
         [async () => ({ operationId: 'op' }), 'Retrying now…']
     ]) {
-        Node.focused = null;
         const container = own(async () => ({ entries: [retrying()], more: false }), { runRetry, delay: () => new Promise(() => {}) });
         await settle();
+        Node.focused = retryIcon(container);
         retryIcon(container).click();
         for (let i = 0; i < 4; i++) await settle();
         assert.equal(Node.focused?.textContent, text);
         assert.equal(Node.focused.getAttribute('tabindex'), '-1');
     }
+});
+
+// Undo (Phase 8 D10)
+
+const updated = (episode = 4, provider = 'AniList') => entry(episode, [{ provider, result: 'Updated', undo: { operationId: 'op1', targets: ['500'] } }]);
+const undoIcon = (container, name = 'AniList') => container.byLabel(`Undo ${name} update`);
+const undoing = (load, options) => own(load, { runRetry: async () => ({}), undo: async () => ({ operationId: 'edit1', restored: [{ provider: 'AniList', targetId: '500', status: 'Watching', progress: 3 }] }),
+    undoResult: async () => ({ finished: true, results: [{ provider: 'AniList', entryId: '500', result: 'Saved' }] }), ...options });
+
+test('an Updated line offers Undo in the Actions column, named by its tooltip', async t => {
+    setup(t);
+    const container = undoing(async () => ({ entries: [updated()], more: false }));
+    await settle();
+    const icon = undoIcon(container);
+    assert.equal(icon.dataset.icon, 'undo');
+    assert.equal(icon.parent, rows(container)[0].byClass('doki-update-actions'));
+    assert.equal(icon.byClass('doki-icon-tip').textContent, 'Undo AniList update');
+    assert.equal(icon.byClass('doki-icon-tip').getAttribute('aria-hidden'), 'true');
+});
+
+test('the admin’s table offers no Undo', async t => {
+    setup(t);
+    const container = render(async () => ({ entries: [{ ...updated(), userId: 'u1' }], more: false }), { userName: () => 'test' });
+    await settle();
+    assert.equal(undoIcon(container), null);
+});
+
+test('Undo sends the line’s operation and targets, then shows the result under the line without reloading', async t => {
+    setup(t);
+    let body, loads = 0, polls = 0;
+    const container = undoing(async () => { loads++; return { entries: [updated()], more: false }; }, {
+        undo: async (operationId, targets) => { body = { operationId, targets }; return { operationId: 'edit1', restored: [{ provider: 'AniList', targetId: '500', status: 'Watching', progress: 3 }] }; },
+        undoResult: async id => { assert.equal(id, 'edit1'); polls++; return polls < 2 ? { finished: false, results: [] } : { finished: true, results: [{ provider: 'AniList', entryId: '500', result: 'Saved' }] }; }
+    });
+    await settle();
+    const icon = undoIcon(container);
+    Node.focused = icon;
+    icon.click();
+    assert.equal(icon.getAttribute('aria-busy'), 'true', 'it spins from the press until the result');
+    for (let i = 0; i < 10; i++) await settle();
+    assert.deepEqual(body, { operationId: 'op1', targets: [{ provider: 'AniList', targetId: '500' }] });
+    assert.equal(polls, 2);
+    assert.equal(notesOf(container).textContent, 'Undone · Episode 3. Jellyfin still shows it watched.');
+    assert.equal(loads, 1, 'no reload, which would offer Undo again');
+    assert.equal(undoIcon(container), null);
+    assert.equal(Node.focused?.textContent, 'Undone · Episode 3. Jellyfin still shows it watched.');
+});
+
+test('a refused Undo says why and the icon goes', async t => {
+    setup(t);
+    for (const [reason, text] of [['too-old', 'Too late to undo: updates can be undone for 24 hours.'], ['not-linked', 'AniList isn’t linked any more, so this can’t be undone.']]) {
+        const container = undoing(async () => ({ entries: [updated()], more: false }), { undo: async () => { throw Response.json({ reason }, { status: 409 }); } });
+        await settle();
+        undoIcon(container).click();
+        for (let i = 0; i < 4; i++) await settle();
+        assert.equal(notesOf(container).textContent, text);
+        assert.equal(undoIcon(container), null);
+    }
+});
+
+test('a failed Undo request keeps the same icon to try again', async t => {
+    setup(t);
+    let calls = 0;
+    const container = undoing(async () => ({ entries: [updated()], more: false }), { undo: async () => { calls++; throw new Response('', { status: 500 }); } });
+    await settle();
+    const icon = undoIcon(container);
+    icon.click();
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(notesOf(container).textContent, "Couldn't undo. Edit progress to change it.");
+    assert.equal(undoIcon(container), icon);
+    assert.equal(icon.getAttribute('aria-disabled'), null);
+    icon.click();
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(calls, 2);
+});
+
+test('Undo and Retry now share a row, in tracker order', async t => {
+    setup(t);
+    const both = entry(4, [{ provider: 'AniList', result: 'Updated', undo: { operationId: 'op1', targets: ['500'] } }, { provider: 'Kitsu', result: 'Retrying', retryId: 'r1' }]);
+    const container = undoing(async () => ({ entries: [both], more: false }));
+    await settle();
+    const cell = rows(container)[0].byClass('doki-update-actions');
+    assert.deepEqual(cell.children.map(icon => icon.getAttribute('aria-label')), ['Undo AniList update', 'Retry Kitsu now']);
+    assert.equal(rows(container)[0].findAll(node => node.className === 'doki-update-notes').length, 2, 'each line keeps its own messages');
+});
+
+test('the Actions column is as wide as the busiest row, so a row’s icons sit side by side', async t => {
+    setup(t);
+    const both = entry(4, [{ provider: 'AniList', result: 'Updated', undo: { operationId: 'op1', targets: ['500'] } }, { provider: 'Kitsu', result: 'Updated', undo: { operationId: 'op1', targets: ['181'] } }]);
+    const container = undoing(async () => ({ entries: [both, entry(3)], more: false }));
+    const table = () => container.byClass('doki-update-table');
+    await settle();
+    assert.equal(table().style.values.get('--doki-action-count'), '2');
+});
+
+test('an Undo that finishes after the user moved on leaves focus where they are', async t => {
+    setup(t);
+    const elsewhere = new Node('button');
+    const container = undoing(async () => ({ entries: [updated()], more: false }));
+    await settle();
+    Node.focused = elsewhere;
+    undoIcon(container).click();
+    for (let i = 0; i < 10; i++) await settle();
+    assert.equal(notesOf(container).textContent, 'Undone · Episode 3. Jellyfin still shows it watched.');
+    assert.equal(Node.focused, elsewhere);
+});
+
+test('an Undo still running when History stops waiting says it may have taken effect, not that it failed', async t => {
+    setup(t);
+    let polls = 0;
+    const container = undoing(async () => ({ entries: [updated()], more: false }), { undoResult: async () => { polls++; return { finished: false, results: [] }; } });
+    await settle();
+    undoIcon(container).click();
+    for (let i = 0; i < retryPollLimit * 3 + 10; i++) await settle();
+    assert.equal(polls, retryPollLimit);
+    assert.equal(notesOf(container).textContent, 'Undo not confirmed. It may have taken effect.');
+});
+
+test('Retry now refreshes only its own row, so an Undo result on another row stays', async t => {
+    setup(t);
+    const undone = { ...updated(4), operationId: 'opA' };
+    const waiting = { ...retrying(5), operationId: 'opB' };
+    let loads = 0;
+    const container = undoing(async () => {
+        loads++;
+        return { entries: [undone, loads === 1 ? waiting : { ...waiting, results: [{ provider: 'AniList', result: 'Updated', try: 2 }] }], more: false };
+    }, { watch: async () => ({ state: 'Succeeded' }) });
+    await settle();
+    const [first] = rows(container);
+    undoIcon(container).click();
+    for (let i = 0; i < 10; i++) await settle();
+    retryIcon(container).click();
+    for (let i = 0; i < 10; i++) await settle();
+    assert.equal(loads, 2);
+    assert.equal(rows(container)[0], first, 'the undone row is the same row');
+    assert.equal(notesOf(container).textContent, 'Undone · Episode 3. Jellyfin still shows it watched.');
+    assert.equal(undoIcon(container), null, 'Undo is not offered again');
+    assert.equal(rows(container)[1].byClass('doki-update-line').textContent, 'AniList updated on the 2nd try');
+});
+
+test('an Undo result survives its own row being refreshed by Retry now on another tracker', async t => {
+    setup(t);
+    const both = results => ({ ...entry(4, results), operationId: 'op1' });
+    const undoLine = { provider: 'AniList', result: 'Updated', undo: { operationId: 'op1', targets: ['500'] } };
+    let loads = 0;
+    const container = undoing(async () => {
+        loads++;
+        return { entries: [both([undoLine, loads === 1 ? { provider: 'Kitsu', result: 'Retrying', retryId: 'r1' } : { provider: 'Kitsu', result: 'Updated', try: 2 }])], more: false };
+    }, { watch: async () => ({ state: 'Succeeded' }) });
+    await settle();
+    undoIcon(container).click();
+    for (let i = 0; i < 10; i++) await settle();
+    retryIcon(container, 'Kitsu').click();
+    for (let i = 0; i < 10; i++) await settle();
+    assert.equal(loads, 2);
+    assert.equal(undoIcon(container), null);
+    assert.equal(rows(container)[0].byClass('doki-update-notes').textContent, 'Undone · Episode 3. Jellyfin still shows it watched.');
 });

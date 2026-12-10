@@ -2,7 +2,7 @@
 // and fields from newer plugin versions stay in the freshly loaded configuration.
 const serverFields = ['callbackUrl', 'callbackRedirectUrl', 'animeListSaveLocation',
     'watchedTickboxUpdatesProvider', 'shikimoriAppName', 'simklUpdateAll', 'updateNsfw', 'applySavedMatches', 'LogFileDebug', 'DefaultTrackerThresholdPercent', 'ToastSeconds', 'NotificationSeconds',
-    'authenticationLinkExpireTimeMinutes', 'armServerBaseUrl', 'enableUserPages', 'shikimoriDomain', 'AnimeLibraries', 'AnimeLibrarySeeds'];
+    'authenticationLinkExpireTimeMinutes', 'armServerBaseUrl', 'enableUserPages', 'shikimoriDomain', 'AnimeLibraries', 'AnimeLibrarySeeds', 'AllowUserNotifications'];
 const providerFields = ['ClientId'];
 // Client secrets are write-only: the server never returns them, so a draft holds only a replacement or a clear request.
 const secretDefaults = { ClientSecret: '', ClearClientSecret: false };
@@ -45,6 +45,8 @@ export function createDraft(saved = {}) {
     result.AnimeLibraries ??= [];
     // Who chose each library 2.0.0 seeded (D9); emptied when the admin changes a library or dismisses the note.
     result.AnimeLibrarySeeds ??= [];
+    // Phase 8 D8: a configuration from before 2.4.0 lets users set up their own notifications.
+    result.AllowUserNotifications ??= true;
     result.ProviderApiAuth = (saved.ProviderApiAuth ?? []).map(provider => ({
         Name: provider.Name,
         ClientId: provider.ClientId ?? '',
@@ -159,7 +161,7 @@ export function animeLibraryChoices(libraries) {
 // unsaved edits and whether a secret is stored; this only names the state.
 export function providerStatus(key, { clientId = '', hasSecret = false, appName = '', unsaved = false } = {}) {
     const [text, tone] = key === 'Kitsu' ? ['Per-user sign-in', 'neutral']
-        : key === 'Annict' ? ['Personal token under Users', 'neutral']
+        : key === 'Annict' ? ['Personal token under User Management', 'neutral']
         : !clientId ? ['Missing client ID', 'missing']
         : !hasSecret ? ['Missing secret', 'warning']
         : key === 'Shikimori' && !appName?.trim() ? ['Missing app name', 'warning']
@@ -183,3 +185,9 @@ export function seededLibraryNames(seeds, libraryId) {
     const names = seed?.ChosenBy ?? [];
     return names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
+
+/**
+ * Phase 8 D8: whether users set up their own notifications, from the admin's configuration (AllowUserNotifications) or the
+ * user page's parameters (userNotifications). Unset means yes.
+ */
+export const usersChooseNotifications = source => (source?.AllowUserNotifications ?? source?.userNotifications) !== false;
