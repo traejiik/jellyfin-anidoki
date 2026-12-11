@@ -12,13 +12,24 @@ SVG masters are filled paths only: no live text, raster images, masks or filters
 
 | Colour | HEX | Role |
 | --- | --- | --- |
-| Indigo | `#4337EE` | A left leg and crossbar, lower arrow, "Ani" |
-| Periwinkle | `#7080FD` | A right leg and D |
-| Sky | `#909FFD` | Upper arrow, "Dōki" |
-| Lavender | `#A6B3FE` | Where the ribbon crosses itself |
-| Midnight | `#121726` | Backgrounds |
+Symbol:
 
-The wordmark is Lexend Black (SIL Open Font License 1.1, notice in `OFL-Lexend.txt`) with softened corners, round dots and a custom notched A, all outlined.
+| Colour | HEX | Role |
+| --- | --- | --- |
+| Indigo | `#4337EE` | A left leg and crossbar, lower arrow |
+| Periwinkle | `#7080FD` | A right leg and D |
+| Sky | `#909FFD` | Upper arrow |
+| Lavender | `#A6B3FE` | Where the ribbon crosses itself |
+| Midnight | `#121726` | Backgrounds, including the README banner |
+
+Wordmark:
+
+| Colour | HEX | Role |
+| --- | --- | --- |
+| Periwinkle | `#747CFF` | "Ani" |
+| Lavender | `#A6ADFF` | "Dōki" |
+
+The wordmark is set in Nunito Black (weight 1000), the typeface of the whole plugin family, and converted to shapes with 1.5 units of tracking on a 100-unit cap height. It follows the family's lettering rule for a two-part name: the first part in Periwinkle, the second in Lavender, which are Task Timeline's exact wordmark colours. It replaces the earlier Lexend Black lettering, which had flat-cut ends and an A unlike the symbol's. Nunito is under the SIL Open Font License 1.1; the notice is in `OFL-Nunito.txt`. The symbol keeps its original colours, which sit within 1% of the family palette.
 
 ## Usage
 
@@ -46,7 +57,7 @@ changing its filename.
 
 ## README banner
 
-The README keeps its full-width navy banner at 240 px high. The banner embeds
+The README keeps its full-width Midnight banner at 240 px high. The banner embeds
 the unchanged `anidoki-stacked.svg` in a centered 240 × 240 image area with
 `preserveAspectRatio="xMidYMid meet"`, matching Task Timeline's banner layout.
 The explicit square image area keeps the logo proportional at different README
