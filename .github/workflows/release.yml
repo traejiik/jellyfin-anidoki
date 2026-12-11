@@ -157,4 +157,4 @@ jobs:
             echo "PLUGIN_REPOSITORY_TOKEN is not set; the plugin repository refreshes on its hourly schedule."
             exit 0
           fi
-          gh api --method POST repos/traejiik/jellyfin-tjk-plugins/dispatches -f event_type=plugin-released
+          gh api --method POST repos/traejiik/tjk-plugins/dispatches -f event_type=plugin-released
