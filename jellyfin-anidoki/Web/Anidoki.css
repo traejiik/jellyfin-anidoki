@@ -4,7 +4,7 @@
  * Shared design tokens for AniDōki and Task Timeline.
  *
  * Each plugin lives in its own repository and is built on its own, so neither can import this file.
- * The source copy lives in tjk-plugins/design/tokens.css (kept local). Copy it verbatim:
+ * The source copy lives in tjk-plugins/design/page-kit/plugin-files/tokens.css (kept local). Copy it verbatim:
  * into Anidoki.css in jellyfin-anidoki, and into the <style> block of timeline.html in
  * jellyfin-tasktimeline. Change the source first, then copy it to both.
  *
