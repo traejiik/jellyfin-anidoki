@@ -246,3 +246,7 @@ docker run --rm -v "$PWD/bin/anidoki:/out" anidoki-build
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and [ROADMAP.md](ROADMAP.md) for planned work.
+
+## Artwork
+
+The Nunito font used to create the wordmark has its own [SIL Open Font License notice](docs/assets/branding/OFL-Nunito.txt).
