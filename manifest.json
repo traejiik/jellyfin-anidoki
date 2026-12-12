@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/traejiik/jellyfin-anidoki/development/docs/assets/branding/anidoki-card.png",
     "versions": [
       {
+        "version": "2.4.0.0",
+        "targetAbi": "12.4.0.0",
+        "changelog": "## What's Changed\n### Features\n* Retry a waiting tracker update from History by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/126\n* Undo an update from History, and let the admin manage notifications by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/127\n* Set the AniD\u014dki wordmark in Nunito Black by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/129\n### Fixes\n* Make AniD\u014dki's status colours readable on the light theme by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/131\n### Documentation\n* chore: point at the renamed tjk-plugins repository by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/128\n* Describe 2.4.0's History actions and notification switch by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/130\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.3.1...v2.4.0",
+        "timestamp": "2026-12-12T15:37:00Z",
+        "checksum": "2ac6167cde140615f22f41eaad1c7238",
+        "sourceUrl": "https://github.com/traejiik/jellyfin-anidoki/releases/download/v2.4.0/anidoki_2.4.0.0.zip"
+      },
+      {
         "version": "2.3.1.0",
         "targetAbi": "12.4.0.0",
         "changelog": "## What's Changed\n### Fixes\n* Stop the false second-copy warning after a restart, and log when playback updates trackers by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/124\n* Say \"Will retry\" only when a retry is queued, hide settings links that lead nowhere, and stop old settings pages from saving by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/125\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.3.0...v2.3.1",
