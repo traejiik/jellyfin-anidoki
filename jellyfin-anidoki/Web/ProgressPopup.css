@@ -685,6 +685,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-library-untracked { padding-inline: 12px; font-size: var(--doki-type-caption); }
 .anidoki .doki-library-watched { font-weight: inherit; }
 .anidoki .doki-library-score { gap: 5px; background: var(--tjk-success); color: #101010; font-weight: 700; }
+/* Light's darker green needs light text over a poster. */
+[data-theme="light"] .anidoki .doki-library-score { color: #fff; }
 .anidoki .doki-library-score .doki-popup-chip-icon { width: 13px; height: 13px; }
 .anidoki .doki-library-badge {
     display: inline-grid; box-sizing: border-box; place-items: center; min-width: 22px; height: 22px; padding-inline: 5px;
