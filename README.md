@@ -21,9 +21,11 @@ The AniDōki entry under Dashboard > Plugins opens the administrator settings. I
 
 To let users connect their own tracking accounts, enable user authentication pages in AniDōki and restart Jellyfin to apply the setting.
 
-Administrators choose which libraries hold anime under Sync behaviour. **Dedicated** libraries are matched normally. **Mixed** libraries sync only titles that carry an AniList, AniDB, MyAnimeList or Kitsu ID, and movies whose TMDB ID the [anime list](https://github.com/Anime-Lists/anime-lists) maps to an anime, and never guess by title. **Off** libraries, and libraries added later until they are given a mode, are not synced. Music and photo libraries are not listed. Users sync only from these libraries, and only the ones they can open in Jellyfin. Until an administrator chooses, every library is scanned as Dedicated.
+**Let users set up their own notifications**, under **Notifications and Toasts**, is on by default. Turned off, users' settings pages show "Your administrator manages notifications." instead of their Notifications section: everyone gets the tracker update toasts, including those for updates that didn't happen, and nothing is sent to Discord. Each user's own choices and webhook are kept, and come back when the switch is turned on again.
 
-The **History** section lists every user's updates from playback, watched marks and retries over the last 30 days, ten to a page, and can be narrowed to one user. The **Users** table shows each user's last update and a line for any account that needs attention.
+Administrators choose which libraries hold anime under **Sync Behaviour**. **Dedicated** libraries are matched normally. **Mixed** libraries sync only titles that carry an AniList, AniDB, MyAnimeList or Kitsu ID, and movies whose TMDB ID the [anime list](https://github.com/Anime-Lists/anime-lists) maps to an anime, and never guess by title. **Off** libraries, and libraries added later until they are given a mode, are not synced. Music and photo libraries are not listed. Users sync only from these libraries, and only the ones they can open in Jellyfin. Until an administrator chooses, every library is scanned as Dedicated.
+
+The admin's **Sync History** lists every user's updates from playback, watched marks and retries over the last 30 days, ten to a page, and can be narrowed to one user; it is read-only. The **User Management** table shows each user's last update and a line for any account that needs attention.
 
 Uninstalling AniDōki through Jellyfin removes its Plugin Pages registration. Restart Jellyfin and refresh open clients as required by the plugin lifecycle. Other plugins' pages and AniDōki's saved settings are preserved. Manually deleting the plugin binaries does not run the uninstall callback.
 
@@ -32,9 +34,9 @@ Uninstalling AniDōki through Jellyfin removes its Plugin Pages registration. Re
 Some trackers split one Jellyfin season into several entries: AniList lists Steel Ball Run as separate "STAGE" entries, for example. AniDōki follows the tracker's sequel chain for these on its own. When that picks the wrong entry, a saved match says exactly which entry and episode each episode syncs to.
 
 - Admins manage **shared matches** under Dashboard > Plugins > AniDōki > Matches. The list can show only seasons whose recent syncs found no entry (**Needs a match**), or where several entries' titles matched equally (**Needs review**), and it offers to re-attach matches left behind by a library rebuild.
-- Users correct a season for themselves under **Advanced > Tracker matches** on their personal settings page. A **personal correction** applies to that user alone, and an admin can promote it to the shared match.
+- Users correct a season for themselves under **Advanced Settings > Tracker matches** on their personal settings page. A **personal correction** applies to that user alone, and an admin can promote it to the shared match.
 - For each tracker, a personal correction comes first, then the shared match, then automatic matching. An episode a saved match does not cover is not synced, rather than guessed.
-- **Use saved matches** under Settings > Advanced is on by default. Turning it off matches every season automatically, without deleting any saved matches.
+- **Use saved matches** under **Advanced Settings** is on by default. Turning it off matches every season automatically, without deleting any saved matches.
 
 ### Manual sync
 
@@ -75,9 +77,9 @@ Playback at up to 2× speed counts in full. A stop that did not count is written
 
 #### Completion percentage
 
-By default your trackers are updated when the player exits, as above. Under **When you watch**, you can instead choose a **completion percentage** from 60% up to the server's resume percentage, in steps of 5: your trackers are then updated during playback, as soon as you have watched that much. Jellyfin's own watched mark does not change, and the same rules about skipping and seeking apply.
+By default your trackers are updated when the player exits, as above. Under **Sync Behaviour** on your settings page, you can instead choose a **completion percentage** from 60% up to the server's resume percentage, in steps of 5: your trackers are then updated during playback, as soon as you have watched that much. Jellyfin's own watched mark does not change, and the same rules about skipping and seeking apply.
 
-Administrators set a **Default completion percentage** under Sync behaviour for users who have not chosen their own; in each user's choices it is marked **(default)**. It starts at Jellyfin's own, on player exit.
+Administrators set a **Default completion percentage** under **Sync Behaviour** for users who have not chosen their own; in each user's choices it is marked **(default)**. It starts at Jellyfin's own, on player exit.
 
 #### Which titles are updated
 
@@ -91,17 +93,24 @@ When a tracker is busy or unreachable, AniDōki tries the update again 2 minutes
 
 A settings page left open while AniDōki was updated cannot save: it says "AniDōki was updated. Reload this page to see the new settings.", so an old page never resets a setting it does not know. Reload the browser tab, then save again.
 
-Your **History**, on your personal settings page, lists your updates from the last 30 days with one line per tracker, such as "AniList updated", "AniList failed, retrying" or "No change needed". When a tracker rejects your sign-in, for example because you revoked AniDōki's access, its account row says so and offers **Sign in again**; nothing is sent to that tracker until you do. The same line appears on the administrator's Users table.
+Your **Sync History**, on your personal settings page, lists your updates from the last 30 days with one line per tracker, such as "AniList updated", "AniList failed, retrying" or "No change needed". When a tracker rejects your sign-in, for example because you revoked AniDōki's access, its account row says so and offers **Sign in again**; nothing is sent to that tracker until you do. The same line appears on the administrator's User Management table.
+
+Two actions sit at the end of a line in your own Sync History:
+
+- **Retry now** on a line that is waiting to retry runs that retry straight away instead of at its turn. It counts as one of the four tries, not an extra one. If the tracker is limiting requests, the line says when the retry will run instead.
+- **Undo** on a line that reads "updated", from playback, a watched mark or a retry, puts that tracker back where it was before the update, with the same rules as the toast's [Undo](#playback-update-notifications). Edits made in AniDōki, including an earlier undo, are not undone here.
+
+The administrator's Sync History has neither action.
 
 ### Playback update notifications
 
-After playback stops, AniDōki shows a toast in the web session that played the item, saying what each tracker did. Turn **Show tracker update toasts** on or off in your tracking settings. It is enabled by default.
+After playback stops, AniDōki shows a toast in the web session that played the item, saying what each tracker did. Turn **Show tracker update toasts** on or off under **Notifications** in your tracking settings. It is enabled by default.
 
 Web notifications require compatible File Transformation and a web refresh after installation. Plugin Pages is needed for the personal settings page, but is independent of toast delivery. Core synchronization works without either frontend integration.
 
 Toasts show confirmed progress or status, one line per tracker. Annict reports status only. With **Also tell me when a tracker wasn't updated**, also on by default, a toast also appears when an update was skipped, failed or found no matching entry. It gives the reason, such as "Completed, and rewatching is off" or "No entry covers this episode", and what happens next: "Will retry automatically." only when a retry is actually queued for that tracker, or that you need to sign in to the tracker again. An update that was cancelled or stopped early, or a last retry, says it is not retried. "Already up to date" stays silent, as do earlier seasons passed on the way to the one you played and matches you chose to ignore.
 
-Toasts stay visible for six seconds by default, or as long as the administrator sets under **Messages**. They pause while hovered, focused or busy, and can be dismissed. Container fullscreen is supported; video-only fullscreen suppresses the overlay. Native clients do not display these web toasts.
+Toasts stay visible for six seconds by default, or as long as the administrator sets under **Notifications and Toasts**. They pause while hovered, focused or busy, and can be dismissed. Container fullscreen is supported; video-only fullscreen suppresses the overlay. Native clients do not display these web toasts.
 
 Under the results, a toast offers up to three actions:
 
@@ -109,14 +118,14 @@ Under the results, a toast offers up to three actions:
 - **Edit progress** opens the [progress popup](#progress-popup) for the item you played. It needs the administrator's user authentication pages.
 - **Tracking settings** opens your settings. It appears only when your settings page can open, which needs Plugin Pages; the progress popup's settings links follow the same rule.
 
-Undo is offered only for a change AniDōki made, and only from the toast or card that showed it. It has these limits:
+Undo is offered only for a change AniDōki made, from the toast or card that showed it or from your [Sync History](#retries-history-and-attention). It has these limits:
 
 - It is available for 24 hours.
 - If the entry changed on the tracker since, nothing is written and the toast says so.
 - It never removes a title from your list, never starts or ends a rewatch, and never changes a rating.
 - Jellyfin's watched mark stays as it is.
 
-Undo works even when user pages are off, and your History lists it as an edit.
+Undo works from the toast even when user pages are off, and your Sync History lists it as an edit.
 
 ### Manual watched confirmations
 
@@ -126,7 +135,7 @@ Pending confirmations do not auto-dismiss. They expire after two minutes and are
 
 ### Discord notifications
 
-Each user can enable Discord updates and save their own incoming **Webhook link** in tracking settings. Use a webhook for a normal Discord text channel ([Discord webhook documentation](https://docs.discord.com/developers/resources/webhook)). AniDoki's name and avatar are fixed. **Preview** shows an accessible library example without sending a message; **Send test** explicitly sends a connectivity test after the settings are saved.
+Each user can enable Discord updates and save their own incoming **Webhook link** under **Notifications** in tracking settings, unless the administrator has turned off [Let users set up their own notifications](#admin-and-user-pages). Use a webhook for a normal Discord text channel ([Discord webhook documentation](https://docs.discord.com/developers/resources/webhook)). AniDoki's name and avatar are fixed. **Preview** shows an accessible library example without sending a message; **Send test** explicitly sends a connectivity test after the settings are saved.
 
 An administrator must set the server **Public address** so the bold show title links back to Jellyfin; in the web client the link opens the show's [progress popup](#progress-popup). Notifications include the episode number and title, a processed poster when available, and confirmed tracker results. Partial results show the other outcomes too. Only meaningful confirmed updates from playback or watched marks are sent; pending prompts, dismissed changes, manual sync and failed-only operations stay silent.
 
