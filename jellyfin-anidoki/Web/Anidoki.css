@@ -97,13 +97,11 @@
 .anidoki button, .anidoki input, .anidoki select { font: inherit; }
 .anidoki button, .anidoki summary, .anidoki label, .anidoki select { touch-action: manipulation; }
 .anidoki :is(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 3px; }
-/* Top bar: plugin icon and name, with one status item on the right. */
-.anidoki .doki-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--doki-edge); }
-/* One control tall (44px) whether or not the right side holds a button, so every plugin's bar matches. */
-.anidoki .doki-topbar > * { min-height: 44px; }
-/* 32px under the bar plus 14px gives the heading Task Timeline's 46px gap. Padding, because a
-   margin here would collapse into the bar's 32px margin. */
-.anidoki .doki-topbar + .doki-header { padding-top: 14px; }
+/* Top bar: plugin icon and name, with one pill, one button or nothing on the right. */
+.anidoki .doki-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 12px; margin-bottom: 20px; border-bottom: 1px solid var(--doki-edge); }
+/* The logo's 28px whatever the right side holds: the pill is never taller, so every plugin's bar matches. */
+.anidoki .doki-topbar > * { min-height: 28px; }
+.anidoki .doki-topbar .doki-badge { box-sizing: border-box; min-height: 28px; padding: 0 12px; font-size: var(--doki-type-small); line-height: 1; }
 /* Plugin Pages renders the user page inside Jellyfin's .libraryPage, which already adds 7em above it. */
 .anidoki.doki-user-page { padding-top: 0; }
 .anidoki .doki-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
