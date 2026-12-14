@@ -1,17 +1,4 @@
-bin/
-obj/
-/packages/
-riderModule.iml
-/_ReSharper.Caches/
-jellyfin-anidoki/builds/
-/.idea/
-
-# Local workflow verification outputs
-/dist/
-/test-results/
-__pycache__/
-
-# Agent planning documents stay local
+# Agent instructions and local planning
 AGENTS.md
 CLAUDE.md
 /docs/superpowers/
@@ -19,8 +6,26 @@ graphify-out/
 .claude/
 .codex/
 
-# Characterization output awaiting review
-*.received.txt
+# Build, test and release output
+bin/
+obj/
+TestResults/
+/dist/
+__pycache__/
 
-# Optional branding exports remain available locally.
+# Editor, OS and secrets
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+.env
+.env.*
+
+# Branding exports
 /docs/assets/branding/generated/
+
+# This plugin
+/test-results/
+*.received.txt
+.impeccable/
