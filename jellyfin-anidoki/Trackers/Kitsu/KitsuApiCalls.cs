@@ -219,11 +219,11 @@ public class KitsuApiCalls {
             }
 
             if (startDate != null) {
-                payload.Data.Attributes.StartedAt = startDate.Value;
+                payload.Data.Attributes.StartedAt = JsonSerializer.SerializeToElement(startDate.Value);
             }
 
             if (endDate != null) {
-                payload.Data.Attributes.FinishedAt = endDate.Value;
+                payload.Data.Attributes.FinishedAt = JsonSerializer.SerializeToElement(endDate.Value);
             }
 
             if (ratingTwenty != null) {

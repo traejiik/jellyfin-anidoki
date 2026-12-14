@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -270,7 +271,8 @@ public class Sync {
                 season = seasonNumber,
                 entry = animeList[i]
             };
-            if (DateTime.TryParse(animeList[i].MyListStatus?.FinishDate, out DateTime finishDate)) {
+            if (DateTime.TryParseExact(animeList[i].MyListStatus?.FinishDate, ["yyyy-MM-dd", "s"], CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out DateTime finishDate)) {
                 syncAnimeMetadata.completedAt = finishDate;
             }
 
