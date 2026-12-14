@@ -38,7 +38,10 @@ public sealed record SeriesViewContract(
 public sealed record TrackerAccountContract(
     [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
     [property: JsonPropertyName("supportsScore")] bool SupportsScore,
-    [property: JsonPropertyName("scoreFormat"), JsonConverter(typeof(JsonStringEnumConverter))] ScoreFormat? ScoreFormat);
+    [property: JsonPropertyName("scoreFormat"), JsonConverter(typeof(JsonStringEnumConverter))] ScoreFormat? ScoreFormat,
+    [property: JsonPropertyName("supportsDates")] bool SupportsDates = false,
+    [property: JsonPropertyName("canClearStartedOn")] bool CanClearStartedOn = false,
+    [property: JsonPropertyName("canClearFinishedOn")] bool CanClearFinishedOn = false);
 
 /// <param name="Season">Null for a movie.</param>
 /// <param name="Episodes">The episode numbers the library holds; <c>[1]</c> for a movie.</param>
@@ -96,7 +99,10 @@ public sealed record EntryViewContract(
 public sealed record ShownStateContract(
     [property: JsonPropertyName("status"), JsonConverter(typeof(JsonStringEnumConverter))] TrackerStatus? Status,
     [property: JsonPropertyName("progress")] int? Progress,
-    [property: JsonPropertyName("score")] int? Score);
+    [property: JsonPropertyName("score")] int? Score,
+    [property: JsonPropertyName("startedOn")] string? StartedOn = null,
+    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
+    [property: JsonPropertyName("datesKnown")] bool DatesKnown = false);
 
 /// <summary>One entry's requested state on one tracker.</summary>
 /// <param name="Score">Raw 1–100; null leaves the score as it is. Dropped for a tracker without scores.</param>
@@ -109,7 +115,11 @@ public sealed record EntryEditContract(
     [property: JsonPropertyName("status"), JsonConverter(typeof(JsonStringEnumConverter))] TrackerStatus Status,
     [property: JsonPropertyName("progress")] int Progress,
     [property: JsonPropertyName("score")] int? Score,
-    [property: JsonPropertyName("clearScore")] bool ClearScore);
+    [property: JsonPropertyName("clearScore")] bool ClearScore,
+    [property: JsonPropertyName("startedOn")] string? StartedOn = null,
+    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
+    [property: JsonPropertyName("clearStartedOn")] bool ClearStartedOn = false,
+    [property: JsonPropertyName("clearFinishedOn")] bool ClearFinishedOn = false);
 
 /// <param name="ItemId">The series, season, episode or movie the popup is showing.</param>
 public sealed record EditRequest(

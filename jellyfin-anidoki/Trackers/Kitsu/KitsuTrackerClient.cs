@@ -75,7 +75,7 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
 
     public async Task<UpdateAnimeStatusResponse?> UpdateAnime(int animeId, int numberOfWatchedEpisodes, Status status, bool? isRewatching = null,
         int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, string? alternativeId = null,
-        ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null, bool clearScore = false) {
+        ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null, bool clearScore = false, TrackerDateEdit? dateEdit = null) {
         KitsuUpdate.Status kitsuStatus = status switch {
             Status.Watching => KitsuUpdate.Status.current,
             Status.Completed or Status.Rewatching => isRewatching == true ? KitsuUpdate.Status.current : KitsuUpdate.Status.completed,
@@ -87,7 +87,7 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
         // Kitsu rates 2–20 in steps of one, which is 10–100 in steps of five on the contracts' scale.
         int? ratingTwenty = scoreRaw == null ? null : Math.Clamp((int)Math.Round(scoreRaw.Value / 5m, MidpointRounding.AwayFromZero), 2, 20);
         KitsuUpdate.Attributes? acknowledged = await api.UpdateAnimeStatusReceipt(animeId, numberOfWatchedEpisodes, kitsuStatus, isRewatching,
-            numberOfTimesRewatched, startDate, endDate, ratingTwenty, clearScore);
+            numberOfTimesRewatched, startDate, endDate, ratingTwenty, clearScore, dateEdit);
         if (acknowledged == null)
             return null;
         return new UpdateAnimeStatusResponse {

@@ -216,7 +216,7 @@ public class MalApiCalls {
 
     /// <param name="score">The list score, 0–10 (0 clears it); null sends no score.</param>
     public async Task<UpdateAnimeStatusResponse?> UpdateAnimeStatus(int animeId, int numberOfWatchedEpisodes, Status? status = null,
-        bool? isRewatching = null, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, int? score = null) {
+        bool? isRewatching = null, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, int? score = null, TrackerDateEdit? dateEdit = null) {
         UrlBuilder url = new UrlBuilder {
             Base = $"{ApiUrl}/anime/{animeId}/my_list_status"
         };
@@ -239,13 +239,19 @@ public class MalApiCalls {
             body.Add(new KeyValuePair<string, string>("num_times_rewatched", numberOfTimesRewatched.Value.ToString()));
         }
 
-        if (startDate != null) {
-            body.Add(new KeyValuePair<string, string>("start_date", startDate.Value.ToString("yyyy-MM-dd")));
-        }
+        if (dateEdit?.ClearStartedOn == true)
+            body.Add(new("start_date", ""));
+        else if (dateEdit?.StartedOn is { } startedOn)
+            body.Add(new("start_date", startedOn.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
+        else if (startDate != null)
+            body.Add(new("start_date", startDate.Value.ToString("yyyy-MM-dd")));
 
-        if (endDate != null) {
-            body.Add(new KeyValuePair<string, string>("finish_date", endDate.Value.ToString("yyyy-MM-dd")));
-        }
+        if (dateEdit?.ClearFinishedOn == true)
+            body.Add(new("finish_date", ""));
+        else if (dateEdit?.FinishedOn is { } finishedOn)
+            body.Add(new("finish_date", finishedOn.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
+        else if (endDate != null)
+            body.Add(new("finish_date", endDate.Value.ToString("yyyy-MM-dd")));
 
         if (score != null) {
             body.Add(new KeyValuePair<string, string>("score", score.Value.ToString()));

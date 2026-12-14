@@ -173,7 +173,10 @@ export const editableTargets = targets => targets.filter(target => target.state 
 const count = (progress, total) => `${progress}/${total || '?'}`;
 
 /** The saved state of a target's entry; an entry not on the list has no status and no progress. */
-export const savedState = target => ({ status: target.entry?.status ?? null, progress: target.entry?.progress ?? 0, score: target.entry?.score ?? null });
+export const savedState = target => ({
+    status: target.entry?.status ?? null, progress: target.entry?.progress ?? 0, score: target.entry?.score ?? null,
+    ...(target.account.supportsDates ? { datesKnown: true, startedOn: target.entry?.startedOn ?? null, finishedOn: target.entry?.finishedOn ?? null } : {})
+});
 
 /** What a closed pill shows: the status, a bar's progress and total, and the count. A draft shows instead of the saved state. */
 export function pillSummary(target, draft) {
@@ -238,7 +241,22 @@ export function isDirty(target, draft) {
         return false;
     const saved = savedState(target);
     return draft.status !== saved.status || draft.progress !== saved.progress || (draft.clearScore && saved.score !== null)
-        || (draft.score !== null && draft.score !== saved.score);
+        || (draft.score !== null && draft.score !== saved.score)
+        || Boolean(draft.clearStartedOn && saved.startedOn != null || draft.clearFinishedOn && saved.finishedOn != null
+            || draft.startedOn != null && draft.startedOn !== saved.startedOn || draft.finishedOn != null && draft.finishedOn !== saved.finishedOn);
+}
+
+export function setDate(target, drafts, key, value, clear) {
+    return edit([target], drafts, draft => {
+        if (!draft.shown.datesKnown)
+            return null;
+        const clearKey = key === 'startedOn' ? 'clearStartedOn' : 'clearFinishedOn';
+        if (clear && !target.account[key === 'startedOn' ? 'canClearStartedOn' : 'canClearFinishedOn'])
+            return null;
+        draft[key] = value === draft.shown[key] ? null : value;
+        draft[clearKey] = clear && draft.shown[key] != null;
+        return draft;
+    });
 }
 
 /** Applies change to every target's draft. Nothing changes while an entry is being rewatched (D11). */
@@ -402,7 +420,11 @@ export function syncButtons(targets, drafts, { all }) {
 function editFrom(target, draft) {
     return {
         provider: target.provider, entryId: target.entry.id, alternativeId: target.entry.alternativeId ?? null, shown: draft.shown,
-        status: draft.status ?? 'PlanToWatch', progress: draft.progress, score: draft.clearScore ? null : draft.score, clearScore: draft.clearScore
+        status: draft.status ?? 'PlanToWatch', progress: draft.progress, score: draft.clearScore ? null : draft.score, clearScore: draft.clearScore,
+        ...(draft.startedOn ? { startedOn: draft.startedOn } : {}),
+        ...(draft.finishedOn ? { finishedOn: draft.finishedOn } : {}),
+        ...(draft.clearStartedOn ? { clearStartedOn: true } : {}),
+        ...(draft.clearFinishedOn ? { clearFinishedOn: true } : {})
     };
 }
 
@@ -440,6 +462,18 @@ const failureHeadings = {
     unauthorized: name => `${name} needs you to sign in again`,
     rejected: name => `${name} refused the change`
 };
+const dateText = value => value ?? 'No date';
+const describeDates = state => `Started: ${dateText(state.startedOn)}. Finished: ${dateText(state.finishedOn)}.`;
+const proposedDates = (draft, current) => ({
+    startedOn: draft.clearStartedOn ? null : draft.startedOn ?? current.startedOn,
+    finishedOn: draft.clearFinishedOn ? null : draft.finishedOn ?? current.finishedOn
+});
+const hasDateEdit = draft => draft.startedOn != null || draft.finishedOn != null || draft.clearStartedOn || draft.clearFinishedOn;
+const rebaseDateEdit = (draft, current) => !hasDateEdit(draft) ? draft : {
+    ...draft,
+    status: draft.status === draft.shown.status ? current.status ?? draft.status : draft.status,
+    progress: draft.progress === draft.shown.progress ? current.progress ?? 0 : draft.progress
+};
 const describe = (state, target) => `${statusLabel(state.status, target.provider)}, ${state.progress ?? 0} of ${target.entry.totalEpisodes || '?'}`;
 
 /**
@@ -464,11 +498,14 @@ export function applyEditResults(drafts, results, targetsByProvider) {
             case 'Stale': {
                 if (!draft || !item.current)
                     break;
-                const lowers = draft.progress < (item.current.progress ?? 0);
+                const proposed = rebaseDateEdit(draft, item.current);
+                const lowers = proposed.progress < (item.current.progress ?? 0);
                 cards.push({
                     ...base, kind: 'stale', heading: `${name} changed while this was open`,
-                    body: `It now shows ${describe(item.current, target)}. ${lowers ? `Saving would set it back to ${draft.progress}.` : `Saving would change it to ${describe(draft, target)}.`}`,
-                    actions: [{ id: 'load', label: `Load ${name}'s` }, { id: 'force', label: draft.progress !== (item.current.progress ?? 0) ? `Save ${draft.progress} anyway` : 'Save anyway' }]
+                    body: `It now shows ${describe(item.current, target)}. ${lowers ? `Saving would set it back to ${proposed.progress}.` : `Saving would change it to ${describe(proposed, target)}.`}`
+                        + (item.current.datesKnown && target.account.supportsDates
+                            ? ` Tracker dates: ${describeDates(item.current)} After saving: ${describeDates(proposedDates(draft, item.current))}` : ''),
+                    actions: [{ id: 'load', label: `Load ${name}'s` }, { id: 'force', label: proposed.progress !== (item.current.progress ?? 0) ? `Save ${proposed.progress} anyway` : 'Save anyway' }]
                 });
                 break;
             }
@@ -494,7 +531,8 @@ export function applyEditResults(drafts, results, targetsByProvider) {
 
 /** "Save anyway": the same draft, made against what the tracker now shows, so the next save passes the stale check. */
 export function forceDraft(drafts, provider, current) {
-    return drafts[provider] ? { ...drafts, [provider]: { ...drafts[provider], shown: { status: current.status ?? null, progress: current.progress ?? 0, score: current.score ?? null } } } : drafts;
+    return drafts[provider] ? { ...drafts, [provider]: { ...rebaseDateEdit(drafts[provider], current), shown: { status: current.status ?? null, progress: current.progress ?? 0, score: current.score ?? null,
+        ...(current.datesKnown ? { datesKnown: true, startedOn: current.startedOn ?? null, finishedOn: current.finishedOn ?? null } : {}) } } } : drafts;
 }
 
 // --- Saved drafts (D12) ------------------------------------------------------------------------------------

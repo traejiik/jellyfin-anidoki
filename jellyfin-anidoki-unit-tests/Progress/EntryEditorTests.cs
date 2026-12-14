@@ -45,6 +45,22 @@ public class EntryEditorTests {
 
     private Task<EditCheck> Check(params EntryEditContract[] edits) => Check(_fixture.Series.Id, edits);
 
+    private sealed class LocalDateClock : TimeProvider {
+        public override DateTimeOffset GetUtcNow() => new(2025, 1, 1, 23, 30, 0, TimeSpan.Zero);
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.CreateCustomTimeZone("Test East", TimeSpan.FromHours(2), "Test East", "Test East");
+    }
+
+    [Test]
+    public async Task DateValidationUsesTheServersLocalDay() {
+        var editor = new EntryEditor(_fixture.Items, _fixture.Reader, _fixture.Match.Trackers, NullLogger<EntryEditor>.Instance, new LocalDateClock());
+        var today = Edit(shown: Shown() with { DatesKnown = true }) with { StartedOn = "2025-01-02" };
+        var accepted = await editor.Check(_fixture.Alice, new EditRequest(_fixture.Series.Id, [today]), true, default);
+        var refused = await editor.Check(_fixture.Alice, new EditRequest(_fixture.Series.Id, [today with { StartedOn = "2025-01-03" }]), true, default);
+
+        Assert.That(accepted, Is.TypeOf<EditCheck.Ready>());
+        Assert.That(refused, Is.EqualTo(new EditCheck.Invalid("Dates cannot be after today.")));
+    }
+
     private Task<EditCheck> Check(Guid item, params EntryEditContract[] edits) =>
         _editor.Check(_fixture.Alice, new EditRequest(item, edits), true, CancellationToken.None);
 
@@ -86,7 +102,42 @@ public class EntryEditorTests {
 
         EditResultContract result = outcome.Results.Single();
         Assert.That(result.Result, Is.EqualTo(EditResultKind.Stale));
-        Assert.That(result.Current, Is.EqualTo(new ShownStateContract(TrackerStatus.Watching, 8, 70)));
+        Assert.That(result.Current, Is.EqualTo(new ShownStateContract(TrackerStatus.Watching, 8, 70, DatesKnown: true)));
+        Assert.That(_tracker.Writes, Is.Empty);
+    }
+
+    [TestCase("2024-02-29", null, false, true)]
+    [TestCase("2023-02-29", null, false, false)]
+    [TestCase("2024-05", null, false, false)]
+    [TestCase("2025-01-02", null, false, false)]
+    [TestCase("2024-05-09", "2024-05-09", false, true)]
+    [TestCase("2024-05-09", "2024-04-30", false, false)]
+    [TestCase("2024-05-09", null, true, false)]
+    public void ValidatesExplicitCalendarDates(string? started, string? finished, bool clear, bool valid) {
+        var edit = Edit(shown: Shown() with { DatesKnown = true }) with {
+            StartedOn = started,
+            FinishedOn = finished,
+            ClearStartedOn = clear
+        };
+        var problem = EntryEditor.Problem(edit, null, ProviderCapabilities.For(ApiName.AniList), new DateOnly(2025, 1, 1));
+        Assert.That(problem == null, Is.EqualTo(valid));
+    }
+
+    [TestCase("2024-04-30", false)]
+    [TestCase("2024-05-09", true)]
+    public void KeepsTheUnknownDayOfAnExistingPartialDate(string finish, bool valid) {
+        var edit = Edit(shown: Shown() with { DatesKnown = true, StartedOn = "2024-05" }) with { FinishedOn = finish };
+        var problem = EntryEditor.Problem(edit, null, ProviderCapabilities.For(ApiName.AniList), new DateOnly(2025, 1, 1));
+        Assert.That(problem == null, Is.EqualTo(valid));
+    }
+
+    [Test]
+    public async Task AChangeToPartialDatePrecisionMakesTheEditStale() {
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 8, false, 0, 70, new TrackerDate(2024, 5, 9)));
+        var outcome = await Save(Edit(shown: Shown() with { DatesKnown = true, StartedOn = "2024-05" }) with { FinishedOn = "2024-06-07" });
+        var result = outcome.Results.Single();
+        Assert.That(result.Result, Is.EqualTo(EditResultKind.Stale));
+        Assert.That(result.Current?.StartedOn, Is.EqualTo("2024-05-09"));
         Assert.That(_tracker.Writes, Is.Empty);
     }
 

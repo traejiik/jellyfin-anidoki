@@ -394,6 +394,22 @@ public class AniList {
         Assert.That(response!.AcknowledgedScoreRaw, Is.EqualTo(85));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task DateEditKeepsTheUntouchedFuzzyDate(bool start) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, SavedEntry.Replace("SCORE", "85")))));
+        var date = new DateOnly(2024, 5, 9);
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: start ? new(StartedOn: date) : new(FinishedOn: date));
+        string selected = start ? "startedAt" : "completedAt", other = start ? "completedAt" : "startedAt";
+        Assert.That(Query(requests.Single()), Does.Contain(selected).And.Not.Contain(other));
+        Assert.That(Variable(requests.Single(), start ? "startYear" : "endYear"), Is.EqualTo("2024"));
+        requests.Clear();
+
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: new(ClearStartedOn: start, ClearFinishedOn: !start));
+        Assert.That(Query(requests.Single()), Does.Contain(selected + ": {year: null, month: null, day: null}").And.Not.Contain(other));
+    }
+
     [Test]
     public async Task ClearingWritesScoreRawZero() {
         var sent = new List<Helpers.SentRequest>();

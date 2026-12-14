@@ -448,6 +448,26 @@ public class Kitsu {
         Assert.That(response!.AcknowledgedScoreRaw, Is.EqualTo(85));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task DateEditUsesUtcCalendarDayAndExplicitNull(bool start) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new KitsuTrackerClient(Api(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, LibraryEntry("17")), (HttpStatusCode.OK, SavedEntry("17"))), KitsuUser));
+        var date = new DateOnly(2024, 5, 9);
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: start ? new(StartedOn: date) : new(FinishedOn: date));
+        string selected = start ? "startedAt" : "finishedAt", other = start ? "finishedAt" : "startedAt";
+        var set = SentAttributes(requests.Last());
+        Assert.That(set.GetProperty(selected).GetString(), Is.EqualTo("2024-05-09T00:00:00Z"));
+        Assert.That(set.TryGetProperty(other, out _), Is.False);
+        requests.Clear();
+
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: new(ClearStartedOn: start, ClearFinishedOn: !start));
+        var clear = SentAttributes(requests.Last());
+        Assert.That(clear.GetProperty(selected).ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(clear.TryGetProperty(other, out _), Is.False);
+    }
+
     [Test]
     public async Task ClearingSendsAnExplicitNull() {
         var sent = new List<Helpers.SentRequest>();

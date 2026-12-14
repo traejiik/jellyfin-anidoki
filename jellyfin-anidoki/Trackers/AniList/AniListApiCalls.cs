@@ -243,7 +243,9 @@ public class AniListApiCalls {
     }
 
     /// <param name="scoreRaw">A score on the 100-point scale to write (0 clears it); null sends no score, as before scores existed.</param>
-    internal async Task<UpdateAnimeStatusResponse?> UpdateAnimeReceipt(int id, AniListSearch.MediaListStatus status, int progress, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, int? scoreRaw = null) {
+    internal async Task<UpdateAnimeStatusResponse?> UpdateAnimeReceipt(int id, AniListSearch.MediaListStatus status, int progress, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, int? scoreRaw = null, TrackerDateEdit? dateEdit = null) {
+        startDate = dateEdit?.StartedOn?.ToDateTime(TimeOnly.MinValue) ?? startDate;
+        endDate = dateEdit?.FinishedOn?.ToDateTime(TimeOnly.MinValue) ?? endDate;
         string query = @"mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int" +
                        (numberOfTimesRewatched != null ? ", $repeat: Int" : "") +
                        (startDate != null ? ",$startDay: Int, $startMonth: Int, $startYear: Int" : "") +
@@ -252,8 +254,10 @@ public class AniListApiCalls {
                        @") {
           SaveMediaListEntry (mediaId: $mediaId, status: $status, progress: $progress" +
                        (numberOfTimesRewatched != null ? ", repeat: $repeat" : "") +
-                       (startDate != null ? @", startedAt: {day: $startDay, month: $startMonth, year: $startYear}" : "") +
-                       (endDate != null ? @", completedAt: {day: $endDay, month: $endMonth, year: $endYear}" : "") +
+                       (dateEdit?.ClearStartedOn == true ? ", startedAt: {year: null, month: null, day: null}" :
+                           startDate != null ? @", startedAt: {day: $startDay, month: $startMonth, year: $startYear}" : "") +
+                       (dateEdit?.ClearFinishedOn == true ? ", completedAt: {year: null, month: null, day: null}" :
+                           endDate != null ? @", completedAt: {day: $endDay, month: $endMonth, year: $endYear}" : "") +
                        (scoreRaw != null ? ", scoreRaw: $scoreRaw" : "") +
                        @") {
             id

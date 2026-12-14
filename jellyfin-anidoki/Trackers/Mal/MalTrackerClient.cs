@@ -22,9 +22,9 @@ public sealed class MalTrackerClient(MalApiCalls api) : ITrackerClient, ITracker
 
     public async Task<UpdateAnimeStatusResponse?> UpdateAnime(int animeId, int numberOfWatchedEpisodes, Status status, bool? isRewatching = null,
         int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, string? alternativeId = null,
-        ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null, bool clearScore = false) =>
+        ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null, bool clearScore = false, TrackerDateEdit? dateEdit = null) =>
         await api.UpdateAnimeStatus(animeId, numberOfWatchedEpisodes, status, isRewatching, numberOfTimesRewatched, startDate, endDate,
-            clearScore ? 0 : (int?)ScoreScale.ToDisplay(scoreRaw, ScoreFormat.Point10));
+            clearScore ? 0 : (int?)ScoreScale.ToDisplay(scoreRaw, ScoreFormat.Point10), dateEdit);
 
     public async Task<MalApiCalls.User?> GetUser() => await api.GetUserInformation();
 

@@ -54,7 +54,10 @@ public sealed record EntryRelation(RelationKind Kind, EntryRef Entry, string? Ti
 /// removes it; with neither, the score is left as it is and no score is sent.
 /// </summary>
 public sealed record EntryChange(int Progress, TrackerStatus Status, RewatchTransition Rewatch = RewatchTransition.None,
-    DateTime? StartDate = null, DateTime? EndDate = null, int? Score = null, bool ClearScore = false);
+    DateTime? StartDate = null, DateTime? EndDate = null, int? Score = null, bool ClearScore = false, TrackerDateEdit? DateEdit = null);
+
+public sealed record TrackerDateEdit(DateOnly? StartedOn = null, DateOnly? FinishedOn = null,
+    bool ClearStartedOn = false, bool ClearFinishedOn = false);
 
 /// <summary>
 /// What the provider acknowledged. <see cref="Complete"/> is false when a multi-call write stopped part way, or when a score

@@ -107,7 +107,7 @@ internal sealed class FakeTracker(ApiName provider) : ITrackerClient, IScoreForm
     public Task<UpdateAnimeStatusResponse?> UpdateAnime(int animeId, int numberOfWatchedEpisodes, Status status,
         bool? isRewatching = null, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null,
         string? alternativeId = null, ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null,
-        bool clearScore = false) {
+        bool clearScore = false, TrackerDateEdit? dateEdit = null) {
         // The real client sends nothing without the identifiers this provider writes by.
         if ((UsesAlternativeIds && alternativeId == null) || (provider == ApiName.Simkl && (ids == null || isShow == null)))
             return Task.FromResult<UpdateAnimeStatusResponse?>(null);

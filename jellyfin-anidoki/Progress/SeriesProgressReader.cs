@@ -54,7 +54,8 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
             matchesLinkAvailable, results.Select(result => result.Account).ToList(), seasons);
 
         async Task<(TrackerAccountContract, List<SeasonTrackerContract>)> ReadTracker(ITrackerProvider tracker, Guid generation) {
-            var account = new TrackerAccountContract(tracker.Name, tracker.Capabilities.SupportsScore, await Format(userId, generation, tracker, cancellationToken));
+            var account = new TrackerAccountContract(tracker.Name, tracker.Capabilities.SupportsScore, await Format(userId, generation, tracker, cancellationToken),
+                tracker.Capabilities.SupportsDates, tracker.Capabilities.CanClearStartedOn, tracker.Capabilities.CanClearFinishedOn);
             var rows = new List<SeasonTrackerContract>(sources.Count);
             for (int index = 0; index < sources.Count; index++) {
                 cancellationToken.ThrowIfCancellationRequested();
