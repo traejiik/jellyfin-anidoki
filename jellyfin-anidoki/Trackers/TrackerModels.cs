@@ -28,7 +28,8 @@ public sealed record EntryRef(ApiName Provider, int Id, string? AlternativeId, C
 /// The user's list state. <see cref="RewatchCount"/> is null when the provider does not report it; <see cref="Score"/> is
 /// 1–100 (see <see cref="ScoreScale"/>), null when unrated or the provider has no score.
 /// </summary>
-public sealed record ListState(TrackerStatus Status, int Progress, bool Rewatching, int? RewatchCount, int? Score = null);
+public sealed record ListState(TrackerStatus Status, int Progress, bool Rewatching, int? RewatchCount, int? Score = null,
+    TrackerDate? StartedOn = null, TrackerDate? FinishedOn = null);
 
 /// <summary>
 /// An entry as read. <see cref="TotalEpisodes"/> is 0 when unknown; <see cref="List"/> is null when it is not on the list;
