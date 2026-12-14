@@ -65,7 +65,7 @@ The build is versioned from the latest release tag (for example `1.1.1.27`), so 
 
 ## Pull requests
 
-- Branch from `development`, name the branch `feat/<topic>`, and target `development`.
+- Branch from `development`, name the branch after the change's type (`feat/`, `fix/`, `docs/`, `test/` or `chore/<topic>`), and target `development`. The PR policy check enforces the name and a changelog label.
 - Write commit subjects in the imperative. History uses `feat:`, `fix:`, `test:` and `chore:` prefixes.
 - **PR titles become changelog entries**, so make them descriptive for users. Label the PR `enhancement`, `bug` or `documentation` so the changelog groups it, and add `breaking` if users must act on the change (see the versioning policy in [docs/releasing.md](docs/releasing.md)).
 - In the description, explain the behaviour change, link any issue, and say how you validated it. Include screenshots for UI changes.
