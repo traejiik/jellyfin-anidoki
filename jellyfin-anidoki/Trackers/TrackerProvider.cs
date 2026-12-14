@@ -114,6 +114,11 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
 
     public async Task<WriteReceipt?> Apply(EntryState current, EntryChange change, CancellationToken cancellationToken) {
         CheckScoreChange(change);
+        if (change.DateEdit is { } dateEdit &&
+            (!Capabilities.SupportsDates || change.Rewatch != RewatchTransition.None
+                || dateEdit.ClearStartedOn && (!Capabilities.CanClearStartedOn || dateEdit.StartedOn.HasValue)
+                || dateEdit.ClearFinishedOn && (!Capabilities.CanClearFinishedOn || dateEdit.FinishedOn.HasValue)))
+            throw new ArgumentException("The tracker does not support this date change", nameof(change));
         using var calls = TrackerCallScope.Begin();
         WriteReceipt? receipt;
         try {
@@ -128,7 +133,31 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         // A receipt means part of the write landed; the executor records it as partial.
         if (receipt == null && calls.Failure is { } failure && calls.ResponseReceived)
             throw new TrackerFailureException(failure);
+        if (receipt is { Complete: true } && change.DateEdit is { } dates) {
+            try {
+                var saved = (await ReadEntry(current.Entry, cancellationToken))?.List;
+                receipt = receipt with {
+                    Complete = saved != null
+                        && DateConfirmed(dates.StartedOn, dates.ClearStartedOn, saved.StartedOn)
+                        && DateConfirmed(dates.FinishedOn, dates.ClearFinishedOn, saved.FinishedOn)
+                        && DateOnlyEditPreserved(current.List, change, dates, saved)
+                };
+            } catch (TrackerFailureException) {
+                receipt = receipt with { Complete = false };
+            }
+        }
         return receipt;
+    }
+
+    private static bool DateConfirmed(DateOnly? expected, bool clear, TrackerDate? actual) =>
+        clear ? actual == null : expected is not { } date || actual == new TrackerDate(date.Year, date.Month, date.Day);
+
+    private static bool DateOnlyEditPreserved(ListState? before, EntryChange change, TrackerDateEdit dates, ListState saved) {
+        if (before == null || before.Status != change.Status || before.Progress != change.Progress || change.Score != null || change.ClearScore)
+            return true;
+        return saved.Status == before.Status && saved.Progress == before.Progress
+            && (dates.StartedOn.HasValue || dates.ClearStartedOn || saved.StartedOn == before.StartedOn)
+            && (dates.FinishedOn.HasValue || dates.ClearFinishedOn || saved.FinishedOn == before.FinishedOn);
     }
 
     /// <summary>A read fails closed: a failed sub-request must not look like an entry that is not on the list.</summary>
@@ -240,7 +269,7 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         bool clearScore = withScore && change.ClearScore;
         UpdateAnimeStatusResponse? response = await client.UpdateAnime(entry.Id, progress, status, rewatching, rewatchCount,
             change.StartDate, change.EndDate, entry.AlternativeId, entry.Lookup == null ? null : ToClientIds(entry.Lookup.Ids), isShow,
-            scoreRaw, clearScore);
+            scoreRaw, clearScore, change.DateEdit);
         if (response == null)
             return null;
         WriteReceipt receipt = ToReceipt(response);

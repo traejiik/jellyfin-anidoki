@@ -622,6 +622,73 @@ test('dates follow the selected tracker and split entry without an extra series 
     popup.dispose();
 });
 
+test('date editor keeps its columns, preserves a partial date and stages an explicit clear', async () => {
+    const view = twoTrackers({ startedOn: '2024-05', finishedOn: '2024-06-07' }, {});
+    Object.assign(view.trackers[0], { supportsDates: true, canClearStartedOn: true, canClearFinishedOn: true });
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: view }),
+        'progress/edit': () => ({ status: 202, body: { operationId: 'dates' } }),
+        'progress/edit/dates': () => ({ body: { operationId: 'dates', finished: true, results: [] } })
+    } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
+    assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
+        [['Status', 'Started'], ['Episodes watched', 'Finished']]);
+    assert.equal(env.doc.querySelector('[aria-label="Replace started date, currently May 2024"]').textContent, 'May 2024');
+    assert.equal(env.doc.querySelector('[aria-label="Finished"]').value, '2024-06-07');
+
+    const clear = env.doc.querySelector('[aria-label="Clear finished date"]');
+    assert.equal(clear.firstElementChild.dataset.icon, 'close');
+    assert.equal(clear.parentElement, env.doc.querySelector('[aria-label="Finished"]').parentElement);
+    clear.click();
+    assert.equal(env.doc.querySelector('[aria-label="Finished"]').value, '');
+    env.doc.querySelector('.doki-sync-up').click();
+    await flush();
+    const [post] = posts(env, 'progress/edit');
+    assert.equal(post.body.edits[0].clearFinishedOn, true);
+    assert.equal(post.body.edits[0].shown.startedOn, '2024-05');
+    assert.equal(Object.hasOwn(post.body.edits[0], 'startedOn'), false);
+    assert.equal(Object.hasOwn(post.body.edits[0], 'finishedOn'), false);
+    popup.dispose();
+});
+
+test('header Undo discards popup drafts across trackers and clears storage without writing', async () => {
+    const view = twoTrackers({ startedOn: '2024-05-09' }, {});
+    Object.assign(view.trackers[0], { supportsDates: true, canClearStartedOn: true });
+    const env = setup({ routes: {
+        '/related?': () => ({ body: { relations: [{ provider: 'AniList', entryId: 5, title: 'Cowboy Bebop: The Movie - Knockin’ on Heaven’s Door' }] } }),
+        'progress/series/': () => ({ body: view })
+    } });
+    env.win.sessionStorage = memoryStorage();
+    const storageKey = `anidoki:drafts:user:${seriesId}`;
+    const popup = await openPopup(env);
+    const undo = env.doc.querySelector('[aria-label="Undo unsaved changes"]');
+    assert.equal(undo.parentElement.hidden, true);
+    pill(env.doc, 'AniList').click();
+    env.doc.querySelector('[aria-label="Clear started date"]').click();
+    env.doc.querySelector('[data-focus-key="tile:Kitsu"]').click();
+    env.doc.querySelector('[aria-label="One episode more"]').click();
+    assert.equal(undo.parentElement.hidden, false);
+    assert.ok(env.win.sessionStorage.getItem(storageKey));
+
+    undo.focus();
+    undo.click();
+    assert.equal(undo.parentElement.hidden, true);
+    assert.equal(env.doc.activeElement.dataset.focusKey, 'breadcrumb');
+    assert.equal(env.doc.querySelector('.doki-pill-dirty'), null);
+    assert.equal(env.win.sessionStorage.getItem(storageKey), null);
+    env.doc.querySelector('[data-focus-key="tile:AniList"]').click();
+    assert.equal(env.doc.querySelector('[aria-label="Started"]').value, '2024-05-09');
+    assert.equal(posts(env, 'progress/edit').length, 0);
+    await flush();
+    const title = env.doc.querySelector('.doki-popup-relation-title');
+    assert.equal(title.title, title.textContent);
+    assert.equal(title.textContent, 'Cowboy Bebop: The Movie - Knockin’ on Heaven’s Door');
+    popup.dispose();
+});
+
 test('a MAL movie can show just the finish date', async () => {
     const view = twoTrackers({}, {});
     view.isMovie = true;

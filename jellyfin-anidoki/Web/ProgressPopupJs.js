@@ -3,7 +3,7 @@ import { providerName } from './outcome-lines.js';
 import { createPopupLibrary } from './popup-library.js';
 import {
     buildRows, defaultRow, rowTargets, editableTargets, savedState, pillSummary, allSummary, seasonName, airedLabel, seriesStatusLabel, entryUrl, faceNames, editorModel,
-    setProgress, setStatus, setScore, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
+    setProgress, setStatus, setScore, setDate, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
     syncTone, listed
 } from './popup-state.js';
 
@@ -502,14 +502,31 @@ export function startProgressPopup(win = window, doc = document) {
             crumb.append(skeletonTitle('doki-crumb-skeleton', 'Loading'));
         if (!isLibrary) {
             const back = button('doki-popup-library-back', 'Your anime');
+            back.dataset.focusKey = 'breadcrumb';
             back.addEventListener('click', () => showLibrary(current), { signal });
             const separator = node('span', 'doki-popup-crumb-divider', '/');
             separator.setAttribute('aria-hidden', 'true');
             crumbs.append(back, separator);
         }
         crumbs.append(crumb);
-        const unsaved = node('p', 'doki-popup-unsaved', 'Unsaved changes');
+        const unsaved = node('p', 'doki-popup-unsaved');
         unsaved.hidden = true;
+        if (!isLibrary) {
+            const label = node('span', '', 'Unsaved changes');
+            label.setAttribute('role', 'status');
+            const undo = insetAction('doki-popup-draft-undo', 'Undo unsaved changes', 'undo');
+            undo.addEventListener('click', () => {
+                if (current.busy || !anyDirty(current.drafts))
+                    return;
+                for (const [row, drafts] of Object.entries(current.drafts))
+                    current.cards[row] = (current.cards[row] ?? []).filter(card => !drafts[card.provider]);
+                current.typing = null;
+                current.drafts = {};
+                current.store?.clear();
+                refresh(current, 'breadcrumb');
+            }, { signal });
+            unsaved.append(label, undo);
+        }
         const titleRow = node('div', 'doki-popup-crumb-row');
         titleRow.append(symbol, crumbs);
         start.append(titleRow, unsaved);
@@ -993,7 +1010,7 @@ export function startProgressPopup(win = window, doc = document) {
 
     function render(current) {
         const view = current.view;
-        current.unsaved.hidden = !anyDirty(current.drafts);
+        renderUnsaved(current);
         renderSeriesHeader(current, view);
         renderDetails(current);
         renderSeasons(current);
@@ -1342,6 +1359,7 @@ export function startProgressPopup(win = window, doc = document) {
             }
             const text = node('div', 'doki-popup-relation-text');
             const title = node('span', 'doki-popup-relation-title', relation.title || 'Untitled entry');
+            title.title = title.textContent;
             if (href) {
                 card.setAttribute('href', href);
                 card.setAttribute('target', '_blank');
@@ -1627,7 +1645,7 @@ export function startProgressPopup(win = window, doc = document) {
                     refresh(current, focusKey);
             }
         };
-        section.append(fieldsRow(info, model, edit, typing), progressRow(info, model, edit), footer(current, row, info, model, edit));
+        section.append(fieldsRow(info, model, edit, typing, drafts[info.key]), progressRow(info, model, edit), footer(current, row, info, model, edit));
         return section;
     }
 
@@ -1722,6 +1740,85 @@ export function startProgressPopup(win = window, doc = document) {
         return field(label, time);
     }
 
+    function insetAction(className, label, icon) {
+        const control = button(`doki-popup-inset-action ${className}`, null, label);
+        control.title = label;
+        const glyph = node('span', 'doki-popup-inset-icon');
+        glyph.dataset.icon = icon;
+        glyph.setAttribute('aria-hidden', 'true');
+        control.append(glyph);
+        return control;
+    }
+
+    function trackerDateField(target, draft, label, key, disabled, edit, typing) {
+        const clearKey = key === 'startedOn' ? 'clearStartedOn' : 'clearFinishedOn';
+        const value = draft?.[clearKey] ? null : draft?.[key] ?? target?.entry?.[key];
+        if (!target?.account.supportsDates)
+            return dateField(label, value);
+        if (disabled)
+            return dateField(label, value) ?? field(label, node('span', 'doki-editor-date-value', '—'));
+        if (draft && !draft.shown?.datesKnown) {
+            const saved = dateField(label, value) ?? field(label, node('span', 'doki-editor-date-value', '—'));
+            saved.append(node('span', 'doki-editor-field-label', 'Save or discard this draft before editing dates.'));
+            return saved;
+        }
+
+        const controls = node('div', 'doki-editor-date-controls');
+        const partial = value && value.length < 10;
+        if (partial && typing.field !== key) {
+            const formatted = formatTrackerDate(value, win.navigator?.language);
+            const replace = button('doki-editor-date-value doki-editor-date-replace', formatted,
+                `Replace ${label.toLowerCase()} date, currently ${formatted}`);
+            replace.dataset.focusKey = key;
+            replace.addEventListener('click', () => typing.start(key), { signal });
+            controls.append(replace);
+        } else {
+            const input = node('input', 'doki-editor-date-value');
+            input.type = 'date';
+            input.value = partial ? '' : value ?? '';
+            input.dataset.focusKey = partial ? `${key}-edit` : key;
+            input.setAttribute('aria-label', label);
+            input.addEventListener('change', () => {
+                if (!input.value) {
+                    input.value = partial ? '' : value ?? '';
+                    return;
+                }
+                const change = drafts => setDate(target, drafts, key, input.value, false);
+                if (partial)
+                    typing.stop(change, key);
+                else
+                    edit(change, key);
+            }, { signal });
+            if (partial) {
+                input.addEventListener('keydown', event => {
+                    if (event.key === 'Escape') {
+                        event.stopPropagation();
+                        typing.stop(null, key);
+                    }
+                }, { signal });
+                input.addEventListener('blur', () => {
+                    if (!input.value)
+                        typing.stop(null, key);
+                }, { signal });
+            }
+            controls.append(input);
+
+        }
+        const canClear = target.account[key === 'startedOn' ? 'canClearStartedOn' : 'canClearFinishedOn'];
+        if (value && canClear) {
+            const clear = insetAction('doki-date-clear', `Clear ${label.toLowerCase()} date`, 'close');
+            clear.addEventListener('click', () => {
+                const change = drafts => setDate(target, drafts, key, null, true);
+                if (typing.field === key)
+                    typing.stop(change, key);
+                else
+                    edit(change, key);
+            }, { signal });
+            controls.append(clear);
+        }
+        return field(label, controls);
+    }
+
     function fieldColumn(primary, date) {
         if (!date)
             return primary;
@@ -1730,7 +1827,7 @@ export function startProgressPopup(win = window, doc = document) {
         return column;
     }
 
-    function fieldsRow(info, model, edit, typing) {
+    function fieldsRow(info, model, edit, typing, draft) {
         const row = node('div', 'doki-editor-row doki-editor-fields'), disabled = model.locked;
         const select = node('select', 'doki-select');
         select.dataset.focusKey = 'status';
@@ -1749,9 +1846,9 @@ export function startProgressPopup(win = window, doc = document) {
         select.value = value ?? '';
         select.disabled = disabled;
         select.addEventListener('change', () => edit(drafts => setStatus(info.targets, drafts, select.value), 'status'), { signal });
-        const entry = info.key === 'all' ? null : info.targets[0]?.entry;
-        const started = dateField('Started', entry?.startedOn);
-        const finished = dateField('Finished', entry?.finishedOn);
+        const target = info.key === 'all' ? null : info.targets[0];
+        const started = trackerDateField(target, draft, 'Started', 'startedOn', disabled, edit, typing);
+        const finished = trackerDateField(target, draft, 'Finished', 'finishedOn', disabled, edit, typing);
         row.append(fieldColumn(field('Status', select), started));
         const progress = model.fields.progress;
         if (progress) {
@@ -1979,6 +2076,11 @@ export function startProgressPopup(win = window, doc = document) {
     doc.addEventListener('pointercancel', releasePointer, { capture: true, signal });
     win.addEventListener('blur', releasePointer, { signal });
 
+    function renderUnsaved(current) {
+        current.unsaved.hidden = !anyDirty(current.drafts);
+        current.unsaved.querySelector('button').disabled = Boolean(current.busy);
+    }
+
     /** Re-renders the parts an edit changes, keeping focus on the same control. */
     function refresh(current, focusKey = doc.activeElement?.dataset?.focusKey) {
         if (current !== popup || current.removed || !current.view)
@@ -1988,7 +2090,7 @@ export function startProgressPopup(win = window, doc = document) {
             heldRefresh = { current, focusKey: focusKey ?? heldRefresh?.focusKey };
             return;
         }
-        current.unsaved.hidden = !anyDirty(current.drafts);
+        renderUnsaved(current);
         renderDetails(current);
         renderSeasons(current);
         renderHeaderLinks(current);

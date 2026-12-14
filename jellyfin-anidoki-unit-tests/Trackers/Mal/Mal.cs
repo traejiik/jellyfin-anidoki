@@ -185,6 +185,57 @@ public class Mal {
         Assert.That(anime!.MyListStatus!.ScoreRaw, Is.EqualTo(raw));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    [SetCulture("th-TH")]
+    public async Task DateEditSendsOnlyTheSelectedFormField(bool start) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, SavedStatus.Replace("SCORE", "7")))));
+        var date = new DateOnly(2024, 5, 9);
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: start ? new(StartedOn: date) : new(FinishedOn: date));
+        var set = requests.Single().Body;
+        Assert.That(set, Does.Contain(start ? "start_date=2024-05-09" : "finish_date=2024-05-09"));
+        Assert.That(set, Does.Not.Contain(start ? "finish_date=" : "start_date="));
+        requests.Clear();
+
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: new(ClearStartedOn: start, ClearFinishedOn: !start));
+        Assert.That(requests.Single().Body!.Split('&'), Does.Contain(start ? "start_date=" : "finish_date="));
+        Assert.That(requests.Single().Body, Does.Not.Contain(start ? "finish_date=" : "start_date="));
+    }
+
+    [TestCase(HttpStatusCode.OK, "2024-05-09", true)]
+    [TestCase(HttpStatusCode.OK, "2024-05-08", false)]
+    [TestCase(HttpStatusCode.BadGateway, null, false)]
+    public async Task DateEditRequiresAFreshTrackerRead(HttpStatusCode readCode, string? reported, bool confirmed) {
+        string read = $$$"""
+            {"id":500,"title":"Fixture Show","num_episodes":12,"my_list_status":{"status":"watching",
+             "num_episodes_watched":5,"start_date":{{{JsonSerializer.Serialize(reported)}}}}}
+            """;
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, SavedStatus.Replace("SCORE", "0")), (readCode, read))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12, new ListState(TrackerStatus.Watching, 5, false, null), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(5, TrackerStatus.Watching, DateEdit: new(StartedOn: new DateOnly(2024, 5, 9))), default);
+
+        Assert.That(receipt?.Complete, Is.EqualTo(confirmed));
+        Assert.That(requests.Count(request => request.Method == HttpMethod.Put), Is.EqualTo(1));
+        Assert.That(requests.Last().Method, Is.EqualTo(HttpMethod.Get));
+    }
+
+    [Test]
+    public void MalClearIsRefusedUntilVerified() {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, SavedStatus.Replace("SCORE", "0")))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12, null, DateTimeOffset.UtcNow);
+
+        Assert.ThrowsAsync<ArgumentException>(() => provider.Apply(entry,
+            new EntryChange(5, TrackerStatus.Watching, DateEdit: new(ClearStartedOn: true)), default));
+        Assert.That(requests, Is.Empty);
+    }
+
     [Test]
     public async Task AScoreIsSentAsAnInteger() {
         var sent = new List<Helpers.SentRequest>();

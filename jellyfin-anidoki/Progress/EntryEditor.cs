@@ -33,7 +33,8 @@ internal abstract record EditCheck {
 /// D4: a pending popup edit becomes an explicit entry edit. Each one re-reads the entry and writes only if the tracker
 /// still says what the popup showed, so a change made elsewhere is never overwritten. It may lower progress: the user asked.
 /// </summary>
-public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader, IMatchTrackers trackers, ILogger<EntryEditor> logger) {
+public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader, IMatchTrackers trackers, ILogger<EntryEditor> logger, TimeProvider? clock = null) {
+    private DateOnly Today => DateOnly.FromDateTime((clock ?? TimeProvider.System).GetLocalNow().DateTime);
     public const string StaleStep = "edit-stale";
 
     /// <summary>Checks every edit before anything runs: the tracker is linked, the values fit, and the entry is the user's.</summary>
@@ -61,7 +62,7 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
                 var found = owned.FirstOrDefault(entry => entry.Key.Id == edit.EntryId && entry.Key.AlternativeId == edit.AlternativeId);
                 if (found.Key == null)
                     return new EditCheck.Forbidden();
-                if (Problem(edit, found.Value.State, tracker.Capabilities) is { } problem)
+                if (Problem(edit, found.Value.State, tracker.Capabilities, Today) is { } problem)
                     return new EditCheck.Invalid(problem);
                 EntryEditContract kept = tracker.Capabilities.SupportsScore ? edit : edit with { Score = null, ClearScore = false };
                 ready.Add(new CheckedEdit(tracker, kept, found.Key, found.Value.Target.Title));
@@ -70,7 +71,7 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
         return new EditCheck.Ready(item.Name, ready);
     }
 
-    internal static string? Problem(EntryEditContract edit, EntryState? state, ProviderCapabilities capabilities) {
+    internal static string? Problem(EntryEditContract edit, EntryState? state, ProviderCapabilities capabilities, DateOnly today) {
         if (!Enum.IsDefined(edit.Status))
             return "Choose a status.";
         // D11: rewatches are not edited here, and a plain write would end the rewatch on the tracker.
@@ -81,12 +82,45 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
         int total = state?.TotalEpisodes ?? 0;
         if (total > 0 && edit.Progress > total)
             return $"Episodes watched cannot be more than {total}.";
+        if (DateProblem(edit, capabilities, today) is { } dateProblem)
+            return dateProblem;
         if (!capabilities.SupportsScore)
             return null;
         if (edit.Score != null && edit.ClearScore)
             return "Either set a rating or clear it, not both.";
         if (edit.Score is < 1 or > 100)
             return "The rating is outside the tracker's scale.";
+        return null;
+    }
+
+    private static bool ChangesDates(EntryEditContract edit) =>
+        edit.StartedOn != null || edit.FinishedOn != null || edit.ClearStartedOn || edit.ClearFinishedOn;
+
+    private static DateOnly? FullDate(string? value) =>
+        TrackerDate.ParseIso(value) is { Month: int month, Day: int day } date ? new(date.Year, month, day) : null;
+
+    private static string? DateProblem(EntryEditContract edit, ProviderCapabilities capabilities, DateOnly today) {
+        if (!ChangesDates(edit))
+            return null;
+        if (!capabilities.SupportsDates || edit.ClearStartedOn && !capabilities.CanClearStartedOn
+            || edit.ClearFinishedOn && !capabilities.CanClearFinishedOn)
+            return "This tracker does not support the requested date change.";
+        if (!edit.Shown.DatesKnown)
+            return "Reload the tracker dates before changing them.";
+        if (edit.ClearStartedOn && edit.StartedOn != null || edit.ClearFinishedOn && edit.FinishedOn != null)
+            return "Choose whether to set or clear each date.";
+        DateOnly? start = FullDate(edit.StartedOn), finish = FullDate(edit.FinishedOn);
+        if (edit.StartedOn != null && !start.HasValue || edit.FinishedOn != null && !finish.HasValue)
+            return "Enter a full date.";
+        if (start > today || finish > today)
+            return "Dates cannot be after today.";
+        TrackerDate? resultingStart = edit.ClearStartedOn ? null : TrackerDate.ParseIso(edit.StartedOn ?? edit.Shown.StartedOn);
+        TrackerDate? resultingFinish = edit.ClearFinishedOn ? null : TrackerDate.ParseIso(edit.FinishedOn ?? edit.Shown.FinishedOn);
+        if (resultingStart is { } first && resultingFinish is { } last) {
+            int month = last.Month ?? 12;
+            if (new DateOnly(first.Year, first.Month ?? 1, first.Day ?? 1) > new DateOnly(last.Year, month, last.Day ?? DateTime.DaysInMonth(last.Year, month)))
+                return "Finished must be on or after Started.";
+        }
         return null;
     }
 
@@ -117,6 +151,15 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
                 operation.Record(Outcome(tracker, targetId, edit.Title, OutcomeKind.Skipped, StaleStep, null), Detail(change, current));
                 return;
             }
+            if (ChangesDates(wanted)) {
+                if (DateProblem(wanted, tracker.Capabilities, Today) != null) {
+                    operation.Record(Outcome(tracker, targetId, edit.Title, OutcomeKind.Failed, "rejected", null), Detail(change, current));
+                    return;
+                }
+                change = change with {
+                    DateEdit = new TrackerDateEdit(FullDate(wanted.StartedOn), FullDate(wanted.FinishedOn), wanted.ClearStartedOn, wanted.ClearFinishedOn)
+                };
+            }
             WriteReceipt? receipt = await tracker.Apply(current, change, operation.CancellationToken);
             if (receipt is not { Complete: true }) {
                 logger.LogWarning("({Provider}) Could not confirm the edit to {Title}", tracker.Name, edit.Title);
@@ -140,7 +183,9 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
         current.List?.Rewatching != true
         && current.List?.Status == shown.Status
         && (current.List?.Progress ?? 0) == (shown.Progress ?? 0)
-        && (!capabilities.SupportsScore || current.List?.Score == shown.Score);
+        && (!capabilities.SupportsScore || current.List?.Score == shown.Score)
+        && (!capabilities.SupportsDates || !shown.DatesKnown
+            || current.List?.StartedOn?.ToIsoString() == shown.StartedOn && current.List?.FinishedOn?.ToIsoString() == shown.FinishedOn);
 
     /// <summary>The results of an edit operation, one per entry, from its recorded actions.</summary>
     internal static EditOutcomeContract Results(OperationView view, IReadOnlyList<RecordedAction> actions) =>
@@ -153,8 +198,11 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
                 _ => EditResultKind.Failed
             },
             action.Outcome == OutcomeKind.Skipped && action.PlannedAgainst is { } against
-                ? new ShownStateContract(against.List?.Status, against.List?.Progress, against.List?.Score) : null,
+                ? Show(against.List) : null,
             action.Outcome == OutcomeKind.Failed ? action.Step : null)).ToList());
+
+    private static ShownStateContract Show(ListState? list) => new(list?.Status, list?.Progress, list?.Score,
+        list?.StartedOn?.ToIsoString(), list?.FinishedOn?.ToIsoString(), true);
 
     private static ProviderWriteOutcome Outcome(ITrackerProvider tracker, string targetId, string title, OutcomeKind kind, string step, WriteReceipt? receipt) =>
         new(tracker.Name, targetId, title, kind, receipt?.Progress, receipt?.Status is { } status ? TrackerProvider.ToClientStatus(status) : null, false, step,

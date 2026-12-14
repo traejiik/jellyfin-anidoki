@@ -452,3 +452,40 @@ test('drafts are per user', () => {
     draftStore(storage, 'alice', 'series').save({ row: { AniList: { status: 'Watching' } } });
     assert.deepEqual(draftStore(storage, 'bob', 'series').load(), {});
 });
+
+test('date drafts keep an untouched partial date and distinguish set, clear and revert', () => {
+    const target = { provider: 'AniList', state: 'ok',
+        account: { ...account('AniList'), supportsDates: true, canClearStartedOn: true, canClearFinishedOn: true },
+        entry: entry(1, { startedOn: '2024-05', finishedOn: '2024-06-07' }) };
+    const plan = drafts => state.planSyncUp([target], drafts, { isMovie: false, itemId: 'series' }).edit?.edits[0];
+    const rating = state.setScore([target], {}, 8);
+    assert.equal(plan(rating).shown.startedOn, '2024-05');
+    assert.equal(Object.hasOwn(plan(rating), 'startedOn'), false);
+
+    const set = state.setDate(target, {}, 'startedOn', '2024-05-09', false);
+    assert.equal(plan(set).startedOn, '2024-05-09');
+    assert.equal(Object.hasOwn(plan(set), 'finishedOn'), false);
+    const clear = state.setDate(target, {}, 'finishedOn', null, true);
+    assert.equal(plan(clear).clearFinishedOn, true);
+    assert.equal(Object.hasOwn(plan(clear), 'finishedOn'), false);
+    const reverted = state.setDate(target, clear, 'finishedOn', '2024-06-07', false);
+    assert.equal(plan(reverted), undefined);
+});
+
+test('retry uses fresh tracker dates without modifying the draft mutation', () => {
+    const target = { provider: 'AniList', state: 'ok',
+        account: { ...account('AniList'), supportsDates: true, canClearFinishedOn: true },
+        entry: entry(1, { startedOn: '2024-05', finishedOn: '2024-06-07' }) };
+    const drafts = state.setDate(target, {}, 'finishedOn', null, true);
+    const current = { ...drafts.AniList.shown, startedOn: '2024-05-09', progress: 5, status: 'Completed' };
+    const result = state.applyEditResults(drafts, [{ provider: 'AniList', result: 'Stale', current }], { AniList: target });
+    assert.match(result.cards[0].body, /Tracker dates: Started: 2024-05-09\. Finished: 2024-06-07\./);
+    assert.match(result.cards[0].body, /After saving: Started: 2024-05-09\. Finished: No date\./);
+    const force = state.forceDraft(drafts, 'AniList', current).AniList;
+    assert.equal(force.shown.startedOn, '2024-05-09');
+    assert.equal(force.clearFinishedOn, true);
+    assert.equal(force.progress, 5);
+    assert.equal(force.status, 'Completed');
+    const legacy = { AniList: { ...drafts.AniList, shown: { status: 'Watching', progress: 3, score: null } } };
+    assert.deepEqual(state.setDate(target, legacy, 'startedOn', '2024-05-09', false), legacy);
+});
