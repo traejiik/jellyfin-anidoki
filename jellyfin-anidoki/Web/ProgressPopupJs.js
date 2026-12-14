@@ -1713,21 +1713,21 @@ export function startProgressPopup(win = window, doc = document) {
         }).format(date);
     }
 
-    function renderEntryDates(entry) {
-        if (!entry)
+    function dateField(label, value) {
+        const formatted = formatTrackerDate(value, win.navigator?.language);
+        if (formatted === null)
             return null;
-        const dates = node('div', 'doki-editor-dates');
-        for (const [label, value] of [['Started', entry.startedOn], ['Finished', entry.finishedOn]]) {
-            const formatted = formatTrackerDate(value, win.navigator?.language);
-            if (formatted === null)
-                continue;
-            const time = node('time', '', formatted);
-            time.setAttribute('datetime', value);
-            const line = node('div');
-            line.append(node('span', '', label), time);
-            dates.append(line);
-        }
-        return dates.children.length ? dates : null;
+        const time = node('time', 'doki-editor-date-value', formatted);
+        time.setAttribute('datetime', value);
+        return field(label, time);
+    }
+
+    function fieldColumn(primary, date) {
+        if (!date)
+            return primary;
+        const column = node('div', 'doki-editor-field-column');
+        column.append(primary, date);
+        return column;
     }
 
     function fieldsRow(info, model, edit, typing) {
@@ -1749,15 +1749,10 @@ export function startProgressPopup(win = window, doc = document) {
         select.value = value ?? '';
         select.disabled = disabled;
         select.addEventListener('change', () => edit(drafts => setStatus(info.targets, drafts, select.value), 'status'), { signal });
-        const status = field('Status', select);
-        const dates = info.key === 'all' ? null : renderEntryDates(info.targets[0]?.entry);
-        if (dates) {
-            const column = node('div', 'doki-editor-status');
-            column.append(status, dates);
-            row.append(column);
-        } else {
-            row.append(status);
-        }
+        const entry = info.key === 'all' ? null : info.targets[0]?.entry;
+        const started = dateField('Started', entry?.startedOn);
+        const finished = dateField('Finished', entry?.finishedOn);
+        row.append(fieldColumn(field('Status', select), started));
         const progress = model.fields.progress;
         if (progress) {
             const stepper = node('div', 'doki-stepper');
@@ -1780,7 +1775,9 @@ export function startProgressPopup(win = window, doc = document) {
                 }
             });
             stepper.append(minus, count, plus);
-            row.append(field('Episodes watched', stepper));
+            row.append(fieldColumn(field('Episodes watched', stepper), finished));
+        } else if (finished) {
+            row.append(finished);
         }
         const rating = model.fields.rating;
         if (rating)

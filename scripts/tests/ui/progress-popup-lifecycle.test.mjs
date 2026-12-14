@@ -587,7 +587,7 @@ test('polling gives up after a minute', async () => {
     popup.dispose();
 });
 
-const shownDates = doc => [...doc.querySelectorAll('.doki-editor-dates time')]
+const shownDates = doc => [...doc.querySelectorAll('time.doki-editor-date-value')]
     .map(date => [date.getAttribute('datetime'), date.textContent]);
 
 test('dates follow the selected tracker and split entry without an extra series read', async () => {
@@ -603,9 +603,9 @@ test('dates follow the selected tracker and split entry without an extra series 
     assert.deepEqual(shownDates(env.doc), []);
     pill(env.doc, 'AniList').click();
     assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
-    const dates = env.doc.querySelector('.doki-editor-dates');
-    assert.equal(dates.parentElement.children[0].querySelector('select').getAttribute('aria-label'), 'Status');
-    assert.deepEqual(dates.children.map(line => line.children[0].textContent), ['Started', 'Finished']);
+    const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
+    assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
+        [['Status', 'Started'], ['Episodes watched', 'Finished']]);
 
     env.doc.querySelector('[aria-label="One episode more"]').click();
     assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
@@ -634,7 +634,7 @@ test('a MAL movie can show just the finish date', async () => {
 
     pill(env.doc, 'Mal').click();
     assert.deepEqual(shownDates(env.doc), [['2024-02-29', 'Feb 29, 2024']]);
-    assert.equal(env.doc.querySelector('.doki-editor-dates').children[0].children[0].textContent, 'Finished');
+    assert.equal(env.doc.querySelector('time.doki-editor-date-value').parentElement.children[0].textContent, 'Finished');
     popup.dispose();
 });
 
@@ -644,7 +644,7 @@ test('the expanded pill shows the editor and sync buttons with reasons', async (
     pill(env.doc, 'AniList').click();
     await flush();
     const open = env.doc.querySelector('.doki-pill-open');
-    assert.equal(open.querySelector('.doki-editor-dates'), null);
+    assert.equal(open.querySelector('time.doki-editor-date-value'), null);
     assert.equal(open.querySelector('[data-focus-key="pill:AniList"]').getAttribute('aria-expanded'), 'true');
     assert.ok(env.doc.activeElement === open.querySelector('[data-focus-key="pill:AniList"]'), 'focus moves to the open pill');
     const up = env.doc.querySelector('.doki-sync-up');
