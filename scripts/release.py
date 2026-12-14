@@ -167,6 +167,17 @@ def local_package(root, output_dir, publish_dir=None):
     return version, informational
 
 
+FEED_URL = 'https://raw.githubusercontent.com/traejiik/tjk-plugins/main/jellyfin-manifest.json'
+
+
+def release_notes(changelog, target_abi, repository):
+    """The GitHub release body: the changelog, then the footer every tjk plugin's release shares."""
+    return (f'{changelog}\n\n---\n\n**Requires** Jellyfin {target_abi}.\n\n'
+            f'**Install** from the TJK Plugins repository (`{FEED_URL}`); '
+            f'the [README](https://github.com/{repository}#readme) has the steps.\n\n'
+            '**Verify** a downloaded ZIP with the attached SHA-256 checksum.\n')
+
+
 def package(manifest, publish_dir, output_dir, tag, repository, changelog=None, image_path=None):
     result = copy.deepcopy(manifest)
     plugin = result[0]
@@ -203,11 +214,7 @@ def package(manifest, publish_dir, output_dir, tag, repository, changelog=None, 
     assets['md5'].write_text(f'{md5}  {archive.name}\n')
     assets['sha256'].write_text(f'{sha256}  {archive.name}\n')
     (output_dir / 'manifest.json').write_text(json.dumps(result, indent=2) + '\n')
-    (output_dir / 'release-notes.md').write_text(
-        f'{release["changelog"]}\n\nRequires Jellyfin {release["targetAbi"]}.\n\n'
-        'The ZIP contains the plugin DLL, meta.json, and card artwork. Copy all three files when installing manually. Verify it with the attached checksum files.\n\n'
-        'The release workflow automatically updates the development installation feed.\n'
-    )
+    (output_dir / 'release-notes.md').write_text(release_notes(release['changelog'], release['targetAbi'], repository))
     return assets
 
 
