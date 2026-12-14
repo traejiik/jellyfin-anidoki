@@ -1698,6 +1698,38 @@ export function startProgressPopup(win = window, doc = document) {
         return wrap;
     }
 
+    function formatTrackerDate(value, locale) {
+        if (typeof value !== 'string' || !/^[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?$/.test(value) || value.startsWith('0000'))
+            return null;
+        if (value.length === 4)
+            return value;
+        const full = value.length === 10;
+        const isoDay = full ? value : value + '-01';
+        const date = new Date(isoDay + 'T00:00:00Z');
+        if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== isoDay)
+            return null;
+        return new Intl.DateTimeFormat(locale, {
+            calendar: 'gregory', timeZone: 'UTC', year: 'numeric', month: full ? 'short' : 'long', ...(full ? { day: 'numeric' } : {})
+        }).format(date);
+    }
+
+    function renderEntryDates(entry) {
+        if (!entry)
+            return null;
+        const dates = node('div', 'doki-editor-dates');
+        for (const [label, value] of [['Started', entry.startedOn], ['Finished', entry.finishedOn]]) {
+            const formatted = formatTrackerDate(value, win.navigator?.language);
+            if (formatted === null)
+                continue;
+            const time = node('time', '', formatted);
+            time.setAttribute('datetime', value);
+            const line = node('div');
+            line.append(node('span', '', label), time);
+            dates.append(line);
+        }
+        return dates.children.length ? dates : null;
+    }
+
     function fieldsRow(info, model, edit, typing) {
         const row = node('div', 'doki-editor-row doki-editor-fields'), disabled = model.locked;
         const select = node('select', 'doki-select');
@@ -1717,7 +1749,15 @@ export function startProgressPopup(win = window, doc = document) {
         select.value = value ?? '';
         select.disabled = disabled;
         select.addEventListener('change', () => edit(drafts => setStatus(info.targets, drafts, select.value), 'status'), { signal });
-        row.append(field('Status', select));
+        const status = field('Status', select);
+        const dates = info.key === 'all' ? null : renderEntryDates(info.targets[0]?.entry);
+        if (dates) {
+            const column = node('div', 'doki-editor-status');
+            column.append(status, dates);
+            row.append(column);
+        } else {
+            row.append(status);
+        }
         const progress = model.fields.progress;
         if (progress) {
             const stepper = node('div', 'doki-stepper');

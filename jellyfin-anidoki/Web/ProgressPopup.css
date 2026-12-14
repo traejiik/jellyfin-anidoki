@@ -247,6 +247,11 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 /* --- Editor rows --- */
 .anidoki .doki-editor-fields { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; }
 .anidoki .doki-editor-field { display: grid; gap: 6px; min-width: 0; }
+.anidoki .doki-editor-fields:has(.doki-editor-dates) { align-items: flex-start; }
+.anidoki .doki-editor-status { display: grid; gap: 8px; min-width: 0; }
+.anidoki .doki-editor-dates { display: grid; gap: 2px; color: var(--doki-muted); font-size: var(--doki-type-caption); }
+.anidoki .doki-editor-dates > div { display: flex; flex-wrap: wrap; column-gap: 6px; }
+.anidoki .doki-editor-dates time { color: var(--doki-text); }
 .anidoki .doki-editor-field-label { color: var(--doki-muted); font-size: var(--doki-type-caption); }
 /* Status is a quiet box beside the numbers: no fill, a faint border that firms up on hover and turns accent on focus. Scoped
    to the editor, since this sheet stays loaded on the settings pages once the popup has opened. */

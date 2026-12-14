@@ -425,7 +425,11 @@ test('sync to tracker saves the draft then reloads', async () => {
         'progress/edit/op-1': () => ++polls < 3 ? { body: { operationId: 'op-1', finished: false, results: [] } }
             : (saved = true, { body: { operationId: 'op-1', finished: true, results: [{ provider: 'AniList', entryId: '1', result: 'Saved', current: null, failure: null }] } }),
         'progress/edit': () => ({ status: 202, body: { operationId: 'op-1' } }),
-        'progress/series/': () => ({ body: seriesView(saved ? { seasons: [{ ...seriesView().seasons[0], trackers: [{ ...seriesView().seasons[0].trackers[0], entries: [entryOf(1, { progress: 4 })] }] }] } : {}) })
+        'progress/series/': () => {
+            const view = seriesView();
+            view.seasons[0].trackers[0].entries = [entryOf(1, { progress: saved ? 4 : 3, startedOn: '2024-05' })];
+            return { body: view };
+        }
     } });
     const popup = await openPopup(env);
     pill(env.doc, 'AniList').click();
@@ -583,12 +587,64 @@ test('polling gives up after a minute', async () => {
     popup.dispose();
 });
 
+const shownDates = doc => [...doc.querySelectorAll('.doki-editor-dates time')]
+    .map(date => [date.getAttribute('datetime'), date.textContent]);
+
+test('dates follow the selected tracker and split entry without an extra series read', async () => {
+    const view = twoTrackers({ firstEpisode: 1, lastEpisode: 3, startedOn: '2024-05', finishedOn: '2024-05-09' }, { startedOn: '2025' });
+    const season = view.seasons[0];
+    season.episodes = [1, 2, 3, 4];
+    season.watched = [1, 2];
+    season.trackers[0].entries.push(entryOf(2, { firstEpisode: 4, lastEpisode: 26, startedOn: '2024-06-01' }));
+    const env = setup({ routes: { 'progress/series/': () => ({ body: view }) } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+
+    assert.deepEqual(shownDates(env.doc), []);
+    pill(env.doc, 'AniList').click();
+    assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
+    const dates = env.doc.querySelector('.doki-editor-dates');
+    assert.equal(dates.parentElement.children[0].querySelector('select').getAttribute('aria-label'), 'Status');
+    assert.deepEqual(dates.children.map(line => line.children[0].textContent), ['Started', 'Finished']);
+
+    env.doc.querySelector('[aria-label="One episode more"]').click();
+    assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
+    env.doc.querySelector('[data-focus-key="tile:Kitsu"]').click();
+    assert.deepEqual(shownDates(env.doc), [['2025', '2025']]);
+    env.doc.querySelector('[data-focus-key="tile:all"]').click();
+    assert.deepEqual(shownDates(env.doc), []);
+    env.doc.querySelector('[data-focus-key="tile:AniList"]').click();
+
+    const list = env.doc.querySelector('.doki-popup-seasons [role=listbox]');
+    list.querySelectorAll('[role=option]')[1].click();
+    assert.deepEqual(shownDates(env.doc), [['2024-06-01', 'Jun 1, 2024']]);
+    assert.equal(gets(env, 'progress/series/').length, 1);
+    popup.dispose();
+});
+
+test('a MAL movie can show just the finish date', async () => {
+    const view = twoTrackers({}, {});
+    view.isMovie = true;
+    view.trackers = [{ ...view.trackers[0], provider: 'Mal' }];
+    view.seasons[0].trackers = [{ ...view.seasons[0].trackers[0], provider: 'Mal',
+        entries: [entryOf(1, { totalEpisodes: 1, lastEpisode: 1, finishedOn: '2024-02-29' })] }];
+    const env = setup({ routes: { 'progress/series/': () => ({ body: view }) } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+
+    pill(env.doc, 'Mal').click();
+    assert.deepEqual(shownDates(env.doc), [['2024-02-29', 'Feb 29, 2024']]);
+    assert.equal(env.doc.querySelector('.doki-editor-dates').children[0].children[0].textContent, 'Finished');
+    popup.dispose();
+});
+
 test('the expanded pill shows the editor and sync buttons with reasons', async () => {
     const env = setup();
     const popup = await openPopup(env);
     pill(env.doc, 'AniList').click();
     await flush();
     const open = env.doc.querySelector('.doki-pill-open');
+    assert.equal(open.querySelector('.doki-editor-dates'), null);
     assert.equal(open.querySelector('[data-focus-key="pill:AniList"]').getAttribute('aria-expanded'), 'true');
     assert.ok(env.doc.activeElement === open.querySelector('[data-focus-key="pill:AniList"]'), 'focus moves to the open pill');
     const up = env.doc.querySelector('.doki-sync-up');
