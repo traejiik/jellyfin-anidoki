@@ -276,7 +276,8 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
             return null;
         bool rewatching = status.IsRewatching || status.Status == Status.Rewatching;
         return new ListState(rewatching ? TrackerStatus.Completed : ToTrackerStatus(status.Status), status.NumEpisodesWatched,
-            rewatching, Capabilities.ReportsRewatchCount ? status.RewatchCount : null, Capabilities.SupportsScore ? status.ScoreRaw : null);
+            rewatching, Capabilities.ReportsRewatchCount ? status.RewatchCount : null, Capabilities.SupportsScore ? status.ScoreRaw : null,
+            status.StartedOn, status.FinishedOn);
     }
 
     private static EntryTitles Titles(Anime anime) => new(anime.Title, anime.AlternativeTitles?.En, anime.AlternativeTitles?.Ja,

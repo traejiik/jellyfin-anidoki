@@ -325,6 +325,38 @@ public class AniList {
 
     private const string EntryWithScore = "{\"data\":{\"Media\":{\"id\":500,\"episodes\":12,\"mediaListEntry\":{\"status\":\"CURRENT\",\"progress\":3,\"repeat\":0,\"score\":SCORE}}}}";
 
+    [TestCase("""{"year":2024}""", """{"year":2024,"month":5}""", "2024", "2024-05")]
+    [TestCase("""{"year":2024,"month":2,"day":29}""", "{}", "2024-02-29", null)]
+    [TestCase("""{"year":2024,"day":9}""", """{"year":2024,"month":2,"day":30}""", null, null)]
+    public async Task ReadEntryPreservesAniListDatePrecision(string start, string finish, string? expectedStart, string? expectedFinish) {
+        var requests = new List<Helpers.SentRequest>();
+        string payload = """{"data":{"Media":{"id":500,"episodes":12,"mediaListEntry":{"status":"CURRENT","progress":3,"startedAt":"""
+            + start + ""","completedAt":""" + finish + "}}}}";
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, payload))));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+
+        var entry = await provider.ReadEntry(new EntryRef(ApiName.AniList, 500, null), default);
+
+        Assert.That(entry?.List?.Progress, Is.EqualTo(3));
+        Assert.That(entry?.List?.StartedOn?.ToIsoString(), Is.EqualTo(expectedStart));
+        Assert.That(entry?.List?.FinishedOn?.ToIsoString(), Is.EqualTo(expectedFinish));
+        string query = Query(requests.Single()).Split("mediaListEntry")[1];
+        Assert.That(query, Does.Contain("startedAt").And.Contain("completedAt"));
+    }
+
+    [TestCase("""{"year":2024,"month":2,"day":29}""", "2024-02-29")]
+    [TestCase("""{"year":2024,"month":2}""", null)]
+    [TestCase("null", null)]
+    [SetCulture("th-TH")]
+    public async Task FilteredListOnlyUsesCompleteFinishDatesForInboundSync(string finish, string? expected) {
+        string payload = """{"data":{"MediaListCollection":{"hasNextChunk":false,"lists":[{"entries":[{"media":{"id":500,"siteUrl":"https://anilist.co/anime/500"},"progress":3,"completedAt":"""
+            + finish + " }]}]}}}";
+        var api = SignedInApi(Helpers.Sequence((HttpStatusCode.OK, payload)));
+        var entries = await new AniListTrackerClient(api).GetAnimeList(Status.Completed, 1);
+
+        Assert.That(entries!.Single().MyListStatus?.FinishDate, Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task TheEntryScoreIsReadOnTheHundredPointScale() {
         var sent = new List<Helpers.SentRequest>();

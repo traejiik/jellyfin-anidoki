@@ -87,7 +87,9 @@ public sealed record EntryViewContract(
     [property: JsonPropertyName("progress")] int? Progress,
     [property: JsonPropertyName("score")] int? Score,
     [property: JsonPropertyName("rewatching")] bool Rewatching,
-    [property: JsonPropertyName("jellyfinProgress")] int JellyfinProgress);
+    [property: JsonPropertyName("jellyfinProgress")] int JellyfinProgress,
+    [property: JsonPropertyName("startedOn")] string? StartedOn = null,
+    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null);
 
 /// <summary>What the popup showed for an entry when the edit was made; the edit is refused if the tracker no longer says this.</summary>
 /// <param name="Status">Null when the entry was not on the list.</param>

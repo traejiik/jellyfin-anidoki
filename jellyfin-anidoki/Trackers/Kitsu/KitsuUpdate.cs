@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.Serialization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using jellyfin_anidoki.Trackers.Mal;
 
@@ -20,9 +21,9 @@ public class KitsuUpdate {
 
         [JsonPropertyName("progressedAt")] public DateTime? ProgressedAt { get; set; }
 
-        [JsonPropertyName("startedAt")] public DateTime? StartedAt { get; set; }
+        [JsonPropertyName("startedAt")] public JsonElement? StartedAt { get; set; }
 
-        [JsonPropertyName("finishedAt")] public DateTime? FinishedAt { get; set; }
+        [JsonPropertyName("finishedAt")] public JsonElement? FinishedAt { get; set; }
 
         /// <summary>The rating, 2–20 (shown as 1–10 in halves); null when unrated.</summary>
         [JsonPropertyName("ratingTwenty")] public int? RatingTwenty { get; set; }

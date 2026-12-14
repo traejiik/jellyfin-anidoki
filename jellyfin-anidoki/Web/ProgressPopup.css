@@ -246,14 +246,19 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 
 /* --- Editor rows --- */
 .anidoki .doki-editor-fields { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; }
+.anidoki .doki-editor-fields:has(.doki-editor-date-value) { align-items: flex-start; }
+.anidoki .doki-editor-field-column { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.anidoki .doki-editor-field-column .doki-stepper { min-height: 40px; }
 .anidoki .doki-editor-field { display: grid; gap: 6px; min-width: 0; }
 .anidoki .doki-editor-field-label { color: var(--doki-muted); font-size: var(--doki-type-caption); }
 /* Status is a quiet box beside the numbers: no fill, a faint border that firms up on hover and turns accent on focus. Scoped
    to the editor, since this sheet stays loaded on the settings pages once the popup has opened. */
-.anidoki .doki-editor-field .doki-select {
-    min-width: 170px; min-height: 40px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--doki-edge) 60%, transparent);
-    border-radius: var(--tjk-radius-md); background: transparent; color: var(--doki-text); cursor: pointer;
+.anidoki .doki-editor-field :is(.doki-select, .doki-editor-date-value) {
+    min-height: 40px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--doki-edge) 60%, transparent);
+    border-radius: var(--tjk-radius-md); background: transparent; color: var(--doki-text);
 }
+.anidoki .doki-editor-field .doki-select { min-width: 170px; cursor: pointer; }
+.anidoki .doki-editor-date-value { display: flex; align-items: center; min-width: 0; }
 .anidoki .doki-editor-field .doki-select:not(:disabled):hover { border-color: var(--doki-edge); }
 .anidoki .doki-editor-field .doki-select:focus { border-color: var(--doki-accent); outline: none; }
 .anidoki .doki-editor-field .doki-select:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: 1px; }

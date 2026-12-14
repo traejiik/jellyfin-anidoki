@@ -402,6 +402,40 @@ public class Kitsu {
         Assert.That(status.ScoreRaw, Is.EqualTo(raw));
     }
 
+    [TestCase("2024-05-09T23:45:00-03:00", "2024-06-01T00:15:00+02:00", "2024-05-09", "2024-06-01")]
+    [TestCase(null, "invalid", null, null)]
+    public async Task ReadEntryKeepsKitsuCalendarDayFromResponse(string? start, string? finish, string? expectedStart, string? expectedFinish) {
+        var requests = new List<Helpers.SentRequest>();
+        string dates = $""" "startedAt":{JsonSerializer.Serialize(start)},"finishedAt":{JsonSerializer.Serialize(finish)}, """;
+        const string ratingKey = "\"ratingTwenty\":";
+        string entryResponse = LibraryEntry("17").Replace(ratingKey, dates + ratingKey, StringComparison.Ordinal);
+        var client = new KitsuTrackerClient(Api(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, """{"data":{"id":"500","attributes":{"canonicalTitle":"Fixture Show","episodeCount":12}}}"""),
+            (HttpStatusCode.OK, """{"data":[]}"""),
+            (HttpStatusCode.OK, entryResponse)), KitsuUser));
+        var provider = new TrackerProvider(ApiName.Kitsu, client, TimeProvider.System);
+
+        var entry = await provider.ReadEntry(new EntryRef(ApiName.Kitsu, 500, null), default);
+
+        Assert.That(entry?.List?.Progress, Is.EqualTo(3));
+        Assert.That(entry?.List?.StartedOn?.ToIsoString(), Is.EqualTo(expectedStart));
+        Assert.That(entry?.List?.FinishedOn?.ToIsoString(), Is.EqualTo(expectedFinish));
+        Assert.That(requests.Select(request => request.Uri?.AbsolutePath), Is.EqualTo(new[] {
+            "/api/edge/anime/500", "/api/edge/anime/500/media-relationships", "/api/edge/library-entries"
+        }));
+    }
+
+    [Test]
+    [SetCulture("th-TH")]
+    public async Task FilteredListKeepsKitsuFinishTimeForInboundSync() {
+        string payload = LibraryEntry("17").Replace("\"ratingTwenty\":", "\"finishedAt\":\"2026-01-03T14:15:16Z\",\"ratingTwenty\":", StringComparison.Ordinal);
+        var client = new KitsuTrackerClient(Api(Helpers.Sequence((HttpStatusCode.OK, payload)), KitsuUser));
+
+        var entries = await client.GetAnimeList(Status.Completed, 1);
+
+        Assert.That(entries!.Single().MyListStatus?.FinishDate, Is.EqualTo("2026-01-03T14:15:16"));
+    }
+
     [Test]
     public async Task AScoreIsSentAsRatingTwenty() {
         var sent = new List<Helpers.SentRequest>();

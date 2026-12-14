@@ -29,7 +29,9 @@ public class ClassConversions {
         if (aniListAnime.MediaListEntry != null) {
             anime.MyListStatus = new MyListStatus {
                 NumEpisodesWatched = aniListAnime.MediaListEntry.Progress,
-                IsRewatching = aniListAnime.MediaListEntry.MediaListStatus == AniListSearch.MediaListStatus.Repeating
+                IsRewatching = aniListAnime.MediaListEntry.MediaListStatus == AniListSearch.MediaListStatus.Repeating,
+                StartedOn = AniListTrackerClient.CalendarDate(aniListAnime.MediaListEntry.StartedAt),
+                FinishedOn = AniListTrackerClient.CalendarDate(aniListAnime.MediaListEntry.CompletedAt)
             };
             anime.MyListStatus.RewatchCount = aniListAnime.MediaListEntry.RepeatCount;
             anime.MyListStatus.ScoreRaw = aniListAnime.MediaListEntry.Score is double score && score > 0

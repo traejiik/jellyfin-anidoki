@@ -154,6 +154,25 @@ public class Mal {
 
     private const string EntryWithScore = "{\"id\":500,\"title\":\"Fixture Show\",\"num_episodes\":12,\"my_list_status\":{\"status\":\"watching\",\"score\":SCORE,\"num_episodes_watched\":3,\"is_rewatching\":false,\"updated_at\":\"2026-01-01T00:00:00Z\"}}";
 
+    [TestCase("2024-05-09", "2024-06-07", "2024-05-09", "2024-06-07")]
+    [TestCase(null, "2024-02-30", null, null)]
+    public async Task ReadEntryUsesMyListDatesRatherThanAiringDates(string? start, string? finish, string? expectedStart, string? expectedFinish) {
+        string payload = $$$"""
+            {"id":500,"title":"Fixture Show","num_episodes":12,"start_date":"2013-01-02","end_date":"2013-03-04",
+             "my_list_status":{"status":"watching","num_episodes_watched":3,"start_date":{{{JsonSerializer.Serialize(start)}}},"finish_date":{{{JsonSerializer.Serialize(finish)}}}}}
+            """;
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, payload))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+
+        var entry = await provider.ReadEntry(new EntryRef(ApiName.Mal, 500, null), default);
+
+        Assert.That(entry?.List?.Progress, Is.EqualTo(3));
+        Assert.That(entry?.List?.StartedOn?.ToIsoString(), Is.EqualTo(expectedStart));
+        Assert.That(entry?.List?.FinishedOn?.ToIsoString(), Is.EqualTo(expectedFinish));
+        Assert.That(requests.Single().Uri?.Query, Does.Contain("my_list_status"));
+    }
+
     private const string SavedStatus = "{\"status\":\"watching\",\"score\":SCORE,\"num_episodes_watched\":5,\"is_rewatching\":false,\"updated_at\":\"2026-01-01T00:00:00Z\"}";
 
     [TestCase("7", 70)]

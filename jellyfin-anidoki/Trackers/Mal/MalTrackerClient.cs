@@ -15,7 +15,7 @@ public sealed class MalTrackerClient(MalApiCalls api) : ITrackerClient, ITracker
     }
 
     public async Task<Anime?> GetAnime(int id, string? alternativeId = null, bool getRelated = false) =>
-        WithScore(await api.GetAnime(id, ["title", "related_anime", "my_list_status", "num_episodes"]));
+        WithListState(await api.GetAnime(id, ["title", "related_anime", "my_list_status", "num_episodes"]));
 
     public Task<Anime?> GetAnime(ArmClient.OfflineDatabaseResponse ids, string title, bool getRelated = false) =>
         Task.FromResult<Anime?>(null);
@@ -30,7 +30,7 @@ public sealed class MalTrackerClient(MalApiCalls api) : ITrackerClient, ITracker
 
     public async Task<List<Anime>?> GetAnimeList(Status status, int? userId = null) {
         var list = await api.GetUserAnimeList(status);
-        return list?.Select(entry => WithScore(entry.Anime)).OfType<Anime>().ToList();
+        return list?.Select(entry => WithListState(entry.Anime)).OfType<Anime>().ToList();
     }
 
     async Task<List<Anime>?> ITrackerLibraryClient.ReadWholeList(CancellationToken cancellationToken) {
@@ -43,16 +43,19 @@ public sealed class MalTrackerClient(MalApiCalls api) : ITrackerClient, ITracker
             if (row.Anime is not { } anime || row.ListStatus == null)
                 return null;
             anime.MyListStatus = row.ListStatus;
-            WithScore(anime);
+            WithListState(anime);
             result.Add(anime);
         }
         return result;
     }
 
-    /// <summary>MAL scores 1–10, with 0 for unrated; the contracts carry 10–100 and null.</summary>
-    private static Anime? WithScore(Anime? anime) {
-        if (anime?.MyListStatus is { } status)
+    /// <summary>Normalizes list dates and scores from the MAL response.</summary>
+    private static Anime? WithListState(Anime? anime) {
+        if (anime?.MyListStatus is { } status) {
             status.ScoreRaw = status.Score is > 0 and <= 10 ? status.Score * 10 : null;
+            status.StartedOn = TrackerDate.ParseIso(status.StartDate);
+            status.FinishedOn = TrackerDate.ParseIso(status.FinishDate);
+        }
         return anime;
     }
 }

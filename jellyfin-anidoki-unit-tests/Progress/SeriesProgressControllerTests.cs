@@ -74,6 +74,19 @@ public class SeriesProgressControllerTests {
     }
 
     [Test]
+    public async Task ReadSeriesReturnsIsoDateFields() {
+        _fixture.Shared(_fixture.Match.Season, Range(1, 4, A));
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 3, false, 0, StartedOn: new TrackerDate(2024, 5, null)));
+
+        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, CancellationToken.None);
+        var series = (SeriesViewContract)((OkObjectResult)result.Result!).Value!;
+        var entry = System.Text.Json.JsonSerializer.SerializeToElement(series.Seasons[0].Trackers.Single().Entries.Single());
+
+        Assert.That(entry.GetProperty("startedOn").GetString(), Is.EqualTo("2024-05"));
+        Assert.That(entry.GetProperty("finishedOn").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+    }
+
+    [Test]
     public async Task MatchRangesKeepTrackerOffsetsAndEpisodeExceptions() {
         _fixture.Match.Catalogue.Add(B, 48);
         _fixture.Personal(_fixture.Match.Season, [Range(1, 4, A, 13)], [SendTo(2, B, 4), Skip(3)]);

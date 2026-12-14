@@ -106,6 +106,9 @@ public sealed class AniListTrackerClient(AniListApiCalls api) : ITrackerClient, 
         return await api.GetWholeAnimeList(user.Id, cancellationToken);
     }
 
+    internal static TrackerDate? CalendarDate(AniListSearch.FuzzyDate? date) =>
+        TrackerDate.FromParts(date?.Year, date?.Month, date?.Day);
+
     /// <summary>The list as read for one status: each entry carries that status, since the list query filters by it.</summary>
     internal static List<Anime> ConvertList(List<AniListMediaList.Entries>? animeList, Status status) {
         var converted = new List<Anime>();
@@ -117,15 +120,14 @@ public sealed class AniListTrackerClient(AniListApiCalls api) : ITrackerClient, 
             int lastIndex = siteUrl.LastIndexOf("/", StringComparison.CurrentCulture);
             if (lastIndex == -1)
                 continue;
-            var finishDate = new DateTime();
-            if (media.CompletedAt is { Year: { }, Month: { }, Day: { } })
-                finishDate = new DateTime(media.CompletedAt.Year.Value, media.CompletedAt.Month.Value, media.CompletedAt.Day.Value);
+            TrackerDate? finishedOn = CalendarDate(media.CompletedAt);
             converted.Add(new Anime {
                 Id = media.Media.Id,
                 Title = media.Media.Title?.English ?? media.Media.Title?.Romaji,
                 MyListStatus = new MyListStatus {
                     Status = status,
-                    FinishDate = finishDate.ToShortDateString(),
+                    FinishedOn = finishedOn,
+                    FinishDate = finishedOn is { Day: not null } ? finishedOn.ToIsoString() : null,
                     NumEpisodesWatched = media.Progress ?? -1
                 }
             });
