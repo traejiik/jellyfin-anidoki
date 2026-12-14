@@ -145,7 +145,7 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
             (int First, int? Last)? span = spans.TryGetValue(target.Entry, out var found) ? found : null;
             return new EntryViewContract(target.Entry.Id, target.Entry.AlternativeId, state?.Titles?.Main ?? target.Title, state?.TotalEpisodes ?? 0,
                 span?.First, span?.Last, state?.List?.Status, state?.List?.Progress, state?.List?.Score, state?.List?.Rewatching == true,
-                reached.GetValueOrDefault(target.Entry));
+                reached.GetValueOrDefault(target.Entry), state?.List?.StartedOn?.ToIsoString(), state?.List?.FinishedOn?.ToIsoString());
         }).ToList();
     }
 
