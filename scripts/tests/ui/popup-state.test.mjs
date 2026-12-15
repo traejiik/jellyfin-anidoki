@@ -245,7 +245,7 @@ test('mixed note names one differing field', () => {
     assert.equal(editorModel(pair({}, { status: 'Completed' }), {}, { all: true }).mixedNote,
         'The trackers differ in status: AniList - Watching, Kitsu - Completed');
     assert.equal(editorModel(pair({ progress: 5 }, { progress: 8 }), {}, { all: true }).mixedNote,
-        'The trackers differ in watch progress: AniList - 5 of 12, Kitsu - 8 of 12');
+        'The trackers differ in Episode Progress: AniList - 5 of 12, Kitsu - 8 of 12');
     assert.equal(editorModel(pair({ score: 70 }, { score: 80 }), {}, { all: true }).mixedNote,
         'The trackers differ in rating: AniList - 7/10, Kitsu - 8/10');
     assert.equal(editorModel(pair(), {}, { all: true }).mixedNote, '');
@@ -253,7 +253,7 @@ test('mixed note names one differing field', () => {
 
 test('mixed note lists several fields', () => {
     assert.equal(editorModel(pair({ score: 70 }, { status: 'Completed', progress: 8, score: 80 }), {}, { all: true }).mixedNote,
-        'The trackers differ in status, watch progress and rating');
+        'The trackers differ in status, Episode Progress and rating');
 });
 
 test('all trackers hides rating when scales differ', () => {
@@ -288,14 +288,64 @@ test('mixed status edits set every tracker', () => {
     assert.deepEqual(setStatus(targets, {}, 'Mixed'), {});
 });
 
-test('a rewatching entry is read-only', () => {
-    const targets = one({ rewatching: true });
+test('Rewatching is the status and the ordinary fields work in the individual panel', () => {
+    const targets = one({ status: 'Completed', rewatching: true, rewatchCount: 0 });
     const model = editorModel(targets, {}, { all: false });
-    assert.equal(model.readOnly, true);
-    assert.equal(model.readOnlyReason, 'This entry is being rewatched. Change it on AniList for now');
-    assert.deepEqual(setProgress(targets, {}, 5), {});
-    assert.deepEqual(setStatus(targets, {}, 'Dropped'), {});
-    assert.deepEqual(setScore(targets, {}, 8), {});
+    assert.equal(model.fields.status.value, 'Rewatching');
+    assert.equal(model.fields.rewatchCount, 0);
+    assert.equal(pillSummary(targets[0]).status, 'Rewatching');
+    const changed = setProgress(targets, {}, 5);
+    assert.equal(planSyncUp(targets, changed, { itemId: 'series' }).edit.edits[0].rewatch, 'continue');
+    assert.deepEqual(setProgress(targets, changed, 3), {});
+    assert.deepEqual(setProgress(targets, {}, 5, { all: true }), {});
+    assert.equal(editorModel(targets, {}, { all: true }).readOnly, true);
+    assert.equal(setScore(targets, {}, 8).AniList.score, 80);
+});
+
+test('status changes send the right rewatch action across the three trackers', () => {
+    for (const provider of ['AniList', 'Kitsu', 'Mal']) {
+        for (const [status, active, expected, episode] of [['Rewatching', false, 'start', 0], ['Completed', true, 'finish', 12], ['OnHold', true, 'stop', 5]]) {
+            const targets = one({ status: 'Completed', rewatching: active, progress: active ? 5 : 12, alternativeId: 'target-slug' }, 'Point10Decimal', provider);
+            const draft = setStatus(targets, {}, status);
+            const plan = planSyncUp(targets, draft, { isMovie: true, itemId: 'movie' });
+            assert.deepEqual(plan.syncs, []);
+            const [request] = plan.edit.edits;
+            assert.equal(request.alternativeId, 'target-slug');
+            assert.equal(request.rewatch, expected);
+            assert.equal(request.progress, episode);
+            assert.deepEqual(planSyncUp(targets, draft, { all: true, itemId: 'series' }), { edit: null, syncs: [] });
+        }
+    }
+});
+
+test('the last episode stages completion with an editable count and keeps other edits', () => {
+    const targets = one({ status: 'Completed', rewatching: true, rewatchCount: 3 });
+    const rating = setScore(targets, {}, 8);
+    const complete = setProgress(targets, rating, 12);
+    const model = editorModel(targets, complete, { all: false });
+    assert.equal(model.fields.status.value, 'Completed');
+    assert.equal(model.fields.rewatchCount, 4);
+    const backedDown = editorModel(targets, setProgress(targets, complete, 11), { all: false });
+    assert.equal(backedDown.fields.status.value, 'Rewatching');
+    assert.equal(backedDown.fields.rewatchCount, 3);
+    const adjusted = state.setRewatchCount(targets[0], complete, 2);
+    const [request] = planSyncUp(targets, adjusted, { itemId: 'series' }).edit.edits;
+    assert.equal(request.rewatchCount, 2);
+    assert.equal(request.score, 80);
+    assert.ok(editorModel(one({ status: 'Completed', rewatchCount: 0 }, 'Point10', 'Mal'), {}, { all: false }).fields.rewatchCount === null);
+});
+
+test('stale rewatches can only load tracker state and unconfirmed writes discard the staged action', () => {
+    const [target] = one({ status: 'Completed', rewatching: true, rewatchCount: 0 });
+    const drafts = setStatus([target], {}, 'Completed');
+    const current = { status: 'Completed', progress: 12, rewatching: false, rewatchCount: 1 };
+    const stale = state.applyEditResults(drafts, [{ provider: 'AniList', result: 'Stale', current }], { AniList: target });
+    assert.deepEqual(stale.cards[0].actions.map(action => action.id), ['load']);
+    assert.match(stale.cards[0].body, /Rewatch count: 1/);
+    assert.equal(state.forceDraft(drafts, 'AniList', current), drafts);
+    const partial = state.applyEditResults(drafts, [{ provider: 'AniList', result: 'Unconfirmed' }], { AniList: target });
+    assert.deepEqual(partial.drafts, {});
+    assert.equal(partial.cards[0].kind, 'unconfirmed');
 });
 
 test('sync buttons', () => {

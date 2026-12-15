@@ -115,7 +115,7 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
     public async Task<WriteReceipt?> Apply(EntryState current, EntryChange change, CancellationToken cancellationToken) {
         CheckScoreChange(change);
         if (change.DateEdit is { } dateEdit &&
-            (!Capabilities.SupportsDates || change.Rewatch != RewatchTransition.None
+            (!Capabilities.SupportsDates
                 || dateEdit.ClearStartedOn && (!Capabilities.CanClearStartedOn || dateEdit.StartedOn.HasValue)
                 || dateEdit.ClearFinishedOn && (!Capabilities.CanClearFinishedOn || dateEdit.FinishedOn.HasValue)))
             throw new ArgumentException("The tracker does not support this date change", nameof(change));
@@ -202,8 +202,6 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
             throw new ArgumentException("A change cannot both set and clear the score", nameof(change));
         if (!Capabilities.SupportsScore)
             throw new ArgumentException($"{name} has no list score", nameof(change));
-        if (change.Rewatch != RewatchTransition.None)
-            throw new ArgumentException("A score change cannot be part of a rewatch", nameof(change));
         if (change.Score is < 1 or > 100)
             throw new ArgumentOutOfRangeException(nameof(change), change.Score, "A score is 1–100");
     }
@@ -212,9 +210,11 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         if (change.Rewatch != RewatchTransition.None) {
             if (!Capabilities.SupportsRewatch)
                 throw new ArgumentException($"{name} does not support rewatching", nameof(change));
-            if (change.Status != TrackerStatus.Completed)
+            if (change.Status != TrackerStatus.Completed && change.Rewatch != RewatchTransition.Stop)
                 throw new ArgumentException("A rewatch change must target Completed", nameof(change));
         }
+        if (change.RewatchCount is < 0 || change.RewatchCount.HasValue && !Capabilities.ReportsRewatchCount)
+            throw new ArgumentException("The tracker does not accept a rewatch count", nameof(change));
         cancellationToken.ThrowIfCancellationRequested();
         // Status-only providers ignore progress; their status write has always sent 1.
         int progress = Capabilities.TracksProgress ? change.Progress : 1;
@@ -223,50 +223,70 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
                 switch (name) {
                     case ApiName.AniList:
                         // AniList does not accept rewatching and progress in one call.
-                        var first = await Write(current, progress, Status.Completed, true, null, change, cancellationToken);
+                        var first = await Write(current, progress, Status.Completed, true, null,
+                            change with { Score = null, ClearScore = false, DateEdit = null }, cancellationToken);
                         if (first == null)
                             return null;
-                        var second = await Write(current, progress, Status.Completed, true, null, change, cancellationToken);
+                        var second = await Write(current, progress, Status.Completed, true, change.RewatchCount, change, cancellationToken);
                         return second ?? first with { Complete = false };
                     case ApiName.Kitsu:
-                        return await Write(current, progress, Status.Rewatching, true, null, change, cancellationToken);
+                        return await Write(current, progress, Status.Rewatching, true, change.RewatchCount, change, cancellationToken);
                     case ApiName.Shikimori:
-                        return await Write(current, progress, Status.Rewatching, null, null, change, cancellationToken);
+                        return await Write(current, progress, Status.Rewatching, null, change.RewatchCount, change, cancellationToken);
                     default:
-                        return await Write(current, progress, Status.Completed, true, null, change, cancellationToken);
+                        return await Write(current, progress, Status.Completed, true, change.RewatchCount, change, cancellationToken);
                 }
             case RewatchTransition.Continue:
                 return name switch {
-                    ApiName.Mal => await Write(current, progress, Status.Completed, true, null, change, cancellationToken),
+                    ApiName.Mal => await Write(current, progress, Status.Completed, true, change.RewatchCount, change, cancellationToken),
                     // Kitsu keeps reconsuming set on the entry; progress alone continues the rewatch.
-                    ApiName.Kitsu => await Write(current, progress, Status.Watching, null, null, change, cancellationToken),
-                    _ => await Write(current, progress, Status.Rewatching, null, null, change, cancellationToken)
+                    ApiName.Kitsu => await Write(current, progress, Status.Watching, null, change.RewatchCount, change, cancellationToken),
+                    _ => await Write(current, progress, Status.Rewatching, null, change.RewatchCount, change, cancellationToken)
                 };
             case RewatchTransition.Finish:
-                int? count = current.List?.RewatchCount;
+                int? count = change.RewatchCount ?? current.List?.RewatchCount + 1;
                 if (count != null)
-                    return await Write(current, progress, Status.Completed, false, count + 1, change, cancellationToken);
+                    return await Write(current, progress, Status.Completed, false, count, change, cancellationToken);
                 // MAL's reads carry no count, so finish first and count from the receipt.
                 var finished = await Write(current, progress, Status.Completed, false, null, change, cancellationToken);
                 if (finished?.RewatchCount == null)
                     return finished == null ? null : finished with { Complete = false };
-                var counted = await Write(current, progress, Status.Completed, false, finished.RewatchCount + 1, change, cancellationToken);
-                return counted ?? finished with { Complete = false };
+                int nextCount = finished.RewatchCount.Value + 1;
+                var counted = await Write(current, progress, Status.Completed, false, nextCount,
+                    change with { Score = null, ClearScore = false, DateEdit = null }, cancellationToken);
+                return counted?.RewatchCount == nextCount
+                    ? counted with { Complete = counted.Complete && finished.Complete, Score = finished.Score }
+                    : (counted ?? finished) with { Complete = false };
+            case RewatchTransition.Stop:
+                Status nextStatus = ToClientStatus(change.Status);
+                if (name != ApiName.AniList)
+                    return await Write(current, progress, nextStatus, false, change.RewatchCount, change, cancellationToken);
+                // AniList counts REPEATING -> COMPLETED unless the write supplies the existing repeat count.
+                if ((change.RewatchCount ?? current.List?.RewatchCount) is not int repeat)
+                    return null;
+                var stopped = await Write(current, progress, nextStatus, false, repeat, change, cancellationToken);
+                if (stopped?.RewatchCount is not int reported || reported == repeat || stopped.Rewatching != false)
+                    return stopped;
+                // Once AniList reports Completed, correcting an implicit increment no longer crosses the rewatch transition.
+                var corrected = await Write(current, progress, nextStatus, false, repeat,
+                    change with { Score = null, ClearScore = false, DateEdit = null }, cancellationToken);
+                return corrected?.RewatchCount == repeat
+                    ? corrected with { Complete = corrected.Complete && stopped.Complete, Score = stopped.Score }
+                    : (corrected ?? stopped) with { Complete = false };
             default:
                 // Completing an entry already on the list clears any rewatch flag the provider kept, as the sync always has.
                 bool? cleared = change.Status == TrackerStatus.Completed && current.List != null && Capabilities.TracksProgress ? false : null;
-                return await Write(current, progress, ToClientStatus(change.Status), cleared, null, change, cancellationToken, withScore: true);
+                return await Write(current, progress, ToClientStatus(change.Status), cleared, change.RewatchCount, change, cancellationToken);
         }
     }
 
-    /// <param name="withScore">Send the change's score or clear with this call; only a plain change carries one (see <see cref="CheckScoreChange"/>).</param>
     private async Task<WriteReceipt?> Write(EntryState current, int progress, Status status, bool? rewatching, int? rewatchCount,
-        EntryChange change, CancellationToken cancellationToken, bool withScore = false) {
+        EntryChange change, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
         EntryRef entry = current.Entry;
         bool? isShow = entry.Lookup == null ? null : entry.Lookup.Kind == MediaKind.Series;
-        int? scoreRaw = withScore ? change.Score : null;
-        bool clearScore = withScore && change.ClearScore;
+        int? scoreRaw = change.Score;
+        bool clearScore = change.ClearScore;
         UpdateAnimeStatusResponse? response = await client.UpdateAnime(entry.Id, progress, status, rewatching, rewatchCount,
             change.StartDate, change.EndDate, entry.AlternativeId, entry.Lookup == null ? null : ToClientIds(entry.Lookup.Ids), isShow,
             scoreRaw, clearScore, change.DateEdit);

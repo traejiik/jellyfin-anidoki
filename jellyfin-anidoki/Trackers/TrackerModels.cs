@@ -14,7 +14,7 @@ public enum MediaKind { Series, Movie }
 
 public enum RelationKind { Sequel, Prequel, SideStory, AlternativeVersion, AlternativeSetting, Other }
 
-public enum RewatchTransition { None, Start, Continue, Finish }
+public enum RewatchTransition { None, Start, Continue, Finish, Stop }
 
 /// <summary>Tracker IDs resolved for one Jellyfin item.</summary>
 public sealed record ResolvedIds(int? AniList, int? Mal, int? Kitsu, int? AniDb);
@@ -48,13 +48,14 @@ public sealed record EntryCandidate(EntryRef Entry, EntryTitles Titles, int Tota
 public sealed record EntryRelation(RelationKind Kind, EntryRef Entry, string? Title = null, string? CoverUrl = null, int? MalId = null);
 
 /// <summary>
-/// What should be true after a write. A rewatch change (<see cref="Rewatch"/> other than None) must target
-/// <see cref="TrackerStatus.Completed"/>: Start and Continue leave a rewatch in progress at <see cref="Progress"/>,
-/// Finish completes it and counts it once. <see cref="Score"/> (1–100) sets the list score and <see cref="ClearScore"/>
+/// What should be true after a write. Start and Continue leave a rewatch in progress at
+/// <see cref="Progress"/>. Finish completes it and counts it once by default. Stop clears the flag
+/// and applies the selected status. <see cref="RewatchCount"/> overrides the resulting count when supplied. <see cref="Score"/> (1–100) sets the list score and <see cref="ClearScore"/>
 /// removes it; with neither, the score is left as it is and no score is sent.
 /// </summary>
 public sealed record EntryChange(int Progress, TrackerStatus Status, RewatchTransition Rewatch = RewatchTransition.None,
-    DateTime? StartDate = null, DateTime? EndDate = null, int? Score = null, bool ClearScore = false, TrackerDateEdit? DateEdit = null);
+    DateTime? StartDate = null, DateTime? EndDate = null, int? Score = null, bool ClearScore = false, TrackerDateEdit? DateEdit = null,
+    int? RewatchCount = null);
 
 public sealed record TrackerDateEdit(DateOnly? StartedOn = null, DateOnly? FinishedOn = null,
     bool ClearStartedOn = false, bool ClearFinishedOn = false);

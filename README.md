@@ -40,7 +40,7 @@ Upgrading from 1.x? See [Upgrading](docs/guide.md#upgrading).
 
 - **Trackers:** MyAnimeList, AniList, Kitsu (beta), Annict (limited), Shikimori and Simkl.
 - **Automatic sync:** trackers update when you [actually watch](docs/guide.md#what-counts-as-watched) an episode or movie, on player exit or at a completion percentage you choose.
-- **[Progress popup](docs/guide.md#progress-popup):** see and edit each tracker's status, progress and rating from any series, season or episode page.
+- **[Progress popup](docs/guide.md#progress-popup):** see and edit each tracker's status, episode progress, and rating from any series, season or episode page.
 - **[Manual sync](docs/guide.md#manual-sync):** sync either way, previewing and picking the changes first.
 - **[Matches](docs/guide.md#matches):** shared and personal corrections when a tracker splits a season.
 - **[Notifications](docs/guide.md#playback-update-notifications):** toasts with Undo and Edit progress, [watched-mark confirmations](docs/guide.md#manual-watched-confirmations) and optional [Discord posts](docs/guide.md#discord-notifications).

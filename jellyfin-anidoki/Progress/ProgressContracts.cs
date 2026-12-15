@@ -92,7 +92,8 @@ public sealed record EntryViewContract(
     [property: JsonPropertyName("rewatching")] bool Rewatching,
     [property: JsonPropertyName("jellyfinProgress")] int JellyfinProgress,
     [property: JsonPropertyName("startedOn")] string? StartedOn = null,
-    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null);
+    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
+    [property: JsonPropertyName("rewatchCount")] int? RewatchCount = null);
 
 /// <summary>What the popup showed for an entry when the edit was made; the edit is refused if the tracker no longer says this.</summary>
 /// <param name="Status">Null when the entry was not on the list.</param>
@@ -102,7 +103,9 @@ public sealed record ShownStateContract(
     [property: JsonPropertyName("score")] int? Score,
     [property: JsonPropertyName("startedOn")] string? StartedOn = null,
     [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
-    [property: JsonPropertyName("datesKnown")] bool DatesKnown = false);
+    [property: JsonPropertyName("datesKnown")] bool DatesKnown = false,
+    [property: JsonPropertyName("rewatching")] bool Rewatching = false,
+    [property: JsonPropertyName("rewatchCount")] int? RewatchCount = null);
 
 /// <summary>One entry's requested state on one tracker.</summary>
 /// <param name="Score">Raw 1–100; null leaves the score as it is. Dropped for a tracker without scores.</param>
@@ -119,7 +122,9 @@ public sealed record EntryEditContract(
     [property: JsonPropertyName("startedOn")] string? StartedOn = null,
     [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
     [property: JsonPropertyName("clearStartedOn")] bool ClearStartedOn = false,
-    [property: JsonPropertyName("clearFinishedOn")] bool ClearFinishedOn = false);
+    [property: JsonPropertyName("clearFinishedOn")] bool ClearFinishedOn = false,
+    [property: JsonPropertyName("rewatch")] string? Rewatch = null,
+    [property: JsonPropertyName("rewatchCount")] int? RewatchCount = null);
 
 /// <param name="ItemId">The series, season, episode or movie the popup is showing.</param>
 public sealed record EditRequest(
