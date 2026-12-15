@@ -605,7 +605,7 @@ test('dates follow the selected tracker and split entry without an extra series 
     assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
     const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
     assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
-        [['Status', 'Started'], ['Episodes watched', 'Finished']]);
+        [['Status', 'Started'], ['Episode Progress', 'Finished']]);
 
     env.doc.querySelector('[aria-label="One episode more"]').click();
     assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
@@ -635,7 +635,7 @@ test('date editor keeps its columns, preserves a partial date and stages an expl
     pill(env.doc, 'AniList').click();
     const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
     assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
-        [['Status', 'Started'], ['Episodes watched', 'Finished']]);
+        [['Status', 'Started'], ['Episode Progress', 'Finished']]);
     assert.equal(env.doc.querySelector('[aria-label="Replace started date, currently May 2024"]').textContent, 'May 2024');
     assert.equal(env.doc.querySelector('[aria-label="Finished"]').value, '2024-06-07');
 
@@ -651,6 +651,51 @@ test('date editor keeps its columns, preserves a partial date and stages an expl
     assert.equal(post.body.edits[0].shown.startedOn, '2024-05');
     assert.equal(Object.hasOwn(post.body.edits[0], 'startedOn'), false);
     assert.equal(Object.hasOwn(post.body.edits[0], 'finishedOn'), false);
+    popup.dispose();
+});
+
+test('a rewatch is staged in its tracker panel and an unconfirmed start refreshes without a second save', async () => {
+    const view = twoTrackers({ status: 'Completed', progress: 26, rewatchCount: 0, startedOn: '2024-05', finishedOn: '2024-06-07' }, {});
+    Object.assign(view.trackers[0], { supportsDates: true, canClearStartedOn: true, canClearFinishedOn: true });
+    const refreshed = structuredClone(view);
+    Object.assign(refreshed.seasons[0].trackers[0].entries[0], { rewatching: true, progress: 1 });
+    let submitted = false;
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: submitted ? refreshed : view }),
+        'progress/edit/rewatch': () => ({ body: { operationId: 'rewatch', finished: true, results: [{ provider: 'AniList', result: 'Unconfirmed' }] } }),
+        'progress/edit': () => {
+            submitted = true;
+            return { status: 202, body: { operationId: 'rewatch' } };
+        }
+    } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    assert.ok(env.doc.querySelector('[aria-label="Total rewatches: 0, type a value"]'));
+    const status = env.doc.querySelector('[aria-label="Status"]');
+    status.value = 'Rewatching';
+    status.dispatchEvent(new Event('change'));
+    assert.equal(env.doc.querySelector('[aria-label="Status"]').value, 'Rewatching');
+    assert.equal(env.doc.querySelector('.doki-rewatch-action'), null);
+    const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
+    assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
+        [['Status', 'Started'], ['Episode Progress', 'Finished'], ['Rating', 'Total rewatches']]);
+    assert.equal(env.doc.querySelector('[aria-label="Status"]').disabled, false);
+    assert.equal(env.doc.querySelector('.doki-range').getAttribute('aria-label'), 'Episode Progress');
+    assert.ok(env.doc.querySelector('[aria-label="Clear finished date"]'));
+
+    const sync = env.doc.querySelector('.doki-sync-up');
+    sync.click();
+    sync.click();
+    await flush();
+    await env.win.advance(1000);
+    const [post] = posts(env, 'progress/edit');
+    assert.equal(posts(env, 'progress/edit').length, 1);
+    assert.equal(post.body.edits[0].rewatch, 'start');
+    assert.equal(post.body.edits[0].progress, 0);
+    assert.match(env.doc.querySelector('.doki-card-heading').textContent, /didn't confirm/);
+    assert.equal(env.doc.querySelector('[aria-label="Status"]').value, 'Rewatching');
+    assert.equal(env.doc.querySelector('[aria-label="Undo unsaved changes"]').parentElement.hidden, true);
     popup.dispose();
 });
 
@@ -799,7 +844,7 @@ test('clicking the episode count types a value: Enter keeps it and Escape puts t
     await flush();
     const count = env.doc.querySelector('[data-focus-key="progress"]');
     assert.equal(count.querySelector('strong').textContent, '3');
-    assert.equal(count.getAttribute('aria-label'), 'Episodes watched: 3 of 26, type a value');
+    assert.equal(count.getAttribute('aria-label'), 'Episode Progress: 3 of 26, type a value');
     count.click();
     await flush();
     let box = env.doc.querySelector('[data-focus-key="progress-edit"]');

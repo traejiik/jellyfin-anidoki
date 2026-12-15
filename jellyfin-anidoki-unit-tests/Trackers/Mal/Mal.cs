@@ -224,6 +224,46 @@ public class Mal {
         Assert.That(requests.Last().Method, Is.EqualTo(HttpMethod.Get));
     }
 
+    [TestCase(RewatchTransition.Start, 1, true)]
+    [TestCase(RewatchTransition.Continue, 3, true)]
+    [TestCase(RewatchTransition.Stop, 12, false)]
+    public async Task MalRewatchWritesSendTheFlagWithoutChangingTheCount(RewatchTransition action, int progress, bool active) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, MalRewatchReceipt(2)))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, action != RewatchTransition.Start, null), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(progress, TrackerStatus.Completed, action), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        Assert.That(requests.Single().Body, Does.Contain("status=completed").And.Contain($"num_watched_episodes={progress}")
+            .And.Contain($"is_rewatching={active}").IgnoreCase.And.Not.Contain("num_times_rewatched")
+            .And.Not.Contain("start_date").And.Not.Contain("finish_date").And.Not.Contain("score"));
+    }
+
+    [TestCase(3, true)]
+    [TestCase(2, false)]
+    [TestCase(null, false)]
+    public async Task MalFinishIncrementsTheCountFromTheFirstWrite(int? acknowledgedCount, bool confirmed) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, MalRewatchReceipt(2)),
+            (HttpStatusCode.OK, acknowledgedCount is int count ? MalRewatchReceipt(count) : "{}"))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, true, null), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(12, TrackerStatus.Completed, RewatchTransition.Finish), default);
+
+        Assert.That(receipt?.Complete, Is.EqualTo(confirmed));
+        Assert.That(requests, Has.Count.EqualTo(2));
+        Assert.That(requests[0].Body, Does.Contain("is_rewatching=false").And.Not.Contain("num_times_rewatched"));
+        Assert.That(requests[1].Body, Does.Contain("num_times_rewatched=3"));
+    }
+
+    private static string MalRewatchReceipt(int count) =>
+        $$$"""{"status":"completed","num_episodes_watched":12,"is_rewatching":false,"num_times_rewatched":{{{count}}}}""";
+
     [Test]
     public void MalClearIsRefusedUntilVerified() {
         var requests = new List<Helpers.SentRequest>();

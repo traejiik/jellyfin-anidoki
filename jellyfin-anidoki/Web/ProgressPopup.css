@@ -259,7 +259,9 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-editor-fields { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; }
 .anidoki .doki-editor-fields:has(.doki-editor-date-value) { align-items: flex-start; }
 .anidoki .doki-editor-field-column { display: grid; align-content: start; gap: 14px; min-width: 0; }
-.anidoki .doki-editor-field-column .doki-stepper { min-height: 40px; }
+.anidoki .doki-editor-field-column .doki-editor-field > :is(.doki-stepper, .doki-step-value, .doki-rating-choices) {
+    min-height: 40px; align-items: center;
+}
 .anidoki .doki-editor-field { display: grid; gap: 6px; min-width: 0; }
 .anidoki .doki-editor-field-label { color: var(--doki-muted); font-size: var(--doki-type-caption); }
 /* Status is a quiet box beside the numbers: no fill, a faint border that firms up on hover and turns accent on focus. Scoped
@@ -281,7 +283,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 .anidoki .doki-editor-date-replace { cursor: pointer; text-align: start; }
 .anidoki .doki-date-clear { color: var(--doki-muted); }
 .anidoki .doki-date-clear .doki-popup-inset-icon { width: 12px; height: 12px; }
-.anidoki .doki-date-clear:hover { color: var(--doki-text); background: var(--doki-pill); }
+.anidoki .doki-date-clear:hover { color: var(--doki-accent); }
 @supports selector(input::-webkit-calendar-picker-indicator) {
     .anidoki .doki-editor-date-controls input { position: relative; padding-inline-end: 19px; }
     .anidoki .doki-editor-date-controls input::-webkit-datetime-edit { padding: 0; }

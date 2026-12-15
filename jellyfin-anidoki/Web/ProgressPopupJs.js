@@ -3,7 +3,7 @@ import { providerName } from './outcome-lines.js';
 import { createPopupLibrary } from './popup-library.js';
 import {
     buildRows, defaultRow, rowTargets, editableTargets, savedState, pillSummary, allSummary, seasonName, airedLabel, seriesStatusLabel, entryUrl, faceNames, editorModel,
-    setProgress, setStatus, setScore, setDate, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
+    episodeProgressLabel, setProgress, setStatus, setScore, setDate, setRewatchCount, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
     syncTone, listed
 } from './popup-state.js';
 
@@ -1662,21 +1662,23 @@ export function startProgressPopup(win = window, doc = document) {
     function typedNumber(typing, field, { shown, value, label, total, disabled, min, max, step, commit }) {
         const wrap = node('span', 'doki-step-value');
         wrap.setAttribute('aria-live', 'polite');
-        const after = node('span', 'doki-step-total', ` / ${total}`);
+        const after = total == null ? null : node('span', 'doki-step-total', ` / ${total}`);
         if (typing.field !== field) {
-            const show = button('doki-number', null, `${label}: ${shown} of ${total}, type a value`);
+            const show = button('doki-number', null, total == null ? `${label}: ${shown}, type a value` : `${label}: ${shown} of ${total}, type a value`);
             show.dataset.focusKey = field;
             show.disabled = disabled;
             show.append(node('strong', '', shown));
             fitNumber(show, shown);
             show.addEventListener('click', () => typing.start(field), { signal });
-            wrap.append(show, after);
+            wrap.append(show);
+            if (after)
+                wrap.append(after);
             return wrap;
         }
         const input = node('input', 'doki-number-input');
         input.type = 'number';
         input.dataset.focusKey = `${field}-edit`;
-        input.setAttribute('aria-label', `${label} out of ${total}`);
+        input.setAttribute('aria-label', total == null ? label : `${label} out of ${total}`);
         input.inputMode = step < 1 ? 'decimal' : 'numeric';
         input.min = String(min);
         if (max !== null)
@@ -1712,7 +1714,9 @@ export function startProgressPopup(win = window, doc = document) {
             }
         }, { signal });
         input.addEventListener('blur', () => finish(true), { signal });
-        wrap.append(input, after);
+        wrap.append(input);
+        if (after)
+            wrap.append(after);
         return wrap;
     }
 
@@ -1845,7 +1849,7 @@ export function startProgressPopup(win = window, doc = document) {
         }
         select.value = value ?? '';
         select.disabled = disabled;
-        select.addEventListener('change', () => edit(drafts => setStatus(info.targets, drafts, select.value), 'status'), { signal });
+        select.addEventListener('change', () => edit(drafts => setStatus(info.targets, drafts, select.value, { all: info.key === 'all' }), 'status'), { signal });
         const target = info.key === 'all' ? null : info.targets[0];
         const started = trackerDateField(target, draft, 'Started', 'startedOn', disabled, edit, typing);
         const finished = trackerDateField(target, draft, 'Finished', 'finishedOn', disabled, edit, typing);
@@ -1858,27 +1862,40 @@ export function startProgressPopup(win = window, doc = document) {
             plus.dataset.focusKey = 'plus';
             minus.dataset.icon = 'minus';
             plus.dataset.icon = 'plus';
-            minus.disabled = disabled || progress.value <= 0;
-            plus.disabled = disabled || (progress.max !== null && progress.value >= progress.max);
-            minus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value - 1), progress.value - 1 > 0 ? 'minus' : 'plus'), { signal });
-            plus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value + 1), progress.max !== null && progress.value + 1 >= progress.max ? 'minus' : 'plus'), { signal });
+            const min = 0;
+            const changeProgress = value => drafts => setProgress(info.targets, drafts, value, { all: info.key === 'all' });
+            minus.disabled = model.locked || progress.value <= min;
+            plus.disabled = model.locked || (progress.max !== null && progress.value >= progress.max);
+            minus.addEventListener('click', () => edit(changeProgress(progress.value - 1), progress.value - 1 > min ? 'minus' : 'plus'), { signal });
+            plus.addEventListener('click', () => edit(changeProgress(progress.value + 1), progress.max !== null && progress.value + 1 >= progress.max ? 'minus' : 'plus'), { signal });
             const count = typedNumber(typing, 'progress', {
-                shown: `${progress.value}`, value: progress.value, label: 'Episodes watched', total: progress.max ?? '?', disabled,
-                min: 0, max: progress.max, step: 1,
+                shown: `${progress.value}`, value: progress.value, label: episodeProgressLabel, total: progress.max ?? '?', disabled: model.locked,
+                min, max: progress.max, step: 1,
                 commit: text => {
                     const typed = text === '' ? NaN : Number(text);
                     return Number.isFinite(typed) && Math.round(typed) !== progress.value
-                        ? drafts => setProgress(info.targets, drafts, typed) : null;
+                        ? changeProgress(typed) : null;
                 }
             });
             stepper.append(minus, count, plus);
-            row.append(fieldColumn(field('Episodes watched', stepper), finished));
+            row.append(fieldColumn(field(episodeProgressLabel, stepper), finished));
         } else if (finished) {
             row.append(finished);
         }
-        const rating = model.fields.rating;
-        if (rating)
-            row.append(field('Rating', ratingControl(info, rating, disabled, edit, typing)));
+        const rating = model.fields.rating, totalRewatches = model.fields.rewatchCount;
+        const ratingField = rating ? field('Rating', ratingControl(info, rating, disabled, edit, typing)) : null;
+        const countField = totalRewatches == null ? null : field('Total rewatches', typedNumber(typing, 'rewatch-count', {
+            shown: String(totalRewatches), value: totalRewatches, label: 'Total rewatches', disabled, min: 0, max: 2147483647, step: 1,
+            commit: text => {
+                const value = Number(text);
+                return text && Number.isInteger(value) && value >= 0 && value <= 2147483647 && value !== totalRewatches
+                    ? drafts => setRewatchCount(target, drafts, value) : null;
+            }
+        }));
+        if (ratingField)
+            row.append(fieldColumn(ratingField, countField));
+        else if (countField)
+            row.append(countField);
         return row;
     }
 
@@ -1932,11 +1949,11 @@ export function startProgressPopup(win = window, doc = document) {
         range.step = '1';
         range.value = String(progress.value);
         range.disabled = model.locked;
-        range.setAttribute('aria-label', 'Episodes watched');
+        range.setAttribute('aria-label', episodeProgressLabel);
         const updateFill = () => range.style.setProperty('--doki-progress', String(percent(Number(range.value), progress.max) / 100));
         updateFill();
         range.addEventListener('input', updateFill, { signal });
-        range.addEventListener('change', () => edit(drafts => setProgress(info.targets, drafts, Number(range.value)), 'bar'), { signal });
+        range.addEventListener('change', () => edit(drafts => setProgress(info.targets, drafts, Number(range.value), { all: info.key === 'all' }), 'bar'), { signal });
         const tick = node('span', 'doki-track-tick');
         tick.setAttribute('aria-hidden', 'true');
         tick.style.setProperty('--doki-progress', String(percent(model.jellyfin, progress.max) / 100));
@@ -2049,9 +2066,14 @@ export function startProgressPopup(win = window, doc = document) {
             complete.addEventListener('click', () => edit(drafts => markCompleted(info.targets, drafts), 'status'), { signal });
             notes.append(complete);
         }
-        const buttons = syncButtons(info.targets, rowDrafts(current, row), { all: info.key === 'all' });
+        const all = info.key === 'all';
+        const buttons = syncButtons(info.targets, rowDrafts(current, row), { all });
+        const reload = (current.cards[row.key] ?? []).some(card => card.kind === 'stale'
+            && info.targets.some(target => target.provider === card.provider) && !card.actions.some(action => action.id === 'force'));
+        if (reload)
+            buttons.up = { ...buttons.up, enabled: false, recommended: false, reason: 'Load the tracker’s current state first' };
         const actions = node('div', 'doki-sync-actions');
-        actions.append(syncButton(current, 'doki-sync-up', buttons.up.label, buttons.up, 'up', () => syncUp(current, row, info.targets)),
+        actions.append(syncButton(current, 'doki-sync-up', buttons.up.label, buttons.up, 'up', () => syncUp(current, row, info.targets, all)),
             syncButton(current, 'doki-sync-down', buttons.down.label, buttons.down, 'down', () => syncDown(current, row, info.targets)));
         wrap.append(notes, actions);
         return wrap;
@@ -2158,10 +2180,12 @@ export function startProgressPopup(win = window, doc = document) {
         return "Couldn't sync. Try again in a moment";
     }
 
-    async function syncUp(current, row, targets) {
+    async function syncUp(current, row, targets, all = false) {
         if (current.busy)
             return;
-        const plan = planSyncUp(targets, rowDrafts(current, row), { isMovie: current.view.isMovie, itemId: current.view.id });
+        const plan = planSyncUp(targets, rowDrafts(current, row), { isMovie: current.view.isMovie, itemId: current.view.id, all });
+        if (!plan.edit && !plan.syncs.length)
+            return;
         const byProvider = Object.fromEntries(targets.map(target => [target.provider, target]));
         current.busy = true;
         beginWrite(current);
@@ -2278,8 +2302,12 @@ export function startProgressPopup(win = window, doc = document) {
             refresh(current, `pill:${current.openProvider}`);
             return;
         }
-        if (action === 'force')
-            setRowDrafts(current, row, forceDraft(drafts, card.provider, card.current ?? {}));
+        if (action === 'force') {
+            const next = forceDraft(drafts, card.provider, card.current ?? {});
+            if (next === drafts)
+                return;
+            setRowDrafts(current, row, next);
+        }
         const target = editableTargets(rowTargets(current.view, row)).find(item => item.provider === card.provider);
         if (target)
             syncUp(current, row, [target]);

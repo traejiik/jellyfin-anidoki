@@ -392,6 +392,31 @@ public class Kitsu {
     private static System.Text.Json.JsonElement SentAttributes(Helpers.SentRequest request) =>
         System.Text.Json.JsonDocument.Parse(request.Body!).RootElement.GetProperty("data").GetProperty("attributes");
 
+    [TestCase(RewatchTransition.Start, 1, "current", true, null)]
+    [TestCase(RewatchTransition.Continue, 3, "current", null, null)]
+    [TestCase(RewatchTransition.Finish, 12, "completed", false, 3)]
+    [TestCase(RewatchTransition.Stop, 12, "completed", false, null)]
+    public async Task RewatchWritesSetOnlyTheKitsuAttributesNeeded(RewatchTransition action, int progress, string status, bool? active, int? count) {
+        var requests = new List<Helpers.SentRequest>();
+        string saved = $$$$"""{"data":{"id":"9","type":"libraryEntries","attributes":{"status":"{{{{status}}}}","progress":{{{{progress}}}},"ratingTwenty":17}}}""";
+        var client = new KitsuTrackerClient(Api(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, LibraryEntry("17")), (HttpStatusCode.OK, saved)), KitsuUser));
+        var provider = new TrackerProvider(ApiName.Kitsu, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Kitsu, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, action != RewatchTransition.Start, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(progress, TrackerStatus.Completed, action), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        var attributes = SentAttributes(requests.Single(request => request.Method == HttpMethod.Patch));
+        Assert.That(attributes.GetProperty("status").GetString(), Is.EqualTo(status));
+        Assert.That(attributes.GetProperty("progress").GetInt32(), Is.EqualTo(progress));
+        Assert.That(attributes.TryGetProperty("reconsuming", out var flag) ? flag.GetBoolean() : (bool?)null, Is.EqualTo(active));
+        Assert.That(attributes.TryGetProperty("reconsumeCount", out var repeat) ? repeat.GetInt32() : (int?)null, Is.EqualTo(count));
+        foreach (var key in new[] { "ratingTwenty", "startedAt", "finishedAt" })
+            Assert.That(attributes.TryGetProperty(key, out _), Is.False);
+    }
+
     [TestCase("17", 85)]
     [TestCase("null", null)]
     public async Task TheRatingIsReadFromRatingTwenty(string rating, int? raw) {

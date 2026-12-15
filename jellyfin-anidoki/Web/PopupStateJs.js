@@ -62,6 +62,7 @@ export function scoreText(raw, format) {
 // --- Statuses ----------------------------------------------------------------------------------------------
 
 const statusNames = { Watching: 'Watching', Completed: 'Completed', Dropped: 'Dropped', PlanToWatch: 'Plan to watch' };
+export const episodeProgressLabel = 'Episode Progress';
 export const statusOrder = ['Watching', 'Completed', 'PlanToWatch', 'OnHold', 'Dropped'];
 
 /** AniList calls on hold "Paused"; every other tracker says "On hold". */
@@ -175,6 +176,8 @@ const count = (progress, total) => `${progress}/${total || '?'}`;
 /** The saved state of a target's entry; an entry not on the list has no status and no progress. */
 export const savedState = target => ({
     status: target.entry?.status ?? null, progress: target.entry?.progress ?? 0, score: target.entry?.score ?? null,
+    ...(target.entry?.rewatching ? { rewatching: true } : {}),
+    ...(target.entry?.rewatchCount != null ? { rewatchCount: target.entry.rewatchCount } : {}),
     ...(target.account.supportsDates ? { datesKnown: true, startedOn: target.entry?.startedOn ?? null, finishedOn: target.entry?.finishedOn ?? null } : {})
 });
 
@@ -184,18 +187,18 @@ export function pillSummary(target, draft) {
         return { status: `Couldn't read ${providerName(target.provider)}`, progress: 0, total: 0, text: '' };
     if (target.state === 'unmatched')
         return { status: 'No match for this season', progress: 0, total: 0, text: '' };
-    const shown = draft ?? savedState(target), total = target.entry.totalEpisodes;
-    return { status: statusLabel(shown.status, target.provider), progress: shown.progress, total, text: count(shown.progress, total) };
+    const shown = draft ? startDraft(target, { [target.provider]: draft }) : savedState(target), total = target.entry.totalEpisodes;
+    return { status: statusLabel(editorStatus(shown), target.provider), progress: shown.progress, total, text: count(shown.progress, total) };
 }
 
 /** The All trackers pill: the common status or "Mixed", and the count or the range of counts. */
 export function allSummary(targets, drafts) {
-    const shown = targets.map(target => drafts[target.provider] ?? savedState(target));
-    const statuses = new Set(shown.map(item => item.status));
+    const shown = targets.map(target => startDraft(target, drafts));
+    const statuses = new Set(shown.map(editorStatus));
     const progress = shown.map(item => item.progress), totals = new Set(targets.map(target => target.entry.totalEpisodes));
     const low = Math.min(...progress), high = Math.max(...progress), total = totals.size === 1 ? [...totals][0] : 0;
     return {
-        status: statuses.size === 1 ? sharedStatusLabel(shown[0].status, targets.map(target => target.provider)) : 'Mixed',
+        status: statuses.size === 1 ? sharedStatusLabel(editorStatus(shown[0]), targets.map(target => target.provider)) : 'Mixed',
         text: `${range(low, high)}/${total || '?'}`
     };
 }
@@ -231,16 +234,49 @@ const rewatching = targets => targets.find(target => target.entry?.rewatching);
 
 const effectiveScore = (target, draft) => draft?.clearScore ? null : draft?.score ?? target.entry?.score ?? null;
 
+function editorStatus(state) {
+    return state.shown ? state.status : state.rewatching ? 'Rewatching' : state.status;
+}
+
+function rewatchAction(draft) {
+    if (draft.rewatch)
+        return draft.rewatch;
+    if (draft.status === 'Rewatching')
+        return draft.shown.rewatching ? 'continue' : 'start';
+    if (draft.shown.rewatching)
+        return draft.status === 'Completed' ? 'finish' : 'stop';
+    return null;
+}
+
 function startDraft(target, drafts) {
     const saved = savedState(target);
-    return drafts[target.provider] ? { ...drafts[target.provider] } : { status: saved.status, progress: saved.progress, score: null, clearScore: false, shown: saved };
+    const previous = drafts[target.provider];
+    if (previous) {
+        const { rewatch, ...draft } = previous;
+        return rewatch === 'start' || rewatch === 'continue' ? { ...draft, status: 'Rewatching' }
+            : rewatch === 'stop' ? { ...draft, rewatchCount: draft.shown.rewatchCount } : draft;
+    }
+    return { status: editorStatus(saved), progress: saved.progress, score: null, clearScore: false, shown: saved };
 }
+
+function rewatchCount(target, draft) {
+    if (target.provider !== 'AniList' && target.provider !== 'Kitsu')
+        return null;
+    const known = (draft?.shown ?? target.entry)?.rewatchCount;
+    if (known == null)
+        return null;
+    return draft?.rewatchCount ?? known + (draft && rewatchAction(draft) === 'finish' ? 1 : 0);
+}
+
+const rewatchDraft = draft => Boolean(draft && (rewatchAction(draft) || draft.rewatchCount != null));
 
 export function isDirty(target, draft) {
     if (!draft)
         return false;
     const saved = savedState(target);
-    return draft.status !== saved.status || draft.progress !== saved.progress || (draft.clearScore && saved.score !== null)
+    const value = startDraft(target, { [target.provider]: draft });
+    return value.status !== editorStatus(saved) || value.progress !== saved.progress
+        || value.rewatchCount != null && value.rewatchCount !== saved.rewatchCount || (draft.clearScore && saved.score !== null)
         || (draft.score !== null && draft.score !== saved.score)
         || Boolean(draft.clearStartedOn && saved.startedOn != null || draft.clearFinishedOn && saved.finishedOn != null
             || draft.startedOn != null && draft.startedOn !== saved.startedOn || draft.finishedOn != null && draft.finishedOn !== saved.finishedOn);
@@ -259,12 +295,14 @@ export function setDate(target, drafts, key, value, clear) {
     });
 }
 
-/** Applies change to every target's draft. Nothing changes while an entry is being rewatched (D11). */
-function edit(targets, drafts, change) {
-    if (rewatching(targets))
+/** Applies edits to the selected tracker or the ordinary aggregate fields. */
+function edit(targets, drafts, change, all = targets.length > 1) {
+    if (all && (rewatching(targets) || targets.some(target => rewatchDraft(drafts[target.provider]))))
         return drafts;
     const next = { ...drafts };
     for (const target of editableTargets(targets)) {
+        if (target.entry.rewatching && !rewatchTarget(target))
+            continue;
         const draft = change(startDraft(target, drafts), target);
         if (!draft)
             continue;
@@ -278,21 +316,47 @@ function edit(targets, drafts, change) {
 
 const clamp = (value, total) => Math.max(0, total > 0 ? Math.min(total, value) : value);
 
-export const setProgress = (targets, drafts, value) => edit(targets, drafts, (draft, target) => {
-    draft.progress = clamp(Math.round(value), target.entry.totalEpisodes);
-    if (draft.progress > 0 && (draft.status === null || draft.status === 'PlanToWatch'))
-        draft.status = 'Watching';
-    return draft;
-});
+function rewatchTarget(target) {
+    return target && ['Mal', 'AniList', 'Kitsu'].includes(target.provider) && editableTargets([target]).length > 0;
+}
 
-export const setStatus = (targets, drafts, status) => status === 'Mixed' || !statusOrder.includes(status) ? drafts : edit(targets, drafts, (draft, target) => {
+export function setRewatchCount(target, drafts, value) {
+    if (rewatchCount(target, drafts[target.provider]) == null || !Number.isInteger(value) || value < 0 || value > 2147483647)
+        return drafts;
+    return edit([target], drafts, draft => {
+        draft.rewatchCount = value;
+        return draft;
+    });
+}
+
+export function setProgress(targets, drafts, value, { all = targets.length > 1 } = {}) {
+    return edit(targets, drafts, (draft, target) => {
+        const total = target.entry.totalEpisodes;
+        draft.progress = clamp(Math.round(value), total);
+        if (draft.shown.rewatching && total > 0 && ['Rewatching', 'Completed'].includes(draft.status))
+            draft.status = draft.progress === total ? 'Completed' : 'Rewatching';
+        if (draft.progress > 0 && (draft.status === null || draft.status === 'PlanToWatch'))
+            draft.status = 'Watching';
+        return draft;
+    }, all);
+}
+
+export const setStatus = (targets, drafts, status, { all = targets.length > 1 } = {}) => edit(targets, drafts, (draft, target) => {
+    if (status === 'Rewatching') {
+        if (all || !rewatchTarget(target))
+            return null;
+        if (draft.status !== 'Rewatching')
+            draft.progress = draft.shown.rewatching ? draft.shown.progress : 0;
+    } else if (!statusOrder.includes(status)) {
+        return null;
+    }
     draft.status = status;
     if (status === 'Completed' && target.entry.totalEpisodes > 0)
         draft.progress = target.entry.totalEpisodes;
     if (status === 'PlanToWatch')
         draft.progress = 0;
     return draft;
-});
+}, all);
 
 export const markCompleted = (targets, drafts) => setStatus(targets, drafts, 'Completed');
 
@@ -342,7 +406,7 @@ function ratingField(targets, shown) {
 export function editorModel(targets, drafts, { all }) {
     const providers = targets.map(target => target.provider);
     const shown = targets.map(target => {
-        const draft = drafts[target.provider] ?? savedState(target);
+        const draft = startDraft(target, drafts);
         return { status: draft.status, progress: draft.progress, score: effectiveScore(target, drafts[target.provider]) };
     });
     const totals = targets.map(target => target.entry.totalEpisodes), total = same(totals) ? totals[0] : null;
@@ -350,29 +414,36 @@ export function editorModel(targets, drafts, { all }) {
     const progress = total === null ? null : { value: Math.max(0, ...shown.map(item => item.progress)), max: total > 0 ? total : null };
     const rating = ratingField(targets, shown);
     const label = status => all ? sharedStatusLabel(status, providers) : statusLabel(status, providers[0]);
-    const statuses = (statusValue === 'Mixed' ? [['Mixed', 'Mixed']] : []).concat(statusOrder.map(status => [status, label(status)]));
+    const target = all ? null : targets[0];
+    const canRewatch = rewatchTarget(target);
+    const options = canRewatch ? ['Watching', 'Completed', 'Rewatching', ...statusOrder.slice(2)] : statusOrder;
+    const statuses = (statusValue === 'Mixed' ? [['Mixed', 'Mixed']] : []).concat(options.map(status => [status, label(status)]));
+    if (statusValue === 'Rewatching' && !canRewatch)
+        statuses.unshift(['Rewatching', 'Rewatching']);
     const diffs = [];
     if (all && targets.length > 1) {
         const each = text => targets.map((target, index) => `${providerName(target.provider)} - ${text(target, shown[index])}`).join(', ');
         if (statusValue === 'Mixed')
             diffs.push(['status', each((target, item) => statusLabel(item.status, target.provider))]);
         if (!same(shown.map(item => item.progress)))
-            diffs.push(['watch progress', each((target, item) => `${item.progress} of ${target.entry.totalEpisodes || '?'}`)]);
+            diffs.push([episodeProgressLabel, each((target, item) => `${item.progress} of ${target.entry.totalEpisodes || '?'}`)]);
         if (rating?.value === 'Mixed')
             diffs.push(['rating', each((target, item) => scoreText(item.score, target.account.scoreFormat))]);
     }
-    const lowering = targets.filter(target => isDirty(target, drafts[target.provider]) && drafts[target.provider].progress < savedState(target).progress);
+    const lowering = targets.filter(target => !rewatchDraft(drafts[target.provider]) && isDirty(target, drafts[target.provider]) && drafts[target.provider].progress < savedState(target).progress);
     const rewatched = rewatching(targets);
+    const bulkDraft = all && targets.some(target => rewatchDraft(drafts[target.provider]));
     return {
-        fields: { status: { value: statusValue }, progress, rating },
+        fields: { status: { value: statusValue }, progress, rating, rewatchCount: target ? rewatchCount(target, drafts[target.provider]) : null },
         statuses, total,
         jellyfin: Math.max(0, ...targets.map(target => target.entry.jellyfinProgress ?? 0)),
-        readOnly: Boolean(rewatched),
-        readOnlyReason: rewatched ? `This entry is being rewatched. Change it on ${providerName(rewatched.provider)} for now` : '',
+        readOnly: Boolean(!canRewatch && rewatched || bulkDraft),
+        readOnlyReason: bulkDraft ? 'Open the individual tracker to save its rewatch'
+            : rewatched && !canRewatch ? `Open ${providerName(rewatched.provider)} to manage the rewatch` : '',
         mixedNote: diffs.length === 0 ? '' : diffs.length === 1 ? `The trackers differ in ${diffs[0][0]}: ${diffs[0][1]}`
             : `The trackers differ in ${listed(diffs.map(diff => diff[0]))}`,
         lowerNote: lowering.map(target => `Lowers ${providerName(target.provider)} from ${savedState(target).progress} to ${drafts[target.provider].progress}`).join('. '),
-        suggestComplete: Boolean(progress?.max) && progress.value === progress.max && statusValue !== 'Completed',
+        suggestComplete: Boolean(progress?.max) && progress.value === progress.max && !['Completed', 'Rewatching'].includes(statusValue),
         dirty: targets.some(target => isDirty(target, drafts[target.provider]))
     };
 }
@@ -396,15 +467,17 @@ export function syncButtons(targets, drafts, { all }) {
     const behind = targets.some((target, index) => saved[index] < jellyfinOf(target));
     const ahead = targets.some((target, index) => saved[index] > jellyfinOf(target));
     const agree = targets.length > 0 && same(saved);
+    const bulkRewatch = all && targets.some(target => rewatchDraft(drafts[target.provider]));
     const down = !dirty && agree && targets.every((target, index) => saved[index] > jellyfinOf(target));
     const upName = all ? 'Sync to all trackers' : `Sync to ${name}`;
     // One enabled button is the recommended action, drawn as primary. Sync up wins: it carries the user's own edits, or
     // Jellyfin is ahead of a tracker.
-    const up = dirty || behind;
+    const up = !bulkRewatch && (dirty || behind);
     return {
         up: {
             label: upName, enabled: up, recommended: up,
-            reason: up ? '' : ahead ? `${all ? 'Your trackers are' : `${name} is`} ahead of Jellyfin. Use Sync to Jellyfin` : 'Up to date'
+            reason: up ? '' : bulkRewatch ? 'Open the individual tracker to save its rewatch'
+                : ahead ? `${all ? 'Your trackers are' : `${name} is`} ahead of Jellyfin. Use Sync to Jellyfin` : 'Up to date'
         },
         down: {
             label: 'Sync to Jellyfin', enabled: down, recommended: down && !up,
@@ -418,9 +491,13 @@ export function syncButtons(targets, drafts, { all }) {
 // --- Requests ----------------------------------------------------------------------------------------------
 
 function editFrom(target, draft) {
+    draft = startDraft(target, { [target.provider]: draft });
+    const rewatch = rewatchAction(draft);
     return {
         provider: target.provider, entryId: target.entry.id, alternativeId: target.entry.alternativeId ?? null, shown: draft.shown,
-        status: draft.status ?? 'PlanToWatch', progress: draft.progress, score: draft.clearScore ? null : draft.score, clearScore: draft.clearScore,
+        status: draft.status === 'Rewatching' ? 'Completed' : draft.status ?? 'PlanToWatch', progress: draft.progress, score: draft.clearScore ? null : draft.score, clearScore: draft.clearScore,
+        ...(rewatch ? { rewatch } : {}),
+        ...(draft.rewatchCount != null ? { rewatchCount: draft.rewatchCount } : {}),
         ...(draft.startedOn ? { startedOn: draft.startedOn } : {}),
         ...(draft.finishedOn ? { finishedOn: draft.finishedOn } : {}),
         ...(draft.clearStartedOn ? { clearStartedOn: true } : {}),
@@ -432,15 +509,17 @@ function editFrom(target, draft) {
  * What Sync to <tracker> sends (6.4 plan, decision 8): pending edits as one edit request, then a series sync for each clean
  * tracker Jellyfin is ahead of. A movie cannot take a series sync, so a clean movie entry is raised by the edit instead.
  */
-export function planSyncUp(targets, drafts, { isMovie, itemId }) {
+export function planSyncUp(targets, drafts, { isMovie, itemId, all = targets.length > 1 }) {
     const edits = [], syncs = [];
+    if (all && targets.some(target => rewatchDraft(drafts[target.provider])))
+        return { edit: null, syncs };
     for (const target of editableTargets(targets)) {
         const draft = drafts[target.provider], saved = savedState(target);
         if (isDirty(target, draft))
             edits.push(editFrom(target, draft));
         else if (saved.progress < jellyfinOf(target)) {
             if (isMovie)
-                edits.push(editFrom(target, { status: 'Completed', progress: jellyfinOf(target), score: null, clearScore: false, shown: saved }));
+                edits.push(editFrom(target, { status: saved.rewatching ? 'Rewatching' : 'Completed', progress: jellyfinOf(target), score: null, clearScore: false, shown: saved }));
             else
                 syncs.push(target.provider);
         }
@@ -498,6 +577,17 @@ export function applyEditResults(drafts, results, targetsByProvider) {
             case 'Stale': {
                 if (!draft || !item.current)
                     break;
+                if (rewatchDraft(draft) || item.current.rewatching) {
+                    const state = item.current;
+                    const count = state.rewatchCount == null ? '' : ` Rewatch count: ${state.rewatchCount}.`;
+                    const summary = state.rewatching ? `Rewatching, ${state.progress ?? 0} episodes` : describe(state, target);
+                    cards.push({
+                        ...base, kind: 'stale', heading: `${name} changed while this was open`,
+                        body: `It now shows ${summary}.${count}`,
+                        actions: [{ id: 'load', label: `Load ${name}'s` }]
+                    });
+                    break;
+                }
                 const proposed = rebaseDateEdit(draft, item.current);
                 const lowers = proposed.progress < (item.current.progress ?? 0);
                 cards.push({
@@ -531,7 +621,10 @@ export function applyEditResults(drafts, results, targetsByProvider) {
 
 /** "Save anyway": the same draft, made against what the tracker now shows, so the next save passes the stale check. */
 export function forceDraft(drafts, provider, current) {
+    if (rewatchDraft(drafts[provider]) || current.rewatching)
+        return drafts;
     return drafts[provider] ? { ...drafts, [provider]: { ...rebaseDateEdit(drafts[provider], current), shown: { status: current.status ?? null, progress: current.progress ?? 0, score: current.score ?? null,
+        ...(current.rewatchCount != null ? { rewatchCount: current.rewatchCount } : {}),
         ...(current.datesKnown ? { datesKnown: true, startedOn: current.startedOn ?? null, finishedOn: current.finishedOn ?? null } : {}) } } } : drafts;
 }
 

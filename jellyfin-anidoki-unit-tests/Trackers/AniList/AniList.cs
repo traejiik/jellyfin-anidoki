@@ -323,6 +323,66 @@ public class AniList {
     private static string? Variable(Helpers.SentRequest request, string name) =>
         Body(request).GetProperty("variables").TryGetProperty(name, out var value) ? value.GetString() : null;
 
+    [TestCase(RewatchTransition.Start, 1, "REPEATING", null, 2)]
+    [TestCase(RewatchTransition.Continue, 3, "REPEATING", null, 1)]
+    [TestCase(RewatchTransition.Finish, 12, "COMPLETED", "3", 1)]
+    [TestCase(RewatchTransition.Stop, 12, "COMPLETED", "2", 1)]
+    public async Task RewatchWritesUseTheExpectedStatusAndRepeat(RewatchTransition action, int progress, string status, string? repeat, int writes) {
+        var requests = new List<Helpers.SentRequest>();
+        string saved = RewatchReceipt(progress, status);
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            Enumerable.Repeat((HttpStatusCode.OK, saved), writes).ToArray())));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.AniList, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, action != RewatchTransition.Start, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(progress, TrackerStatus.Completed, action), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        Assert.That(requests, Has.Count.EqualTo(writes));
+        foreach (var request in requests) {
+            Assert.That(Variable(request, "status"), Is.EqualTo(status));
+            Assert.That(Variable(request, "progress"), Is.EqualTo(progress.ToString()));
+            Assert.That(Variable(request, "repeat"), Is.EqualTo(repeat));
+            Assert.That(Query(request), Does.Not.Contain("startedAt").And.Not.Contain("completedAt").And.Not.Contain("score"));
+        }
+    }
+
+    private static string RewatchReceipt(int progress, string status) =>
+        $$$$"""{"data":{"SaveMediaListEntry":{"id":500,"progress":{{{{progress}}}},"status":"{{{{status}}}}","repeat":2}}}""";
+
+    [Test]
+    public async Task StoppingAniListCorrectsAnImplicitCountIncrease() {
+        var requests = new List<Helpers.SentRequest>();
+        string incremented = RewatchReceipt(12, "COMPLETED").Replace("repeat\":2", "repeat\":3", StringComparison.Ordinal);
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, incremented), (HttpStatusCode.OK, RewatchReceipt(12, "COMPLETED")))));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.AniList, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, true, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(12, TrackerStatus.Completed, RewatchTransition.Stop), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        Assert.That(receipt?.RewatchCount, Is.EqualTo(2));
+        Assert.That(requests.Select(request => Variable(request, "repeat")), Is.EqualTo(new[] { "2", "2" }));
+    }
+
+    [Test]
+    public async Task ASecondFailedAniListStartWriteLeavesAnIncompleteReceipt() {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, RewatchReceipt(12, "REPEATING")), (HttpStatusCode.OK, "{}"))));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.AniList, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 12, false, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(1, TrackerStatus.Completed, RewatchTransition.Start), default);
+
+        Assert.That(receipt?.Complete, Is.False);
+        Assert.That(requests, Has.Count.EqualTo(2));
+    }
+
     private const string EntryWithScore = "{\"data\":{\"Media\":{\"id\":500,\"episodes\":12,\"mediaListEntry\":{\"status\":\"CURRENT\",\"progress\":3,\"repeat\":0,\"score\":SCORE}}}}";
 
     [TestCase("""{"year":2024}""", """{"year":2024,"month":5}""", "2024", "2024-05")]

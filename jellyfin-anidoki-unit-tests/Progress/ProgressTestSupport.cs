@@ -79,8 +79,12 @@ internal sealed class WritableTracker(CatalogueFake catalogue) : ITrackerProvide
             return Task.FromResult<WriteReceipt?>(null);
         ListState before = current.List ?? new ListState(change.Status, 0, false, 0);
         int? score = change.ClearScore ? null : change.Score ?? before.Score;
-        catalogue.Entries[current.Entry.Id] = current with { List = before with { Status = change.Status, Progress = change.Progress, Score = score } };
-        return Task.FromResult<WriteReceipt?>(new WriteReceipt(change.Progress, change.Status, false, 0, true, score));
+        bool rewatching = change.Rewatch is RewatchTransition.Start or RewatchTransition.Continue;
+        int? count = change.RewatchCount ?? before.RewatchCount + (change.Rewatch == RewatchTransition.Finish ? 1 : 0);
+        catalogue.Entries[current.Entry.Id] = current with {
+            List = before with { Status = change.Status, Progress = change.Progress, Score = score, Rewatching = rewatching, RewatchCount = count }
+        };
+        return Task.FromResult<WriteReceipt?>(new WriteReceipt(change.Progress, change.Status, rewatching, count, true, score));
     }
 }
 

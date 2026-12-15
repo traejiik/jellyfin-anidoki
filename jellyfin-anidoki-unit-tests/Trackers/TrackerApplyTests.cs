@@ -307,14 +307,14 @@ public class TrackerApplyTests {
     }
 
     [Test]
-    public async Task AScoreCannotRideOnARewatch() {
+    public async Task AniListReceivesTheScoreWithTheSecondStartWriteOnly() {
         var (adapter, tracker) = Adapter(ApiName.AniList);
         Seed(tracker, Status.Completed, 12, false);
         EntryState state = await Read(adapter, ApiName.AniList);
 
-        Assert.ThrowsAsync<ArgumentException>(() => adapter.Apply(state,
-            new EntryChange(1, TrackerStatus.Completed, RewatchTransition.Start, Score: 85), CancellationToken.None));
-        Assert.That(tracker.Writes, Is.Empty);
+        await adapter.Apply(state, new EntryChange(1, TrackerStatus.Completed, RewatchTransition.Start, Score: 85), CancellationToken.None);
+
+        Assert.That(tracker.Writes.Select(write => write.Score), Is.EqualTo(new int?[] { null, 85 }));
     }
 
     [Test]
