@@ -38,7 +38,10 @@ public sealed record SeriesViewContract(
 public sealed record TrackerAccountContract(
     [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
     [property: JsonPropertyName("supportsScore")] bool SupportsScore,
-    [property: JsonPropertyName("scoreFormat"), JsonConverter(typeof(JsonStringEnumConverter))] ScoreFormat? ScoreFormat);
+    [property: JsonPropertyName("scoreFormat"), JsonConverter(typeof(JsonStringEnumConverter))] ScoreFormat? ScoreFormat,
+    [property: JsonPropertyName("supportsDates")] bool SupportsDates = false,
+    [property: JsonPropertyName("canClearStartedOn")] bool CanClearStartedOn = false,
+    [property: JsonPropertyName("canClearFinishedOn")] bool CanClearFinishedOn = false);
 
 /// <param name="Season">Null for a movie.</param>
 /// <param name="Episodes">The episode numbers the library holds; <c>[1]</c> for a movie.</param>
@@ -87,14 +90,22 @@ public sealed record EntryViewContract(
     [property: JsonPropertyName("progress")] int? Progress,
     [property: JsonPropertyName("score")] int? Score,
     [property: JsonPropertyName("rewatching")] bool Rewatching,
-    [property: JsonPropertyName("jellyfinProgress")] int JellyfinProgress);
+    [property: JsonPropertyName("jellyfinProgress")] int JellyfinProgress,
+    [property: JsonPropertyName("startedOn")] string? StartedOn = null,
+    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
+    [property: JsonPropertyName("rewatchCount")] int? RewatchCount = null);
 
 /// <summary>What the popup showed for an entry when the edit was made; the edit is refused if the tracker no longer says this.</summary>
 /// <param name="Status">Null when the entry was not on the list.</param>
 public sealed record ShownStateContract(
     [property: JsonPropertyName("status"), JsonConverter(typeof(JsonStringEnumConverter))] TrackerStatus? Status,
     [property: JsonPropertyName("progress")] int? Progress,
-    [property: JsonPropertyName("score")] int? Score);
+    [property: JsonPropertyName("score")] int? Score,
+    [property: JsonPropertyName("startedOn")] string? StartedOn = null,
+    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
+    [property: JsonPropertyName("datesKnown")] bool DatesKnown = false,
+    [property: JsonPropertyName("rewatching")] bool Rewatching = false,
+    [property: JsonPropertyName("rewatchCount")] int? RewatchCount = null);
 
 /// <summary>One entry's requested state on one tracker.</summary>
 /// <param name="Score">Raw 1–100; null leaves the score as it is. Dropped for a tracker without scores.</param>
@@ -107,7 +118,13 @@ public sealed record EntryEditContract(
     [property: JsonPropertyName("status"), JsonConverter(typeof(JsonStringEnumConverter))] TrackerStatus Status,
     [property: JsonPropertyName("progress")] int Progress,
     [property: JsonPropertyName("score")] int? Score,
-    [property: JsonPropertyName("clearScore")] bool ClearScore);
+    [property: JsonPropertyName("clearScore")] bool ClearScore,
+    [property: JsonPropertyName("startedOn")] string? StartedOn = null,
+    [property: JsonPropertyName("finishedOn")] string? FinishedOn = null,
+    [property: JsonPropertyName("clearStartedOn")] bool ClearStartedOn = false,
+    [property: JsonPropertyName("clearFinishedOn")] bool ClearFinishedOn = false,
+    [property: JsonPropertyName("rewatch")] string? Rewatch = null,
+    [property: JsonPropertyName("rewatchCount")] int? RewatchCount = null);
 
 /// <param name="ItemId">The series, season, episode or movie the popup is showing.</param>
 public sealed record EditRequest(
@@ -134,7 +151,23 @@ public sealed record EditOutcomeContract(
 /// <summary>A one-series sync in one direction, through one tracker.</summary>
 public sealed record SeriesSyncRequest(
     [property: JsonPropertyName("itemId")] Guid ItemId,
-    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider);
+    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
+    [property: JsonPropertyName("previewId")] Guid? PreviewId = null);
+
+public sealed record InboundPreviewEpisode(
+    [property: JsonPropertyName("itemId")] Guid ItemId,
+    [property: JsonPropertyName("number")] int Number,
+    [property: JsonPropertyName("title")] string? Title);
+
+public sealed record InboundPreviewSeason(
+    [property: JsonPropertyName("sourceKey")] string SourceKey,
+    [property: JsonPropertyName("seasonNumber")] int? SeasonNumber,
+    [property: JsonPropertyName("markPlayed")] IReadOnlyList<InboundPreviewEpisode> MarkPlayed,
+    [property: JsonPropertyName("markUnplayed")] IReadOnlyList<InboundPreviewEpisode> MarkUnplayed);
+
+public sealed record InboundSyncPreview(
+    [property: JsonPropertyName("previewId")] Guid PreviewId,
+    [property: JsonPropertyName("seasons")] IReadOnlyList<InboundPreviewSeason> Seasons);
 
 /// <summary>One line of a toast or manual card to undo: the tracker and the entry its write went to.</summary>
 public sealed record UndoTargetRef(

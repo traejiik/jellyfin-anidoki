@@ -54,7 +54,8 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
             matchesLinkAvailable, results.Select(result => result.Account).ToList(), seasons);
 
         async Task<(TrackerAccountContract, List<SeasonTrackerContract>)> ReadTracker(ITrackerProvider tracker, Guid generation) {
-            var account = new TrackerAccountContract(tracker.Name, tracker.Capabilities.SupportsScore, await Format(userId, generation, tracker, cancellationToken));
+            var account = new TrackerAccountContract(tracker.Name, tracker.Capabilities.SupportsScore, await Format(userId, generation, tracker, cancellationToken),
+                tracker.Capabilities.SupportsDates, tracker.Capabilities.CanClearStartedOn, tracker.Capabilities.CanClearFinishedOn);
             var rows = new List<SeasonTrackerContract>(sources.Count);
             for (int index = 0; index < sources.Count; index++) {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -145,7 +146,7 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
             (int First, int? Last)? span = spans.TryGetValue(target.Entry, out var found) ? found : null;
             return new EntryViewContract(target.Entry.Id, target.Entry.AlternativeId, state?.Titles?.Main ?? target.Title, state?.TotalEpisodes ?? 0,
                 span?.First, span?.Last, state?.List?.Status, state?.List?.Progress, state?.List?.Score, state?.List?.Rewatching == true,
-                reached.GetValueOrDefault(target.Entry));
+                reached.GetValueOrDefault(target.Entry), state?.List?.StartedOn?.ToIsoString(), state?.List?.FinishedOn?.ToIsoString(), state?.List?.RewatchCount);
         }).ToList();
     }
 

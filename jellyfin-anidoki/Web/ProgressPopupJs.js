@@ -1,9 +1,9 @@
-import { followThemeAccent, matchesSettingsRequest, onThemeChange, popupBackground } from './common.js';
+import { followThemeAccent, matchesSettingsRequest, onThemeChange, popupBackground, showThemedDialog } from './common.js';
 import { providerName } from './outcome-lines.js';
 import { createPopupLibrary } from './popup-library.js';
 import {
     buildRows, defaultRow, rowTargets, editableTargets, savedState, pillSummary, allSummary, seasonName, airedLabel, seriesStatusLabel, entryUrl, faceNames, editorModel,
-    setProgress, setStatus, setScore, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
+    episodeProgressLabel, setProgress, setStatus, setScore, setDate, setRewatchCount, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
     syncTone, listed
 } from './popup-state.js';
 
@@ -502,14 +502,31 @@ export function startProgressPopup(win = window, doc = document) {
             crumb.append(skeletonTitle('doki-crumb-skeleton', 'Loading'));
         if (!isLibrary) {
             const back = button('doki-popup-library-back', 'Your anime');
+            back.dataset.focusKey = 'breadcrumb';
             back.addEventListener('click', () => showLibrary(current), { signal });
             const separator = node('span', 'doki-popup-crumb-divider', '/');
             separator.setAttribute('aria-hidden', 'true');
             crumbs.append(back, separator);
         }
         crumbs.append(crumb);
-        const unsaved = node('p', 'doki-popup-unsaved', 'Unsaved changes');
+        const unsaved = node('p', 'doki-popup-unsaved');
         unsaved.hidden = true;
+        if (!isLibrary) {
+            const label = node('span', '', 'Unsaved changes');
+            label.setAttribute('role', 'status');
+            const undo = insetAction('doki-popup-draft-undo', 'Undo unsaved changes', 'undo');
+            undo.addEventListener('click', () => {
+                if (current.busy || !anyDirty(current.drafts))
+                    return;
+                for (const [row, drafts] of Object.entries(current.drafts))
+                    current.cards[row] = (current.cards[row] ?? []).filter(card => !drafts[card.provider]);
+                current.typing = null;
+                current.drafts = {};
+                current.store?.clear();
+                refresh(current, 'breadcrumb');
+            }, { signal });
+            unsaved.append(label, undo);
+        }
         const titleRow = node('div', 'doki-popup-crumb-row');
         titleRow.append(symbol, crumbs);
         start.append(titleRow, unsaved);
@@ -663,7 +680,7 @@ export function startProgressPopup(win = window, doc = document) {
             }, { signal });
             for (const type of ['wheel', 'touchmove'])
                 scrim.addEventListener(type, event => {
-                    if (!shell.body.contains(event.target))
+                    if (!shell.body.contains(event.target) && !popup?.inboundDialog?.contains(event.target))
                         event.preventDefault();
                 }, { passive: false, signal });
             doc.documentElement.classList?.add('doki-popup-open');
@@ -993,7 +1010,7 @@ export function startProgressPopup(win = window, doc = document) {
 
     function render(current) {
         const view = current.view;
-        current.unsaved.hidden = !anyDirty(current.drafts);
+        renderUnsaved(current);
         renderSeriesHeader(current, view);
         renderDetails(current);
         renderSeasons(current);
@@ -1342,6 +1359,7 @@ export function startProgressPopup(win = window, doc = document) {
             }
             const text = node('div', 'doki-popup-relation-text');
             const title = node('span', 'doki-popup-relation-title', relation.title || 'Untitled entry');
+            title.title = title.textContent;
             if (href) {
                 card.setAttribute('href', href);
                 card.setAttribute('target', '_blank');
@@ -1627,7 +1645,7 @@ export function startProgressPopup(win = window, doc = document) {
                     refresh(current, focusKey);
             }
         };
-        section.append(fieldsRow(info, model, edit, typing), progressRow(info, model, edit), footer(current, row, info, model, edit));
+        section.append(fieldsRow(info, model, edit, typing, drafts[info.key]), progressRow(info, model, edit), footer(current, row, info, model, edit));
         return section;
     }
 
@@ -1644,21 +1662,23 @@ export function startProgressPopup(win = window, doc = document) {
     function typedNumber(typing, field, { shown, value, label, total, disabled, min, max, step, commit }) {
         const wrap = node('span', 'doki-step-value');
         wrap.setAttribute('aria-live', 'polite');
-        const after = node('span', 'doki-step-total', ` / ${total}`);
+        const after = total == null ? null : node('span', 'doki-step-total', ` / ${total}`);
         if (typing.field !== field) {
-            const show = button('doki-number', null, `${label}: ${shown} of ${total}, type a value`);
+            const show = button('doki-number', null, total == null ? `${label}: ${shown}, type a value` : `${label}: ${shown} of ${total}, type a value`);
             show.dataset.focusKey = field;
             show.disabled = disabled;
             show.append(node('strong', '', shown));
             fitNumber(show, shown);
             show.addEventListener('click', () => typing.start(field), { signal });
-            wrap.append(show, after);
+            wrap.append(show);
+            if (after)
+                wrap.append(after);
             return wrap;
         }
         const input = node('input', 'doki-number-input');
         input.type = 'number';
         input.dataset.focusKey = `${field}-edit`;
-        input.setAttribute('aria-label', `${label} out of ${total}`);
+        input.setAttribute('aria-label', total == null ? label : `${label} out of ${total}`);
         input.inputMode = step < 1 ? 'decimal' : 'numeric';
         input.min = String(min);
         if (max !== null)
@@ -1694,11 +1714,124 @@ export function startProgressPopup(win = window, doc = document) {
             }
         }, { signal });
         input.addEventListener('blur', () => finish(true), { signal });
-        wrap.append(input, after);
+        wrap.append(input);
+        if (after)
+            wrap.append(after);
         return wrap;
     }
 
-    function fieldsRow(info, model, edit, typing) {
+    function formatTrackerDate(value, locale) {
+        if (typeof value !== 'string' || !/^[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?$/.test(value) || value.startsWith('0000'))
+            return null;
+        if (value.length === 4)
+            return value;
+        const full = value.length === 10;
+        const isoDay = full ? value : value + '-01';
+        const date = new Date(isoDay + 'T00:00:00Z');
+        if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== isoDay)
+            return null;
+        return new Intl.DateTimeFormat(locale, {
+            calendar: 'gregory', timeZone: 'UTC', year: 'numeric', month: full ? 'short' : 'long', ...(full ? { day: 'numeric' } : {})
+        }).format(date);
+    }
+
+    function dateField(label, value) {
+        const formatted = formatTrackerDate(value, win.navigator?.language);
+        if (formatted === null)
+            return null;
+        const time = node('time', 'doki-editor-date-value', formatted);
+        time.setAttribute('datetime', value);
+        return field(label, time);
+    }
+
+    function insetAction(className, label, icon) {
+        const control = button(`doki-popup-inset-action ${className}`, null, label);
+        control.title = label;
+        const glyph = node('span', 'doki-popup-inset-icon');
+        glyph.dataset.icon = icon;
+        glyph.setAttribute('aria-hidden', 'true');
+        control.append(glyph);
+        return control;
+    }
+
+    function trackerDateField(target, draft, label, key, disabled, edit, typing) {
+        const clearKey = key === 'startedOn' ? 'clearStartedOn' : 'clearFinishedOn';
+        const value = draft?.[clearKey] ? null : draft?.[key] ?? target?.entry?.[key];
+        if (!target?.account.supportsDates)
+            return dateField(label, value);
+        if (disabled)
+            return dateField(label, value) ?? field(label, node('span', 'doki-editor-date-value', '—'));
+        if (draft && !draft.shown?.datesKnown) {
+            const saved = dateField(label, value) ?? field(label, node('span', 'doki-editor-date-value', '—'));
+            saved.append(node('span', 'doki-editor-field-label', 'Save or discard this draft before editing dates.'));
+            return saved;
+        }
+
+        const controls = node('div', 'doki-editor-date-controls');
+        const partial = value && value.length < 10;
+        if (partial && typing.field !== key) {
+            const formatted = formatTrackerDate(value, win.navigator?.language);
+            const replace = button('doki-editor-date-value doki-editor-date-replace', formatted,
+                `Replace ${label.toLowerCase()} date, currently ${formatted}`);
+            replace.dataset.focusKey = key;
+            replace.addEventListener('click', () => typing.start(key), { signal });
+            controls.append(replace);
+        } else {
+            const input = node('input', 'doki-editor-date-value');
+            input.type = 'date';
+            input.value = partial ? '' : value ?? '';
+            input.dataset.focusKey = partial ? `${key}-edit` : key;
+            input.setAttribute('aria-label', label);
+            input.addEventListener('change', () => {
+                if (!input.value) {
+                    input.value = partial ? '' : value ?? '';
+                    return;
+                }
+                const change = drafts => setDate(target, drafts, key, input.value, false);
+                if (partial)
+                    typing.stop(change, key);
+                else
+                    edit(change, key);
+            }, { signal });
+            if (partial) {
+                input.addEventListener('keydown', event => {
+                    if (event.key === 'Escape') {
+                        event.stopPropagation();
+                        typing.stop(null, key);
+                    }
+                }, { signal });
+                input.addEventListener('blur', () => {
+                    if (!input.value)
+                        typing.stop(null, key);
+                }, { signal });
+            }
+            controls.append(input);
+
+        }
+        const canClear = target.account[key === 'startedOn' ? 'canClearStartedOn' : 'canClearFinishedOn'];
+        if (value && canClear) {
+            const clear = insetAction('doki-date-clear', `Clear ${label.toLowerCase()} date`, 'close');
+            clear.addEventListener('click', () => {
+                const change = drafts => setDate(target, drafts, key, null, true);
+                if (typing.field === key)
+                    typing.stop(change, key);
+                else
+                    edit(change, key);
+            }, { signal });
+            controls.append(clear);
+        }
+        return field(label, controls);
+    }
+
+    function fieldColumn(primary, date) {
+        if (!date)
+            return primary;
+        const column = node('div', 'doki-editor-field-column');
+        column.append(primary, date);
+        return column;
+    }
+
+    function fieldsRow(info, model, edit, typing, draft) {
         const row = node('div', 'doki-editor-row doki-editor-fields'), disabled = model.locked;
         const select = node('select', 'doki-select');
         select.dataset.focusKey = 'status';
@@ -1716,8 +1849,11 @@ export function startProgressPopup(win = window, doc = document) {
         }
         select.value = value ?? '';
         select.disabled = disabled;
-        select.addEventListener('change', () => edit(drafts => setStatus(info.targets, drafts, select.value), 'status'), { signal });
-        row.append(field('Status', select));
+        select.addEventListener('change', () => edit(drafts => setStatus(info.targets, drafts, select.value, { all: info.key === 'all' }), 'status'), { signal });
+        const target = info.key === 'all' ? null : info.targets[0];
+        const started = trackerDateField(target, draft, 'Started', 'startedOn', disabled, edit, typing);
+        const finished = trackerDateField(target, draft, 'Finished', 'finishedOn', disabled, edit, typing);
+        row.append(fieldColumn(field('Status', select), started));
         const progress = model.fields.progress;
         if (progress) {
             const stepper = node('div', 'doki-stepper');
@@ -1726,25 +1862,40 @@ export function startProgressPopup(win = window, doc = document) {
             plus.dataset.focusKey = 'plus';
             minus.dataset.icon = 'minus';
             plus.dataset.icon = 'plus';
-            minus.disabled = disabled || progress.value <= 0;
-            plus.disabled = disabled || (progress.max !== null && progress.value >= progress.max);
-            minus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value - 1), progress.value - 1 > 0 ? 'minus' : 'plus'), { signal });
-            plus.addEventListener('click', () => edit(drafts => setProgress(info.targets, drafts, progress.value + 1), progress.max !== null && progress.value + 1 >= progress.max ? 'minus' : 'plus'), { signal });
+            const min = 0;
+            const changeProgress = value => drafts => setProgress(info.targets, drafts, value, { all: info.key === 'all' });
+            minus.disabled = model.locked || progress.value <= min;
+            plus.disabled = model.locked || (progress.max !== null && progress.value >= progress.max);
+            minus.addEventListener('click', () => edit(changeProgress(progress.value - 1), progress.value - 1 > min ? 'minus' : 'plus'), { signal });
+            plus.addEventListener('click', () => edit(changeProgress(progress.value + 1), progress.max !== null && progress.value + 1 >= progress.max ? 'minus' : 'plus'), { signal });
             const count = typedNumber(typing, 'progress', {
-                shown: `${progress.value}`, value: progress.value, label: 'Episodes watched', total: progress.max ?? '?', disabled,
-                min: 0, max: progress.max, step: 1,
+                shown: `${progress.value}`, value: progress.value, label: episodeProgressLabel, total: progress.max ?? '?', disabled: model.locked,
+                min, max: progress.max, step: 1,
                 commit: text => {
                     const typed = text === '' ? NaN : Number(text);
                     return Number.isFinite(typed) && Math.round(typed) !== progress.value
-                        ? drafts => setProgress(info.targets, drafts, typed) : null;
+                        ? changeProgress(typed) : null;
                 }
             });
             stepper.append(minus, count, plus);
-            row.append(field('Episodes watched', stepper));
+            row.append(fieldColumn(field(episodeProgressLabel, stepper), finished));
+        } else if (finished) {
+            row.append(finished);
         }
-        const rating = model.fields.rating;
-        if (rating)
-            row.append(field('Rating', ratingControl(info, rating, disabled, edit, typing)));
+        const rating = model.fields.rating, totalRewatches = model.fields.rewatchCount;
+        const ratingField = rating ? field('Rating', ratingControl(info, rating, disabled, edit, typing)) : null;
+        const countField = totalRewatches == null ? null : field('Total rewatches', typedNumber(typing, 'rewatch-count', {
+            shown: String(totalRewatches), value: totalRewatches, label: 'Total rewatches', disabled, min: 0, max: 2147483647, step: 1,
+            commit: text => {
+                const value = Number(text);
+                return text && Number.isInteger(value) && value >= 0 && value <= 2147483647 && value !== totalRewatches
+                    ? drafts => setRewatchCount(target, drafts, value) : null;
+            }
+        }));
+        if (ratingField)
+            row.append(fieldColumn(ratingField, countField));
+        else if (countField)
+            row.append(countField);
         return row;
     }
 
@@ -1798,11 +1949,11 @@ export function startProgressPopup(win = window, doc = document) {
         range.step = '1';
         range.value = String(progress.value);
         range.disabled = model.locked;
-        range.setAttribute('aria-label', 'Episodes watched');
+        range.setAttribute('aria-label', episodeProgressLabel);
         const updateFill = () => range.style.setProperty('--doki-progress', String(percent(Number(range.value), progress.max) / 100));
         updateFill();
         range.addEventListener('input', updateFill, { signal });
-        range.addEventListener('change', () => edit(drafts => setProgress(info.targets, drafts, Number(range.value)), 'bar'), { signal });
+        range.addEventListener('change', () => edit(drafts => setProgress(info.targets, drafts, Number(range.value), { all: info.key === 'all' }), 'bar'), { signal });
         const tick = node('span', 'doki-track-tick');
         tick.setAttribute('aria-hidden', 'true');
         tick.style.setProperty('--doki-progress', String(percent(model.jellyfin, progress.max) / 100));
@@ -1915,10 +2066,15 @@ export function startProgressPopup(win = window, doc = document) {
             complete.addEventListener('click', () => edit(drafts => markCompleted(info.targets, drafts), 'status'), { signal });
             notes.append(complete);
         }
-        const buttons = syncButtons(info.targets, rowDrafts(current, row), { all: info.key === 'all' });
+        const all = info.key === 'all';
+        const buttons = syncButtons(info.targets, rowDrafts(current, row), { all, isMovie: current.view.isMovie });
+        const reload = (current.cards[row.key] ?? []).some(card => card.kind === 'stale'
+            && info.targets.some(target => target.provider === card.provider) && !card.actions.some(action => action.id === 'force'));
+        if (reload)
+            buttons.up = { ...buttons.up, enabled: false, recommended: false, reason: 'Load the tracker’s current state first' };
         const actions = node('div', 'doki-sync-actions');
-        actions.append(syncButton(current, 'doki-sync-up', buttons.up.label, buttons.up, 'up', () => syncUp(current, row, info.targets)),
-            syncButton(current, 'doki-sync-down', buttons.down.label, buttons.down, 'down', () => syncDown(current, row, info.targets)));
+        actions.append(syncButton(current, 'doki-sync-up', buttons.up.label, buttons.up, 'up', () => syncUp(current, row, info.targets, all)),
+            syncButton(current, 'doki-sync-down', buttons.down.label, buttons.down, 'down', () => syncDown(current, row, info.targets, all)));
         wrap.append(notes, actions);
         return wrap;
     }
@@ -1942,6 +2098,11 @@ export function startProgressPopup(win = window, doc = document) {
     doc.addEventListener('pointercancel', releasePointer, { capture: true, signal });
     win.addEventListener('blur', releasePointer, { signal });
 
+    function renderUnsaved(current) {
+        current.unsaved.hidden = !anyDirty(current.drafts);
+        current.unsaved.querySelector('button').disabled = Boolean(current.busy);
+    }
+
     /** Re-renders the parts an edit changes, keeping focus on the same control. */
     function refresh(current, focusKey = doc.activeElement?.dataset?.focusKey) {
         if (current !== popup || current.removed || !current.view)
@@ -1951,7 +2112,7 @@ export function startProgressPopup(win = window, doc = document) {
             heldRefresh = { current, focusKey: focusKey ?? heldRefresh?.focusKey };
             return;
         }
-        current.unsaved.hidden = !anyDirty(current.drafts);
+        renderUnsaved(current);
         renderDetails(current);
         renderSeasons(current);
         renderHeaderLinks(current);
@@ -1991,8 +2152,8 @@ export function startProgressPopup(win = window, doc = document) {
 
     const finished = operation => !['Queued', 'Running'].includes(operation.state);
 
-    async function runSync(current, kind, provider) {
-        const body = { itemId: current.view.id, provider };
+    async function runSync(current, kind, provider, previewId) {
+        const body = { itemId: current.view.id, provider, ...(previewId ? { previewId } : {}) };
         let started = await request(`AniDoki/user/progress/${kind}`, { method: 'POST', body, abort: current.controller.signal });
         if (started.status === 409 && started.data?.operationId) {
             // Another sync in this direction is running: wait for it, then try once more.
@@ -2019,10 +2180,12 @@ export function startProgressPopup(win = window, doc = document) {
         return "Couldn't sync. Try again in a moment";
     }
 
-    async function syncUp(current, row, targets) {
+    async function syncUp(current, row, targets, all = false) {
         if (current.busy)
             return;
-        const plan = planSyncUp(targets, rowDrafts(current, row), { isMovie: current.view.isMovie, itemId: current.view.id });
+        const plan = planSyncUp(targets, rowDrafts(current, row), { isMovie: current.view.isMovie, itemId: current.view.id, all });
+        if (!plan.edit && !plan.syncs.length)
+            return;
         const byProvider = Object.fromEntries(targets.map(target => [target.provider, target]));
         current.busy = true;
         beginWrite(current);
@@ -2067,23 +2230,147 @@ export function startProgressPopup(win = window, doc = document) {
         await settle(current, row, results, byProvider, notes, settled);
     }
 
-    async function syncDown(current, row, targets) {
-        const provider = planSyncDown(targets, rowDrafts(current, row));
+    const staleInbound = 'Progress changed since this preview. Review the updated episodes before syncing.';
+
+    function inboundTree(seasons, key, heading) {
+        const list = node('ul', 'doki-inbound-seasons');
+        list.setAttribute('role', 'list');
+        for (const season of seasons) {
+            if (!season[key]?.length)
+                continue;
+            const item = node('li');
+            if (season.seasonNumber != null)
+                item.append(node('strong', 'doki-inbound-season', `Season ${season.seasonNumber}`));
+            const episodeList = node('ul', 'doki-inbound-episodes');
+            episodeList.setAttribute('role', 'list');
+            for (const episode of season[key]) {
+                const episodeRow = node('li');
+                episodeRow.append(node('span', 'doki-inbound-number', `Episode ${episode.number}`));
+                if (episode.title)
+                    episodeRow.append(node('span', 'doki-inbound-title', episode.title));
+                episodeList.append(episodeRow);
+            }
+            item.append(episodeList);
+            list.append(item);
+        }
+        if (!list.children.length)
+            return null;
+        const group = node('div', 'doki-inbound-group');
+        if (heading)
+            group.append(node('h3', '', heading));
+        group.append(list);
+        return group;
+    }
+
+    function confirmInbound(current, provider, seasons, unplayed, changed) {
+        const dialog = node('dialog', 'doki-confirm doki-inbound-dialog');
+        dialog.setAttribute('role', 'alertdialog');
+        dialog.setAttribute('aria-labelledby', 'dokiInboundTitle');
+        dialog.setAttribute('aria-describedby', 'dokiInboundWarning');
+        const body = node('div', 'doki-confirm-body doki-inbound-body');
+        const title = node('h2', '', `Update Jellyfin using ${providerName(provider)}?`);
+        title.id = 'dokiInboundTitle';
+        body.append(title);
+        if (changed)
+            body.append(node('p', 'doki-inbound-change', staleInbound));
+        const played = inboundTree(seasons, 'markPlayed', 'Mark played');
+        body.append(inboundTree(seasons, 'markUnplayed', played ? 'Mark unplayed' : ''));
+        if (played)
+            body.append(played);
+        const warning = node('p', 'doki-inbound-warning');
+        warning.id = 'dokiInboundWarning';
+        const notice = node('span', 'doki-inbound-warning-icon', '!');
+        notice.setAttribute('aria-hidden', 'true');
+        warning.append(notice, node('span', '', 'Marking these episodes unplayed clears their play dates in Jellyfin.'));
+        body.append(warning);
+
+        const footer = node('div', 'doki-confirm-footer doki-inbound-footer');
+        const cancel = button('doki-button', 'Cancel');
+        const apply = button('doki-button doki-button-primary', played ? 'Apply changes in Jellyfin'
+            : `Mark ${unplayed} ${unplayed === 1 ? 'episode' : 'episodes'} unplayed`);
+        footer.append(cancel, apply);
+        dialog.append(body, footer);
+        current.inboundDialog = dialog;
+        current.panel.append(dialog);
+        return new Promise(resolve => {
+            const close = accepted => {
+                current.controller.signal.removeEventListener('abort', dismiss);
+                dialog.close();
+                dialog.remove();
+                current.inboundDialog = null;
+                resolve(accepted);
+            };
+            const dismiss = () => close(false);
+            current.controller.signal.addEventListener('abort', dismiss, { once: true });
+            cancel.addEventListener('click', dismiss);
+            apply.addEventListener('click', () => close(true));
+            dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
+            dialog.addEventListener('keydown', event => event.stopPropagation());
+            showThemedDialog(dialog);
+            cancel.focus();
+        });
+    }
+
+    async function syncDown(current, row, targets, all) {
+        const provider = planSyncDown(targets, rowDrafts(current, row), { all, isMovie: current.view.isMovie });
         if (current.busy || !provider)
             return;
         current.busy = true;
-        beginWrite(current);
         delete current.notes[row.key];
         refresh(current);
-        let settled = true;
+        let settled = true, changed = false;
         const notes = [];
         try {
-            const operation = await runSync(current, 'sync-to-jellyfin', provider);
-            if (!operation) {
-                settled = false;
-                notes.push(stillRunning('Still syncing'));
-            } else
-                notes.push(operationNote(operation, 'Jellyfin') ?? { tone: 'success', text: 'Synced to Jellyfin' });
+            for (;;) {
+                let previewId;
+                if (!all && !current.view.isMovie) {
+                    const reply = await request('AniDoki/user/progress/sync-to-jellyfin/preview', {
+                        method: 'POST', body: { itemId: current.view.id, provider }, abort: current.controller.signal
+                    });
+                    if (!reply.ok)
+                        throw reply;
+                    if (current !== popup || current.closing)
+                        return;
+                    const { seasons } = reply.data;
+                    const unplayed = seasons.reduce((sum, season) => sum + season.markUnplayed.length, 0);
+                    if (unplayed) {
+                        if (!await confirmInbound(current, provider, seasons, unplayed, changed)) {
+                            current.busy = false;
+                            refresh(current, 'doki-sync-down');
+                            return;
+                        }
+                        previewId = reply.data.previewId;
+                    } else if (changed || !seasons.some(season => season.markPlayed.length)) {
+                        notes.push(changed ? { tone: 'caution', text: staleInbound } : { tone: 'success', text: 'Jellyfin is up to date' });
+                        break;
+                    }
+                }
+                beginWrite(current);
+                let operation;
+                try {
+                    operation = await runSync(current, 'sync-to-jellyfin', provider, previewId);
+                } catch (failure) {
+                    if (previewId && failure.status === 409 && failure.data === staleInbound) {
+                        endWrite(current, true);
+                        changed = true;
+                        continue;
+                    }
+                    throw failure;
+                }
+                if (!operation) {
+                    settled = false;
+                    notes.push(stillRunning('Still syncing'));
+                } else if (previewId && operation.message === staleInbound) {
+                    endWrite(current, true);
+                    changed = true;
+                    continue;
+                } else if (previewId && operation.message) {
+                    notes.push({ tone: syncTone(operation.state), text: operation.message });
+                } else {
+                    notes.push(operationNote(operation, 'Jellyfin') ?? { tone: 'success', text: 'Synced to Jellyfin' });
+                }
+                break;
+            }
         } catch (failure) {
             settled = false;
             notes.push({ tone: 'error', text: failureNote(failure) });
@@ -2139,8 +2426,12 @@ export function startProgressPopup(win = window, doc = document) {
             refresh(current, `pill:${current.openProvider}`);
             return;
         }
-        if (action === 'force')
-            setRowDrafts(current, row, forceDraft(drafts, card.provider, card.current ?? {}));
+        if (action === 'force') {
+            const next = forceDraft(drafts, card.provider, card.current ?? {});
+            if (next === drafts)
+                return;
+            setRowDrafts(current, row, next);
+        }
         const target = editableTargets(rowTargets(current.view, row)).find(item => item.provider === card.provider);
         if (target)
             syncUp(current, row, [target]);

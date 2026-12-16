@@ -40,8 +40,8 @@ public class SeriesProgressReaderTests {
     [Test]
     public async Task ASeasonMatchedAsFourEntriesShowsEachWithItsEpisodesAndJellyfinProgress() {
         _fixture.Shared(_fixture.Match.Season, Range(1, 12, A), Range(13, 24, B), Range(25, 36, C), Range(37, 48, D));
-        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Completed, 12, false, 0, 80));
-        _fixture.Match.Catalogue.Add(B, 12, new ListState(TrackerStatus.Watching, 3, false, 0));
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Completed, 12, false, 0, 80, new TrackerDate(2024, 5, null), new TrackerDate(2024, 5, 9)));
+        _fixture.Match.Catalogue.Add(B, 12, new ListState(TrackerStatus.Watching, 3, false, 0, StartedOn: new TrackerDate(2025, null, null)));
         _fixture.Match.WatchState.ByUser[_fixture.Alice] = Enumerable.Range(1, 17).ToArray();
 
         SeasonTrackerContract row = (await _fixture.Read())!.Seasons[0].Trackers.Single();
@@ -52,6 +52,8 @@ public class SeriesProgressReaderTests {
         Assert.That(row.Entries[0].Score, Is.EqualTo(80));
         Assert.That(row.Entries[1].Status, Is.EqualTo(TrackerStatus.Watching));
         Assert.That(row.Entries[2].Status, Is.Null, "not on the list");
+        Assert.That(row.Entries.Select(entry => (entry.Id, entry.StartedOn, entry.FinishedOn)),
+            Is.EqualTo(new (int, string?, string?)[] { (A, "2024-05", "2024-05-09"), (B, "2025", null), (C, null, null), (D, null, null) }));
     }
 
     [Test]

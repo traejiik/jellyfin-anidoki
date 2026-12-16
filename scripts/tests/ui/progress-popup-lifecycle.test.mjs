@@ -74,6 +74,82 @@ function activateMenuLink(doc, target, options = {}) {
     return event.defaultPrevented;
 }
 
+test('a stale unplay refreshes the tree and requires a second confirmation', async () => {
+    const view = seriesView();
+    view.seasons[0].trackers[0].entries[0].jellyfinProgress = 12;
+    let previews = 0, writes = 0;
+    const stale = 'Progress changed since this preview. Review the updated episodes before syncing.';
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: view }),
+        'sync-to-jellyfin/preview': () => {
+            previews++;
+            return { body: { previewId: `preview-${previews}`, seasons: [{ seasonNumber: 1, markPlayed: [], markUnplayed: [
+                { itemId: 'ninth', number: 9, title: 'Beacon' },
+                { itemId: previews === 1 ? 'twelfth' : 'tenth', number: previews === 1 ? 12 : 10, title: 'Crosswind' }
+            ] }] } };
+        },
+        'sync-to-jellyfin': () => ({ status: 202, body: { operationId: `apply-${++writes}` } }),
+        'user/operations/': ({ url }) => ({ body: url.endsWith('apply-1') ? { state: 'Skipped', message: stale }
+            : { state: 'Succeeded', message: 'Marked 2 episodes unplayed' } })
+    } });
+    const runtime = await openPopup(env);
+    env.doc.querySelector('[data-focus-key="pill:AniList"]').click();
+    env.doc.querySelector('.doki-sync-down').click();
+    await flush();
+    let confirm = env.doc.querySelector('.doki-inbound-dialog');
+    const textOf = (element, selector) => [...element.querySelectorAll(selector)].map(part => part.textContent);
+    assert.deepEqual(textOf(confirm, '.doki-inbound-season, .doki-inbound-number, .doki-inbound-title'),
+        ['Season 1', 'Episode 9', 'Beacon', 'Episode 12', 'Crosswind']);
+    assert.equal(env.doc.activeElement.textContent, 'Cancel');
+    assert.equal(writes, 0);
+    confirm.querySelector('.doki-button-primary').click();
+    await flush();
+    await env.win.advance(1000);
+    confirm = env.doc.querySelector('.doki-inbound-dialog');
+    assert.match(confirm.querySelector('.doki-inbound-change').textContent, /Progress changed since this preview/);
+    assert.deepEqual(textOf(confirm, '.doki-inbound-number'), ['Episode 9', 'Episode 10']);
+    assert.equal(writes, 1);
+    confirm.querySelector('.doki-button-primary').click();
+    await flush();
+    await env.win.advance(1000);
+    assert.equal(writes, 2);
+    assert.deepEqual(env.requests.filter(request => request.url.endsWith('sync-to-jellyfin')).map(request => request.body.previewId),
+        ['preview-1', 'preview-2']);
+    assert.ok(dialog(env.doc).descendants().some(element => element.textContent === 'Marked 2 episodes unplayed'));
+    runtime.dispose();
+});
+
+test('cancelling the episode preview returns focus without starting a sync', async () => {
+    const view = seriesView();
+    view.seasons[0].trackers[0].entries[0].jellyfinProgress = 9;
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: view }),
+        'sync-to-jellyfin/preview': () => ({ body: { previewId: 'first', seasons: [{ seasonNumber: 1, markPlayed: [],
+            markUnplayed: [{ itemId: 'nine', number: 9, title: 'Beacon' }] }] } })
+    } });
+    const backdrop = env.doc.createElement('div');
+    backdrop.className = 'backgroundContainer';
+    env.doc.body.append(backdrop);
+    env.doc.defaultView = env.win;
+    env.win.getComputedStyle = element => ({
+        background: element === env.doc.documentElement ? 'rgb(16, 16, 16)' : 'transparent',
+        opacity: '1'
+    });
+    const runtime = await openPopup(env);
+    env.doc.querySelector('[data-focus-key="pill:AniList"]').click();
+    env.doc.querySelector('.doki-sync-down').click();
+    await flush();
+    const modal = env.doc.querySelector('.doki-inbound-dialog');
+    assert.equal(modal.querySelector('.doki-popup-background').children[0].style.background, 'rgb(16, 16, 16)');
+    assert.equal(modal.querySelector('.doki-button-primary').textContent, 'Mark 1 episode unplayed');
+    modal.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-inbound-dialog'), null);
+    assert.equal(env.doc.activeElement.dataset.focusKey, 'doki-sync-down');
+    assert.equal(env.requests.some(request => request.url.endsWith('sync-to-jellyfin')), false);
+    runtime.dispose();
+});
+
 test('the Plugin Pages entry opens the library and still works after a menu rebuild', async () => {
     const env = setup({ href: 'http://jf/jf/web/#/home', routes: { '/library': () => ({ body: libraryView() }) } });
     const { menu, label } = pluginPagesLink(env.doc);
@@ -425,7 +501,11 @@ test('sync to tracker saves the draft then reloads', async () => {
         'progress/edit/op-1': () => ++polls < 3 ? { body: { operationId: 'op-1', finished: false, results: [] } }
             : (saved = true, { body: { operationId: 'op-1', finished: true, results: [{ provider: 'AniList', entryId: '1', result: 'Saved', current: null, failure: null }] } }),
         'progress/edit': () => ({ status: 202, body: { operationId: 'op-1' } }),
-        'progress/series/': () => ({ body: seriesView(saved ? { seasons: [{ ...seriesView().seasons[0], trackers: [{ ...seriesView().seasons[0].trackers[0], entries: [entryOf(1, { progress: 4 })] }] }] } : {}) })
+        'progress/series/': () => {
+            const view = seriesView();
+            view.seasons[0].trackers[0].entries = [entryOf(1, { progress: saved ? 4 : 3, startedOn: '2024-05' })];
+            return { body: view };
+        }
     } });
     const popup = await openPopup(env);
     pill(env.doc, 'AniList').click();
@@ -583,12 +663,176 @@ test('polling gives up after a minute', async () => {
     popup.dispose();
 });
 
+const shownDates = doc => [...doc.querySelectorAll('time.doki-editor-date-value')]
+    .map(date => [date.getAttribute('datetime'), date.textContent]);
+
+test('dates follow the selected tracker and split entry without an extra series read', async () => {
+    const view = twoTrackers({ firstEpisode: 1, lastEpisode: 3, startedOn: '2024-05', finishedOn: '2024-05-09' }, { startedOn: '2025' });
+    const season = view.seasons[0];
+    season.episodes = [1, 2, 3, 4];
+    season.watched = [1, 2];
+    season.trackers[0].entries.push(entryOf(2, { firstEpisode: 4, lastEpisode: 26, startedOn: '2024-06-01' }));
+    const env = setup({ routes: { 'progress/series/': () => ({ body: view }) } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+
+    assert.deepEqual(shownDates(env.doc), []);
+    pill(env.doc, 'AniList').click();
+    assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
+    const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
+    assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
+        [['Status', 'Started'], ['Episode Progress', 'Finished']]);
+
+    env.doc.querySelector('[aria-label="One episode more"]').click();
+    assert.deepEqual(shownDates(env.doc), [['2024-05', 'May 2024'], ['2024-05-09', 'May 9, 2024']]);
+    env.doc.querySelector('[data-focus-key="tile:Kitsu"]').click();
+    assert.deepEqual(shownDates(env.doc), [['2025', '2025']]);
+    env.doc.querySelector('[data-focus-key="tile:all"]').click();
+    assert.deepEqual(shownDates(env.doc), []);
+    env.doc.querySelector('[data-focus-key="tile:AniList"]').click();
+
+    const list = env.doc.querySelector('.doki-popup-seasons [role=listbox]');
+    list.querySelectorAll('[role=option]')[1].click();
+    assert.deepEqual(shownDates(env.doc), [['2024-06-01', 'Jun 1, 2024']]);
+    assert.equal(gets(env, 'progress/series/').length, 1);
+    popup.dispose();
+});
+
+test('date editor keeps its columns, preserves a partial date and stages an explicit clear', async () => {
+    const view = twoTrackers({ startedOn: '2024-05', finishedOn: '2024-06-07' }, {});
+    Object.assign(view.trackers[0], { supportsDates: true, canClearStartedOn: true, canClearFinishedOn: true });
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: view }),
+        'progress/edit': () => ({ status: 202, body: { operationId: 'dates' } }),
+        'progress/edit/dates': () => ({ body: { operationId: 'dates', finished: true, results: [] } })
+    } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
+    assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
+        [['Status', 'Started'], ['Episode Progress', 'Finished']]);
+    assert.equal(env.doc.querySelector('[aria-label="Replace started date, currently May 2024"]').textContent, 'May 2024');
+    assert.equal(env.doc.querySelector('[aria-label="Finished"]').value, '2024-06-07');
+
+    const clear = env.doc.querySelector('[aria-label="Clear finished date"]');
+    assert.equal(clear.firstElementChild.dataset.icon, 'close');
+    assert.equal(clear.parentElement, env.doc.querySelector('[aria-label="Finished"]').parentElement);
+    clear.click();
+    assert.equal(env.doc.querySelector('[aria-label="Finished"]').value, '');
+    env.doc.querySelector('.doki-sync-up').click();
+    await flush();
+    const [post] = posts(env, 'progress/edit');
+    assert.equal(post.body.edits[0].clearFinishedOn, true);
+    assert.equal(post.body.edits[0].shown.startedOn, '2024-05');
+    assert.equal(Object.hasOwn(post.body.edits[0], 'startedOn'), false);
+    assert.equal(Object.hasOwn(post.body.edits[0], 'finishedOn'), false);
+    popup.dispose();
+});
+
+test('a rewatch is staged in its tracker panel and an unconfirmed start refreshes without a second save', async () => {
+    const view = twoTrackers({ status: 'Completed', progress: 26, rewatchCount: 0, startedOn: '2024-05', finishedOn: '2024-06-07' }, {});
+    Object.assign(view.trackers[0], { supportsDates: true, canClearStartedOn: true, canClearFinishedOn: true });
+    const refreshed = structuredClone(view);
+    Object.assign(refreshed.seasons[0].trackers[0].entries[0], { rewatching: true, progress: 1 });
+    let submitted = false;
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: submitted ? refreshed : view }),
+        'progress/edit/rewatch': () => ({ body: { operationId: 'rewatch', finished: true, results: [{ provider: 'AniList', result: 'Unconfirmed' }] } }),
+        'progress/edit': () => {
+            submitted = true;
+            return { status: 202, body: { operationId: 'rewatch' } };
+        }
+    } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+    pill(env.doc, 'AniList').click();
+    assert.ok(env.doc.querySelector('[aria-label="Total rewatches: 0, type a value"]'));
+    const status = env.doc.querySelector('[aria-label="Status"]');
+    status.value = 'Rewatching';
+    status.dispatchEvent(new Event('change'));
+    assert.equal(env.doc.querySelector('[aria-label="Status"]').value, 'Rewatching');
+    assert.equal(env.doc.querySelector('.doki-rewatch-action'), null);
+    const columns = [...env.doc.querySelectorAll('.doki-editor-field-column')];
+    assert.deepEqual(columns.map(column => [...column.querySelectorAll('.doki-editor-field-label')].map(label => label.textContent)),
+        [['Status', 'Started'], ['Episode Progress', 'Finished'], ['Rating', 'Total rewatches']]);
+    assert.equal(env.doc.querySelector('[aria-label="Status"]').disabled, false);
+    assert.equal(env.doc.querySelector('.doki-range').getAttribute('aria-label'), 'Episode Progress');
+    assert.ok(env.doc.querySelector('[aria-label="Clear finished date"]'));
+
+    const sync = env.doc.querySelector('.doki-sync-up');
+    sync.click();
+    sync.click();
+    await flush();
+    await env.win.advance(1000);
+    const [post] = posts(env, 'progress/edit');
+    assert.equal(posts(env, 'progress/edit').length, 1);
+    assert.equal(post.body.edits[0].rewatch, 'start');
+    assert.equal(post.body.edits[0].progress, 0);
+    assert.match(env.doc.querySelector('.doki-card-heading').textContent, /didn't confirm/);
+    assert.equal(env.doc.querySelector('[aria-label="Status"]').value, 'Rewatching');
+    assert.equal(env.doc.querySelector('[aria-label="Undo unsaved changes"]').parentElement.hidden, true);
+    popup.dispose();
+});
+
+test('header Undo discards popup drafts across trackers and clears storage without writing', async () => {
+    const view = twoTrackers({ startedOn: '2024-05-09' }, {});
+    Object.assign(view.trackers[0], { supportsDates: true, canClearStartedOn: true });
+    const env = setup({ routes: {
+        '/related?': () => ({ body: { relations: [{ provider: 'AniList', entryId: 5, title: 'Cowboy Bebop: The Movie - Knockin’ on Heaven’s Door' }] } }),
+        'progress/series/': () => ({ body: view })
+    } });
+    env.win.sessionStorage = memoryStorage();
+    const storageKey = `anidoki:drafts:user:${seriesId}`;
+    const popup = await openPopup(env);
+    const undo = env.doc.querySelector('[aria-label="Undo unsaved changes"]');
+    assert.equal(undo.parentElement.hidden, true);
+    pill(env.doc, 'AniList').click();
+    env.doc.querySelector('[aria-label="Clear started date"]').click();
+    env.doc.querySelector('[data-focus-key="tile:Kitsu"]').click();
+    env.doc.querySelector('[aria-label="One episode more"]').click();
+    assert.equal(undo.parentElement.hidden, false);
+    assert.ok(env.win.sessionStorage.getItem(storageKey));
+
+    undo.focus();
+    undo.click();
+    assert.equal(undo.parentElement.hidden, true);
+    assert.equal(env.doc.activeElement.dataset.focusKey, 'breadcrumb');
+    assert.equal(env.doc.querySelector('.doki-pill-dirty'), null);
+    assert.equal(env.win.sessionStorage.getItem(storageKey), null);
+    env.doc.querySelector('[data-focus-key="tile:AniList"]').click();
+    assert.equal(env.doc.querySelector('[aria-label="Started"]').value, '2024-05-09');
+    assert.equal(posts(env, 'progress/edit').length, 0);
+    await flush();
+    const title = env.doc.querySelector('.doki-popup-relation-title');
+    assert.equal(title.title, title.textContent);
+    assert.equal(title.textContent, 'Cowboy Bebop: The Movie - Knockin’ on Heaven’s Door');
+    popup.dispose();
+});
+
+test('a MAL movie can show just the finish date', async () => {
+    const view = twoTrackers({}, {});
+    view.isMovie = true;
+    view.trackers = [{ ...view.trackers[0], provider: 'Mal' }];
+    view.seasons[0].trackers = [{ ...view.seasons[0].trackers[0], provider: 'Mal',
+        entries: [entryOf(1, { totalEpisodes: 1, lastEpisode: 1, finishedOn: '2024-02-29' })] }];
+    const env = setup({ routes: { 'progress/series/': () => ({ body: view }) } });
+    env.win.navigator = { language: 'en-US' };
+    const popup = await openPopup(env);
+
+    pill(env.doc, 'Mal').click();
+    assert.deepEqual(shownDates(env.doc), [['2024-02-29', 'Feb 29, 2024']]);
+    assert.equal(env.doc.querySelector('time.doki-editor-date-value').parentElement.children[0].textContent, 'Finished');
+    popup.dispose();
+});
+
 test('the expanded pill shows the editor and sync buttons with reasons', async () => {
     const env = setup();
     const popup = await openPopup(env);
     pill(env.doc, 'AniList').click();
     await flush();
     const open = env.doc.querySelector('.doki-pill-open');
+    assert.equal(open.querySelector('time.doki-editor-date-value'), null);
     assert.equal(open.querySelector('[data-focus-key="pill:AniList"]').getAttribute('aria-expanded'), 'true');
     assert.ok(env.doc.activeElement === open.querySelector('[data-focus-key="pill:AniList"]'), 'focus moves to the open pill');
     const up = env.doc.querySelector('.doki-sync-up');
@@ -676,7 +920,7 @@ test('clicking the episode count types a value: Enter keeps it and Escape puts t
     await flush();
     const count = env.doc.querySelector('[data-focus-key="progress"]');
     assert.equal(count.querySelector('strong').textContent, '3');
-    assert.equal(count.getAttribute('aria-label'), 'Episodes watched: 3 of 26, type a value');
+    assert.equal(count.getAttribute('aria-label'), 'Episode Progress: 3 of 26, type a value');
     count.click();
     await flush();
     let box = env.doc.querySelector('[data-focus-key="progress-edit"]');

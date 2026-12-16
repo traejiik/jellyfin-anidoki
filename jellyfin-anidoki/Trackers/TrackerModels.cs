@@ -14,7 +14,7 @@ public enum MediaKind { Series, Movie }
 
 public enum RelationKind { Sequel, Prequel, SideStory, AlternativeVersion, AlternativeSetting, Other }
 
-public enum RewatchTransition { None, Start, Continue, Finish }
+public enum RewatchTransition { None, Start, Continue, Finish, Stop }
 
 /// <summary>Tracker IDs resolved for one Jellyfin item.</summary>
 public sealed record ResolvedIds(int? AniList, int? Mal, int? Kitsu, int? AniDb);
@@ -28,7 +28,8 @@ public sealed record EntryRef(ApiName Provider, int Id, string? AlternativeId, C
 /// The user's list state. <see cref="RewatchCount"/> is null when the provider does not report it; <see cref="Score"/> is
 /// 1–100 (see <see cref="ScoreScale"/>), null when unrated or the provider has no score.
 /// </summary>
-public sealed record ListState(TrackerStatus Status, int Progress, bool Rewatching, int? RewatchCount, int? Score = null);
+public sealed record ListState(TrackerStatus Status, int Progress, bool Rewatching, int? RewatchCount, int? Score = null,
+    TrackerDate? StartedOn = null, TrackerDate? FinishedOn = null);
 
 /// <summary>
 /// An entry as read. <see cref="TotalEpisodes"/> is 0 when unknown; <see cref="List"/> is null when it is not on the list;
@@ -47,13 +48,17 @@ public sealed record EntryCandidate(EntryRef Entry, EntryTitles Titles, int Tota
 public sealed record EntryRelation(RelationKind Kind, EntryRef Entry, string? Title = null, string? CoverUrl = null, int? MalId = null);
 
 /// <summary>
-/// What should be true after a write. A rewatch change (<see cref="Rewatch"/> other than None) must target
-/// <see cref="TrackerStatus.Completed"/>: Start and Continue leave a rewatch in progress at <see cref="Progress"/>,
-/// Finish completes it and counts it once. <see cref="Score"/> (1–100) sets the list score and <see cref="ClearScore"/>
+/// What should be true after a write. Start and Continue leave a rewatch in progress at
+/// <see cref="Progress"/>. Finish completes it and counts it once by default. Stop clears the flag
+/// and applies the selected status. <see cref="RewatchCount"/> overrides the resulting count when supplied. <see cref="Score"/> (1–100) sets the list score and <see cref="ClearScore"/>
 /// removes it; with neither, the score is left as it is and no score is sent.
 /// </summary>
 public sealed record EntryChange(int Progress, TrackerStatus Status, RewatchTransition Rewatch = RewatchTransition.None,
-    DateTime? StartDate = null, DateTime? EndDate = null, int? Score = null, bool ClearScore = false);
+    DateTime? StartDate = null, DateTime? EndDate = null, int? Score = null, bool ClearScore = false, TrackerDateEdit? DateEdit = null,
+    int? RewatchCount = null);
+
+public sealed record TrackerDateEdit(DateOnly? StartedOn = null, DateOnly? FinishedOn = null,
+    bool ClearStartedOn = false, bool ClearFinishedOn = false);
 
 /// <summary>
 /// What the provider acknowledged. <see cref="Complete"/> is false when a multi-call write stopped part way, or when a score

@@ -154,6 +154,25 @@ public class Mal {
 
     private const string EntryWithScore = "{\"id\":500,\"title\":\"Fixture Show\",\"num_episodes\":12,\"my_list_status\":{\"status\":\"watching\",\"score\":SCORE,\"num_episodes_watched\":3,\"is_rewatching\":false,\"updated_at\":\"2026-01-01T00:00:00Z\"}}";
 
+    [TestCase("2024-05-09", "2024-06-07", "2024-05-09", "2024-06-07")]
+    [TestCase(null, "2024-02-30", null, null)]
+    public async Task ReadEntryUsesMyListDatesRatherThanAiringDates(string? start, string? finish, string? expectedStart, string? expectedFinish) {
+        string payload = $$$"""
+            {"id":500,"title":"Fixture Show","num_episodes":12,"start_date":"2013-01-02","end_date":"2013-03-04",
+             "my_list_status":{"status":"watching","num_episodes_watched":3,"start_date":{{{JsonSerializer.Serialize(start)}}},"finish_date":{{{JsonSerializer.Serialize(finish)}}}}}
+            """;
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, payload))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+
+        var entry = await provider.ReadEntry(new EntryRef(ApiName.Mal, 500, null), default);
+
+        Assert.That(entry?.List?.Progress, Is.EqualTo(3));
+        Assert.That(entry?.List?.StartedOn?.ToIsoString(), Is.EqualTo(expectedStart));
+        Assert.That(entry?.List?.FinishedOn?.ToIsoString(), Is.EqualTo(expectedFinish));
+        Assert.That(requests.Single().Uri?.Query, Does.Contain("my_list_status"));
+    }
+
     private const string SavedStatus = "{\"status\":\"watching\",\"score\":SCORE,\"num_episodes_watched\":5,\"is_rewatching\":false,\"updated_at\":\"2026-01-01T00:00:00Z\"}";
 
     [TestCase("7", 70)]
@@ -164,6 +183,97 @@ public class Mal {
         var anime = await client.GetAnime(500);
 
         Assert.That(anime!.MyListStatus!.ScoreRaw, Is.EqualTo(raw));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    [SetCulture("th-TH")]
+    public async Task DateEditSendsOnlyTheSelectedFormField(bool start) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, SavedStatus.Replace("SCORE", "7")))));
+        var date = new DateOnly(2024, 5, 9);
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: start ? new(StartedOn: date) : new(FinishedOn: date));
+        var set = requests.Single().Body;
+        Assert.That(set, Does.Contain(start ? "start_date=2024-05-09" : "finish_date=2024-05-09"));
+        Assert.That(set, Does.Not.Contain(start ? "finish_date=" : "start_date="));
+        requests.Clear();
+
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: new(ClearStartedOn: start, ClearFinishedOn: !start));
+        Assert.That(requests.Single().Body!.Split('&'), Does.Contain(start ? "start_date=" : "finish_date="));
+        Assert.That(requests.Single().Body, Does.Not.Contain(start ? "finish_date=" : "start_date="));
+    }
+
+    [TestCase(HttpStatusCode.OK, "2024-05-09", true)]
+    [TestCase(HttpStatusCode.OK, "2024-05-08", false)]
+    [TestCase(HttpStatusCode.BadGateway, null, false)]
+    public async Task DateEditRequiresAFreshTrackerRead(HttpStatusCode readCode, string? reported, bool confirmed) {
+        string read = $$$"""
+            {"id":500,"title":"Fixture Show","num_episodes":12,"my_list_status":{"status":"watching",
+             "num_episodes_watched":5,"start_date":{{{JsonSerializer.Serialize(reported)}}}}}
+            """;
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, SavedStatus.Replace("SCORE", "0")), (readCode, read))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12, new ListState(TrackerStatus.Watching, 5, false, null), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(5, TrackerStatus.Watching, DateEdit: new(StartedOn: new DateOnly(2024, 5, 9))), default);
+
+        Assert.That(receipt?.Complete, Is.EqualTo(confirmed));
+        Assert.That(requests.Count(request => request.Method == HttpMethod.Put), Is.EqualTo(1));
+        Assert.That(requests.Last().Method, Is.EqualTo(HttpMethod.Get));
+    }
+
+    [TestCase(RewatchTransition.Start, 1, true)]
+    [TestCase(RewatchTransition.Continue, 3, true)]
+    [TestCase(RewatchTransition.Stop, 12, false)]
+    public async Task MalRewatchWritesSendTheFlagWithoutChangingTheCount(RewatchTransition action, int progress, bool active) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, MalRewatchReceipt(2)))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, action != RewatchTransition.Start, null), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(progress, TrackerStatus.Completed, action), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        Assert.That(requests.Single().Body, Does.Contain("status=completed").And.Contain($"num_watched_episodes={progress}")
+            .And.Contain($"is_rewatching={active}").IgnoreCase.And.Not.Contain("num_times_rewatched")
+            .And.Not.Contain("start_date").And.Not.Contain("finish_date").And.Not.Contain("score"));
+    }
+
+    [TestCase(3, true)]
+    [TestCase(2, false)]
+    [TestCase(null, false)]
+    public async Task MalFinishIncrementsTheCountFromTheFirstWrite(int? acknowledgedCount, bool confirmed) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, MalRewatchReceipt(2)),
+            (HttpStatusCode.OK, acknowledgedCount is int count ? MalRewatchReceipt(count) : "{}"))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, true, null), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(12, TrackerStatus.Completed, RewatchTransition.Finish), default);
+
+        Assert.That(receipt?.Complete, Is.EqualTo(confirmed));
+        Assert.That(requests, Has.Count.EqualTo(2));
+        Assert.That(requests[0].Body, Does.Contain("is_rewatching=false").And.Not.Contain("num_times_rewatched"));
+        Assert.That(requests[1].Body, Does.Contain("num_times_rewatched=3"));
+    }
+
+    private static string MalRewatchReceipt(int count) =>
+        $$$"""{"status":"completed","num_episodes_watched":12,"is_rewatching":false,"num_times_rewatched":{{{count}}}}""";
+
+    [Test]
+    public void MalClearIsRefusedUntilVerified() {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new MalTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, SavedStatus.Replace("SCORE", "0")))));
+        var provider = new TrackerProvider(ApiName.Mal, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Mal, 500, null), 12, null, DateTimeOffset.UtcNow);
+
+        Assert.ThrowsAsync<ArgumentException>(() => provider.Apply(entry,
+            new EntryChange(5, TrackerStatus.Watching, DateEdit: new(ClearStartedOn: true)), default));
+        Assert.That(requests, Is.Empty);
     }
 
     [Test]

@@ -171,7 +171,7 @@ public class KitsuApiCalls {
     /// <returns>The library entry's attributes as Kitsu acknowledged them, or null when the write was not confirmed.</returns>
     internal async Task<KitsuUpdate.Attributes?> UpdateAnimeStatusReceipt(int animeId, int numberOfWatchedEpisodes, KitsuUpdate.Status status,
         bool? isRewatching = null, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null,
-        int? ratingTwenty = null, bool clearRating = false) {
+        int? ratingTwenty = null, bool clearRating = false, TrackerDateEdit? dateEdit = null) {
         _logger.LogDebug("({Provider}) Preparing to update anime {AnimeId}", ApiName.Kitsu, animeId);
         int? userId = await GetUserId();
 
@@ -218,13 +218,8 @@ public class KitsuApiCalls {
                 payload.Data.Attributes.ReconsumeCount = numberOfTimesRewatched.Value;
             }
 
-            if (startDate != null) {
-                payload.Data.Attributes.StartedAt = startDate.Value;
-            }
-
-            if (endDate != null) {
-                payload.Data.Attributes.FinishedAt = endDate.Value;
-            }
+            payload.Data.Attributes.StartedAt = DateAttribute(dateEdit?.StartedOn, dateEdit?.ClearStartedOn == true, startDate);
+            payload.Data.Attributes.FinishedAt = DateAttribute(dateEdit?.FinishedOn, dateEdit?.ClearFinishedOn == true, endDate);
 
             if (ratingTwenty != null) {
                 payload.Data.Attributes.RatingTwenty = ratingTwenty.Value;
@@ -266,6 +261,14 @@ public class KitsuApiCalls {
         }
 
         return null;
+    }
+
+    private static JsonElement? DateAttribute(DateOnly? date, bool clear, DateTime? automaticDate) {
+        if (clear)
+            return JsonSerializer.SerializeToElement<object?>(null);
+        if (date is { } chosen)
+            return JsonSerializer.SerializeToElement(chosen.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        return automaticDate is { } automatic ? JsonSerializer.SerializeToElement(automatic) : null;
     }
 
     public async Task<KitsuUpdate.KitsuLibraryEntry?> GetUserAnimeStatus(int userId, int animeId) {

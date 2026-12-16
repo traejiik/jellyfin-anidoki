@@ -323,7 +323,99 @@ public class AniList {
     private static string? Variable(Helpers.SentRequest request, string name) =>
         Body(request).GetProperty("variables").TryGetProperty(name, out var value) ? value.GetString() : null;
 
+    [TestCase(RewatchTransition.Start, 1, "REPEATING", null, 2)]
+    [TestCase(RewatchTransition.Continue, 3, "REPEATING", null, 1)]
+    [TestCase(RewatchTransition.Finish, 12, "COMPLETED", "3", 1)]
+    [TestCase(RewatchTransition.Stop, 12, "COMPLETED", "2", 1)]
+    public async Task RewatchWritesUseTheExpectedStatusAndRepeat(RewatchTransition action, int progress, string status, string? repeat, int writes) {
+        var requests = new List<Helpers.SentRequest>();
+        string saved = RewatchReceipt(progress, status);
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            Enumerable.Repeat((HttpStatusCode.OK, saved), writes).ToArray())));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.AniList, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, action != RewatchTransition.Start, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(progress, TrackerStatus.Completed, action), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        Assert.That(requests, Has.Count.EqualTo(writes));
+        foreach (var request in requests) {
+            Assert.That(Variable(request, "status"), Is.EqualTo(status));
+            Assert.That(Variable(request, "progress"), Is.EqualTo(progress.ToString()));
+            Assert.That(Variable(request, "repeat"), Is.EqualTo(repeat));
+            Assert.That(Query(request), Does.Not.Contain("startedAt").And.Not.Contain("completedAt").And.Not.Contain("score"));
+        }
+    }
+
+    private static string RewatchReceipt(int progress, string status) =>
+        $$$$"""{"data":{"SaveMediaListEntry":{"id":500,"progress":{{{{progress}}}},"status":"{{{{status}}}}","repeat":2}}}""";
+
+    [Test]
+    public async Task StoppingAniListCorrectsAnImplicitCountIncrease() {
+        var requests = new List<Helpers.SentRequest>();
+        string incremented = RewatchReceipt(12, "COMPLETED").Replace("repeat\":2", "repeat\":3", StringComparison.Ordinal);
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, incremented), (HttpStatusCode.OK, RewatchReceipt(12, "COMPLETED")))));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.AniList, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, true, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(12, TrackerStatus.Completed, RewatchTransition.Stop), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        Assert.That(receipt?.RewatchCount, Is.EqualTo(2));
+        Assert.That(requests.Select(request => Variable(request, "repeat")), Is.EqualTo(new[] { "2", "2" }));
+    }
+
+    [Test]
+    public async Task ASecondFailedAniListStartWriteLeavesAnIncompleteReceipt() {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, RewatchReceipt(12, "REPEATING")), (HttpStatusCode.OK, "{}"))));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.AniList, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 12, false, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(1, TrackerStatus.Completed, RewatchTransition.Start), default);
+
+        Assert.That(receipt?.Complete, Is.False);
+        Assert.That(requests, Has.Count.EqualTo(2));
+    }
+
     private const string EntryWithScore = "{\"data\":{\"Media\":{\"id\":500,\"episodes\":12,\"mediaListEntry\":{\"status\":\"CURRENT\",\"progress\":3,\"repeat\":0,\"score\":SCORE}}}}";
+
+    [TestCase("""{"year":2024}""", """{"year":2024,"month":5}""", "2024", "2024-05")]
+    [TestCase("""{"year":2024,"month":2,"day":29}""", "{}", "2024-02-29", null)]
+    [TestCase("""{"year":2024,"day":9}""", """{"year":2024,"month":2,"day":30}""", null, null)]
+    public async Task ReadEntryPreservesAniListDatePrecision(string start, string finish, string? expectedStart, string? expectedFinish) {
+        var requests = new List<Helpers.SentRequest>();
+        string payload = """{"data":{"Media":{"id":500,"episodes":12,"mediaListEntry":{"status":"CURRENT","progress":3,"startedAt":"""
+            + start + ""","completedAt":""" + finish + "}}}}";
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, payload))));
+        var provider = new TrackerProvider(ApiName.AniList, client, TimeProvider.System);
+
+        var entry = await provider.ReadEntry(new EntryRef(ApiName.AniList, 500, null), default);
+
+        Assert.That(entry?.List?.Progress, Is.EqualTo(3));
+        Assert.That(entry?.List?.StartedOn?.ToIsoString(), Is.EqualTo(expectedStart));
+        Assert.That(entry?.List?.FinishedOn?.ToIsoString(), Is.EqualTo(expectedFinish));
+        string query = Query(requests.Single()).Split("mediaListEntry")[1];
+        Assert.That(query, Does.Contain("startedAt").And.Contain("completedAt"));
+    }
+
+    [TestCase("""{"year":2024,"month":2,"day":29}""", "2024-02-29")]
+    [TestCase("""{"year":2024,"month":2}""", null)]
+    [TestCase("null", null)]
+    [SetCulture("th-TH")]
+    public async Task FilteredListOnlyUsesCompleteFinishDatesForInboundSync(string finish, string? expected) {
+        string payload = """{"data":{"MediaListCollection":{"hasNextChunk":false,"lists":[{"entries":[{"media":{"id":500,"siteUrl":"https://anilist.co/anime/500"},"progress":3,"completedAt":"""
+            + finish + " }]}]}}}";
+        var api = SignedInApi(Helpers.Sequence((HttpStatusCode.OK, payload)));
+        var entries = await new AniListTrackerClient(api).GetAnimeList(Status.Completed, 1);
+
+        Assert.That(entries!.Single().MyListStatus?.FinishDate, Is.EqualTo(expected));
+    }
 
     [Test]
     public async Task TheEntryScoreIsReadOnTheHundredPointScale() {
@@ -360,6 +452,22 @@ public class AniList {
         Assert.That(query, Does.Contain("score(format: POINT_100)"));
         Assert.That(Variable(sent.Single(), "scoreRaw"), Is.EqualTo("85"));
         Assert.That(response!.AcknowledgedScoreRaw, Is.EqualTo(85));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task DateEditKeepsTheUntouchedFuzzyDate(bool start) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new AniListTrackerClient(SignedInApi(Helpers.RecordedSequence(requests, (HttpStatusCode.OK, SavedEntry.Replace("SCORE", "85")))));
+        var date = new DateOnly(2024, 5, 9);
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: start ? new(StartedOn: date) : new(FinishedOn: date));
+        string selected = start ? "startedAt" : "completedAt", other = start ? "completedAt" : "startedAt";
+        Assert.That(Query(requests.Single()), Does.Contain(selected).And.Not.Contain(other));
+        Assert.That(Variable(requests.Single(), start ? "startYear" : "endYear"), Is.EqualTo("2024"));
+        requests.Clear();
+
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: new(ClearStartedOn: start, ClearFinishedOn: !start));
+        Assert.That(Query(requests.Single()), Does.Contain(selected + ": {year: null, month: null, day: null}").And.Not.Contain(other));
     }
 
     [Test]

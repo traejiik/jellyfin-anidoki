@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.AnimeIds;
@@ -43,6 +45,8 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
             NumEpisodesWatched = entry.Attributes.Progress ?? 0,
             IsRewatching = entry.Attributes.Reconsuming ?? false,
             RewatchCount = entry.Attributes.ReconsumeCount ?? 0,
+            StartedOn = CalendarDate(entry.Attributes.StartedAt),
+            FinishedOn = CalendarDate(entry.Attributes.FinishedAt),
             ScoreRaw = entry.Attributes.RatingTwenty is > 0 and var rating ? rating * 5 : null
         };
         switch (entry.Attributes.Status) {
@@ -71,7 +75,7 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
 
     public async Task<UpdateAnimeStatusResponse?> UpdateAnime(int animeId, int numberOfWatchedEpisodes, Status status, bool? isRewatching = null,
         int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null, string? alternativeId = null,
-        ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null, bool clearScore = false) {
+        ArmClient.OfflineDatabaseResponse? ids = null, bool? isShow = null, int? scoreRaw = null, bool clearScore = false, TrackerDateEdit? dateEdit = null) {
         KitsuUpdate.Status kitsuStatus = status switch {
             Status.Watching => KitsuUpdate.Status.current,
             Status.Completed or Status.Rewatching => isRewatching == true ? KitsuUpdate.Status.current : KitsuUpdate.Status.completed,
@@ -83,7 +87,7 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
         // Kitsu rates 2–20 in steps of one, which is 10–100 in steps of five on the contracts' scale.
         int? ratingTwenty = scoreRaw == null ? null : Math.Clamp((int)Math.Round(scoreRaw.Value / 5m, MidpointRounding.AwayFromZero), 2, 20);
         KitsuUpdate.Attributes? acknowledged = await api.UpdateAnimeStatusReceipt(animeId, numberOfWatchedEpisodes, kitsuStatus, isRewatching,
-            numberOfTimesRewatched, startDate, endDate, ratingTwenty, clearScore);
+            numberOfTimesRewatched, startDate, endDate, ratingTwenty, clearScore, dateEdit);
         if (acknowledged == null)
             return null;
         return new UpdateAnimeStatusResponse {
@@ -159,6 +163,10 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
         return result;
     }
 
+    private static TrackerDate? CalendarDate(JsonElement? value) =>
+        value is { ValueKind: JsonValueKind.String } element && element.TryGetDateTimeOffset(out DateTimeOffset date)
+            ? TrackerDate.FromParts(date.Year, date.Month, date.Day) : null;
+
     /// <summary>
     /// The list as read for one status: each entry carries that status, since the request filters by it, and the title of
     /// the anime the response includes for it.
@@ -176,7 +184,10 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
             }
             anime.MyListStatus = new MyListStatus { Status = status };
             if (entry.Attributes != null) {
-                anime.MyListStatus.FinishDate = entry.Attributes.FinishedAt.ToString();
+                anime.MyListStatus.FinishedOn = CalendarDate(entry.Attributes.FinishedAt);
+                // Bulk sync has historically used the timestamp at second precision in server-local time.
+                if (entry.Attributes.FinishedAt is { ValueKind: JsonValueKind.String } finished && finished.TryGetDateTime(out DateTime date))
+                    anime.MyListStatus.FinishDate = date.ToString("s", CultureInfo.InvariantCulture);
                 if (entry.Attributes.Progress != null)
                     anime.MyListStatus.NumEpisodesWatched = entry.Attributes.Progress.Value;
             }

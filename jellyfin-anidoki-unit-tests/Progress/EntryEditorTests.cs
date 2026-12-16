@@ -45,6 +45,22 @@ public class EntryEditorTests {
 
     private Task<EditCheck> Check(params EntryEditContract[] edits) => Check(_fixture.Series.Id, edits);
 
+    private sealed class LocalDateClock : TimeProvider {
+        public override DateTimeOffset GetUtcNow() => new(2025, 1, 1, 23, 30, 0, TimeSpan.Zero);
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.CreateCustomTimeZone("Test East", TimeSpan.FromHours(2), "Test East", "Test East");
+    }
+
+    [Test]
+    public async Task DateValidationUsesTheServersLocalDay() {
+        var editor = new EntryEditor(_fixture.Items, _fixture.Reader, _fixture.Match.Trackers, NullLogger<EntryEditor>.Instance, new LocalDateClock());
+        var today = Edit(shown: Shown() with { DatesKnown = true }) with { StartedOn = "2025-01-02" };
+        var accepted = await editor.Check(_fixture.Alice, new EditRequest(_fixture.Series.Id, [today]), true, default);
+        var refused = await editor.Check(_fixture.Alice, new EditRequest(_fixture.Series.Id, [today with { StartedOn = "2025-01-03" }]), true, default);
+
+        Assert.That(accepted, Is.TypeOf<EditCheck.Ready>());
+        Assert.That(refused, Is.EqualTo(new EditCheck.Invalid("Dates cannot be after today.")));
+    }
+
     private Task<EditCheck> Check(Guid item, params EntryEditContract[] edits) =>
         _editor.Check(_fixture.Alice, new EditRequest(item, edits), true, CancellationToken.None);
 
@@ -86,7 +102,42 @@ public class EntryEditorTests {
 
         EditResultContract result = outcome.Results.Single();
         Assert.That(result.Result, Is.EqualTo(EditResultKind.Stale));
-        Assert.That(result.Current, Is.EqualTo(new ShownStateContract(TrackerStatus.Watching, 8, 70)));
+        Assert.That(result.Current, Is.EqualTo(new ShownStateContract(TrackerStatus.Watching, 8, 70, DatesKnown: true, RewatchCount: 0)));
+        Assert.That(_tracker.Writes, Is.Empty);
+    }
+
+    [TestCase("2024-02-29", null, false, true)]
+    [TestCase("2023-02-29", null, false, false)]
+    [TestCase("2024-05", null, false, false)]
+    [TestCase("2025-01-02", null, false, false)]
+    [TestCase("2024-05-09", "2024-05-09", false, true)]
+    [TestCase("2024-05-09", "2024-04-30", false, false)]
+    [TestCase("2024-05-09", null, true, false)]
+    public void ValidatesExplicitCalendarDates(string? started, string? finished, bool clear, bool valid) {
+        var edit = Edit(shown: Shown() with { DatesKnown = true }) with {
+            StartedOn = started,
+            FinishedOn = finished,
+            ClearStartedOn = clear
+        };
+        var problem = EntryEditor.Problem(edit, null, ProviderCapabilities.For(ApiName.AniList), new DateOnly(2025, 1, 1));
+        Assert.That(problem == null, Is.EqualTo(valid));
+    }
+
+    [TestCase("2024-04-30", false)]
+    [TestCase("2024-05-09", true)]
+    public void KeepsTheUnknownDayOfAnExistingPartialDate(string finish, bool valid) {
+        var edit = Edit(shown: Shown() with { DatesKnown = true, StartedOn = "2024-05" }) with { FinishedOn = finish };
+        var problem = EntryEditor.Problem(edit, null, ProviderCapabilities.For(ApiName.AniList), new DateOnly(2025, 1, 1));
+        Assert.That(problem == null, Is.EqualTo(valid));
+    }
+
+    [Test]
+    public async Task AChangeToPartialDatePrecisionMakesTheEditStale() {
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 8, false, 0, 70, new TrackerDate(2024, 5, 9)));
+        var outcome = await Save(Edit(shown: Shown() with { DatesKnown = true, StartedOn = "2024-05" }) with { FinishedOn = "2024-06-07" });
+        var result = outcome.Results.Single();
+        Assert.That(result.Result, Is.EqualTo(EditResultKind.Stale));
+        Assert.That(result.Current?.StartedOn, Is.EqualTo("2024-05-09"));
         Assert.That(_tracker.Writes, Is.Empty);
     }
 
@@ -107,8 +158,95 @@ public class EntryEditorTests {
     public async Task AnEntryBeingRewatchedIsNotEditedSoItsRewatchIsNotEnded() {
         _fixture.Match.Catalogue.Add(B, 12, new ListState(TrackerStatus.Completed, 1, true, 1));
 
-        Assert.That(await Check(Edit(entry: B, shown: Shown(TrackerStatus.Completed, 1, null), status: TrackerStatus.Completed, progress: 1, score: 85)),
+        Assert.That(await Check(Edit(entry: B, shown: Shown(TrackerStatus.Completed, 1, null) with { Rewatching = true }, status: TrackerStatus.Completed, progress: 1, score: 85)),
             Is.TypeOf<EditCheck.Invalid>());
+    }
+
+    [TestCase("start", false, 1, RewatchTransition.Start, true, 0)]
+    [TestCase("continue", true, 0, RewatchTransition.Continue, true, 0)]
+    [TestCase("finish", true, 12, RewatchTransition.Finish, false, 1)]
+    [TestCase("stop", true, 12, RewatchTransition.Stop, false, 0)]
+    public async Task RewatchActionsReachTheTracker(string action, bool active, int progress, RewatchTransition transition, bool after, int count) {
+        var request = RewatchEdit(action, active, progress);
+        var result = (await Save(request)).Results.Single();
+
+        Assert.That(result.Result, Is.EqualTo(EditResultKind.Saved));
+        Assert.That(_tracker.Writes.Single().Change, Is.EqualTo(new EntryChange(progress, TrackerStatus.Completed, transition)));
+        Assert.That(_fixture.Match.Catalogue.Entries[A].List, Is.EqualTo(new ListState(TrackerStatus.Completed, progress, after, count, 70)));
+    }
+
+    private EntryEditContract RewatchEdit(string action, bool active, int progress, int total = 12) {
+        int saved = active ? 4 : total;
+        _fixture.Match.Catalogue.Add(A, total, new ListState(TrackerStatus.Completed, saved, active, 0, 70));
+        return Edit(shown: Shown(TrackerStatus.Completed, saved) with { Rewatching = active, RewatchCount = 0 },
+            status: TrackerStatus.Completed, progress: progress) with { Rewatch = action };
+    }
+
+    [TestCase("start", false, -1, 12)]
+    [TestCase("start", false, 13, 12)]
+    [TestCase("start", true, 1, 12)]
+    [TestCase("continue", false, 3, 12)]
+    [TestCase("continue", true, -1, 12)]
+    [TestCase("finish", true, 3, 12)]
+    [TestCase("stop", true, 13, 12)]
+    [TestCase("stop", false, 12, 12)]
+    [TestCase("Finish", true, 12, 12)]
+    public async Task IneligibleRewatchActionsAreRejected(string action, bool active, int progress, int total) {
+        Assert.That(await Check(RewatchEdit(action, active, progress, total)), Is.TypeOf<EditCheck.Invalid>());
+        Assert.That(_tracker.Writes, Is.Empty);
+    }
+
+    [Test]
+    public async Task FinishingAcceptsAnExplicitCountAndOtherEdits() {
+        var request = RewatchEdit("finish", true, 12);
+        var edit = request with { RewatchCount = 0, Score = 50, StartedOn = "2024-01-01", Shown = request.Shown with { DatesKnown = true } };
+
+        Assert.That((await Save(edit)).Results.Single().Result, Is.EqualTo(EditResultKind.Saved));
+        var change = _tracker.Writes.Single().Change;
+        Assert.That(change.RewatchCount, Is.Zero);
+        Assert.That(change.Score, Is.EqualTo(50));
+        Assert.That(change.DateEdit?.StartedOn, Is.EqualTo(new DateOnly(2024, 1, 1)));
+    }
+
+    [Test]
+    public async Task ACountCanChangeWithoutStartingARewatch() {
+        var request = RewatchEdit("start", false, 12) with { Rewatch = null, RewatchCount = 2 };
+
+        Assert.That((await Save(request)).Results.Single().Result, Is.EqualTo(EditResultKind.Saved));
+        Assert.That(_tracker.Writes.Single().Change.Rewatch, Is.EqualTo(RewatchTransition.None));
+        Assert.That(_fixture.Match.Catalogue.Entries[A].List?.RewatchCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task ChoosingPausedLeavesTheRewatchWithoutCountingIt() {
+        var request = RewatchEdit("stop", true, 4) with { Status = TrackerStatus.OnHold };
+
+        Assert.That((await Save(request)).Results.Single().Result, Is.EqualTo(EditResultKind.Saved));
+        Assert.That(_fixture.Match.Catalogue.Entries[A].List, Is.EqualTo(new ListState(TrackerStatus.OnHold, 4, false, 0, 70)));
+    }
+
+    [TestCase(ApiName.AniList, false)]
+    [TestCase(ApiName.Kitsu, false)]
+    [TestCase(ApiName.Mal, true)]
+    public void RewatchCountMakesTheSnapshotStaleWhenTheTrackerReportsIt(ApiName provider, bool matches) {
+        var edit = RewatchEdit("finish", true, 12);
+        var state = _fixture.Match.Catalogue.Entries[A];
+        var changed = state with { List = new ListState(TrackerStatus.Completed, 4, true, 1, 70) };
+        Assert.That(EntryEditor.Matches(changed, edit.Shown, ProviderCapabilities.For(provider)), Is.EqualTo(matches));
+    }
+
+    [Test]
+    public async Task TwoQueuedFinishesAgainstTheSameRewatchCountItOnce() {
+        var request = RewatchEdit("finish", true, 12);
+        var ready = (EditCheck.Ready)await Check(request);
+        var first = _runner.Enqueue(_fixture.Alice, OperationKind.Edit, ready.SeriesName, operation => _editor.Run(ready.Edits, operation))!;
+        var second = _runner.Enqueue(_fixture.Alice, OperationKind.Edit, ready.SeriesName, operation => _editor.Run(ready.Edits, operation))!;
+        await Task.WhenAll(first.Completion, second.Completion);
+
+        var stale = EntryEditor.Results(_store.Read(second.OperationId)!, _store.ReadActions(second.OperationId)).Results.Single();
+        Assert.That(stale.Result, Is.EqualTo(EditResultKind.Stale));
+        Assert.That(stale.Current, Is.EqualTo(new ShownStateContract(TrackerStatus.Completed, 12, 70, DatesKnown: true, RewatchCount: 1)));
+        Assert.That(_tracker.Writes, Has.Count.EqualTo(1));
     }
 
     [Test]

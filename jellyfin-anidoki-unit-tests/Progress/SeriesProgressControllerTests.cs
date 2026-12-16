@@ -20,6 +20,7 @@ using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Model.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -56,7 +57,7 @@ public class SeriesProgressControllerTests {
     public void TearDown() => _fixture.Dispose();
 
     private SeriesProgressController As(User user) => new(_fixture.Reader, _editor, null!, new SeriesInbound(_fixture.Reader, new FakePlayedEpisodes(),
-        NullLogger<SeriesInbound>.Instance), _fixture.Items, _fixture.Match.Trackers, _runner, _store, _fixture.Match.Users.Object) {
+        NullLogger<SeriesInbound>.Instance, new MemoryCache(new MemoryCacheOptions())), _fixture.Items, _fixture.Match.Trackers, _runner, _store, _fixture.Match.Users.Object) {
         ControllerContext = new ControllerContext {
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimValues.UserId, user.Id.ToString())])) }
         }
@@ -71,6 +72,19 @@ public class SeriesProgressControllerTests {
         var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, CancellationToken.None);
 
         Assert.That(((OkObjectResult)result.Result!).Value, Is.TypeOf<SeriesViewContract>());
+    }
+
+    [Test]
+    public async Task ReadSeriesReturnsIsoDateFields() {
+        _fixture.Shared(_fixture.Match.Season, Range(1, 4, A));
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 3, false, 0, StartedOn: new TrackerDate(2024, 5, null)));
+
+        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, CancellationToken.None);
+        var series = (SeriesViewContract)((OkObjectResult)result.Result!).Value!;
+        var entry = System.Text.Json.JsonSerializer.SerializeToElement(series.Seasons[0].Trackers.Single().Entries.Single());
+
+        Assert.That(entry.GetProperty("startedOn").GetString(), Is.EqualTo("2024-05"));
+        Assert.That(entry.GetProperty("finishedOn").ValueKind, Is.EqualTo(System.Text.Json.JsonValueKind.Null));
     }
 
     [Test]

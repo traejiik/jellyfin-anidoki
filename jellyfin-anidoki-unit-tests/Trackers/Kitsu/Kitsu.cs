@@ -392,6 +392,31 @@ public class Kitsu {
     private static System.Text.Json.JsonElement SentAttributes(Helpers.SentRequest request) =>
         System.Text.Json.JsonDocument.Parse(request.Body!).RootElement.GetProperty("data").GetProperty("attributes");
 
+    [TestCase(RewatchTransition.Start, 1, "current", true, null)]
+    [TestCase(RewatchTransition.Continue, 3, "current", null, null)]
+    [TestCase(RewatchTransition.Finish, 12, "completed", false, 3)]
+    [TestCase(RewatchTransition.Stop, 12, "completed", false, null)]
+    public async Task RewatchWritesSetOnlyTheKitsuAttributesNeeded(RewatchTransition action, int progress, string status, bool? active, int? count) {
+        var requests = new List<Helpers.SentRequest>();
+        string saved = $$$$"""{"data":{"id":"9","type":"libraryEntries","attributes":{"status":"{{{{status}}}}","progress":{{{{progress}}}},"ratingTwenty":17}}}""";
+        var client = new KitsuTrackerClient(Api(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, LibraryEntry("17")), (HttpStatusCode.OK, saved)), KitsuUser));
+        var provider = new TrackerProvider(ApiName.Kitsu, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Kitsu, 500, null), 12,
+            new ListState(TrackerStatus.Completed, 4, action != RewatchTransition.Start, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(progress, TrackerStatus.Completed, action), default);
+
+        Assert.That(receipt?.Complete, Is.True);
+        var attributes = SentAttributes(requests.Single(request => request.Method == HttpMethod.Patch));
+        Assert.That(attributes.GetProperty("status").GetString(), Is.EqualTo(status));
+        Assert.That(attributes.GetProperty("progress").GetInt32(), Is.EqualTo(progress));
+        Assert.That(attributes.TryGetProperty("reconsuming", out var flag) ? flag.GetBoolean() : (bool?)null, Is.EqualTo(active));
+        Assert.That(attributes.TryGetProperty("reconsumeCount", out var repeat) ? repeat.GetInt32() : (int?)null, Is.EqualTo(count));
+        foreach (var key in new[] { "ratingTwenty", "startedAt", "finishedAt" })
+            Assert.That(attributes.TryGetProperty(key, out _), Is.False);
+    }
+
     [TestCase("17", 85)]
     [TestCase("null", null)]
     public async Task TheRatingIsReadFromRatingTwenty(string rating, int? raw) {
@@ -400,6 +425,40 @@ public class Kitsu {
         var status = await client.GetConvertedUserList(500);
 
         Assert.That(status.ScoreRaw, Is.EqualTo(raw));
+    }
+
+    [TestCase("2024-05-09T23:45:00-03:00", "2024-06-01T00:15:00+02:00", "2024-05-09", "2024-06-01")]
+    [TestCase(null, "invalid", null, null)]
+    public async Task ReadEntryKeepsKitsuCalendarDayFromResponse(string? start, string? finish, string? expectedStart, string? expectedFinish) {
+        var requests = new List<Helpers.SentRequest>();
+        string dates = $""" "startedAt":{JsonSerializer.Serialize(start)},"finishedAt":{JsonSerializer.Serialize(finish)}, """;
+        const string ratingKey = "\"ratingTwenty\":";
+        string entryResponse = LibraryEntry("17").Replace(ratingKey, dates + ratingKey, StringComparison.Ordinal);
+        var client = new KitsuTrackerClient(Api(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, """{"data":{"id":"500","attributes":{"canonicalTitle":"Fixture Show","episodeCount":12}}}"""),
+            (HttpStatusCode.OK, """{"data":[]}"""),
+            (HttpStatusCode.OK, entryResponse)), KitsuUser));
+        var provider = new TrackerProvider(ApiName.Kitsu, client, TimeProvider.System);
+
+        var entry = await provider.ReadEntry(new EntryRef(ApiName.Kitsu, 500, null), default);
+
+        Assert.That(entry?.List?.Progress, Is.EqualTo(3));
+        Assert.That(entry?.List?.StartedOn?.ToIsoString(), Is.EqualTo(expectedStart));
+        Assert.That(entry?.List?.FinishedOn?.ToIsoString(), Is.EqualTo(expectedFinish));
+        Assert.That(requests.Select(request => request.Uri?.AbsolutePath), Is.EqualTo(new[] {
+            "/api/edge/anime/500", "/api/edge/anime/500/media-relationships", "/api/edge/library-entries"
+        }));
+    }
+
+    [Test]
+    [SetCulture("th-TH")]
+    public async Task FilteredListKeepsKitsuFinishTimeForInboundSync() {
+        string payload = LibraryEntry("17").Replace("\"ratingTwenty\":", "\"finishedAt\":\"2026-01-03T14:15:16Z\",\"ratingTwenty\":", StringComparison.Ordinal);
+        var client = new KitsuTrackerClient(Api(Helpers.Sequence((HttpStatusCode.OK, payload)), KitsuUser));
+
+        var entries = await client.GetAnimeList(Status.Completed, 1);
+
+        Assert.That(entries!.Single().MyListStatus?.FinishDate, Is.EqualTo("2026-01-03T14:15:16"));
     }
 
     [Test]
@@ -412,6 +471,26 @@ public class Kitsu {
 
         Assert.That(SentAttributes(sent[1]).GetProperty("ratingTwenty").GetInt32(), Is.EqualTo(17));
         Assert.That(response!.AcknowledgedScoreRaw, Is.EqualTo(85));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task DateEditUsesUtcCalendarDayAndExplicitNull(bool start) {
+        var requests = new List<Helpers.SentRequest>();
+        var client = new KitsuTrackerClient(Api(Helpers.RecordedSequence(requests,
+            (HttpStatusCode.OK, LibraryEntry("17")), (HttpStatusCode.OK, SavedEntry("17"))), KitsuUser));
+        var date = new DateOnly(2024, 5, 9);
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: start ? new(StartedOn: date) : new(FinishedOn: date));
+        string selected = start ? "startedAt" : "finishedAt", other = start ? "finishedAt" : "startedAt";
+        var set = SentAttributes(requests.Last());
+        Assert.That(set.GetProperty(selected).GetString(), Is.EqualTo("2024-05-09T00:00:00Z"));
+        Assert.That(set.TryGetProperty(other, out _), Is.False);
+        requests.Clear();
+
+        await client.UpdateAnime(500, 5, Status.Watching, dateEdit: new(ClearStartedOn: start, ClearFinishedOn: !start));
+        var clear = SentAttributes(requests.Last());
+        Assert.That(clear.GetProperty(selected).ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(clear.TryGetProperty(other, out _), Is.False);
     }
 
     [Test]

@@ -119,6 +119,20 @@ public class InboundApplyTests {
         });
     }
 
+    [TestCase("2026-01-03T14:15:16", "2026-01-03T14:15:16")]
+    [TestCase("2026-01-03", "2026-01-03T00:00:00")]
+    [TestCase(null, "now")]
+    [SetCulture("th-TH")]
+    public async Task FinishDateKeepsItsTimeOnInboundApply(string? finishDate, string expected) {
+        Show("Alpha", 1001);
+        _harness.Entry(1001, "Alpha", Status.Completed, 4, finishDate);
+
+        await Apply((await Preview()).Single());
+
+        Assert.That(_harness.Saves, Has.Count.EqualTo(5));
+        Assert.That(_harness.Saves, Is.All.EndsWith(expected));
+    }
+
     [Test]
     public async Task OnlyTheSelectedSeasonIsMarked() {
         Show("Alpha", 1001);

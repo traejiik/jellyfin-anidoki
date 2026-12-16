@@ -10,6 +10,7 @@ using jellyfin_anidoki.ManualMarks;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Playback;
+using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers.Mal;
@@ -278,6 +279,50 @@ public class TriggerCharacterizationTests {
         var operation = (await Finished(user, 1)).Single();
         Assert.That(operation.Source, Is.EqualTo("Control Movie"));
         Assert.That(_marks.Read(user, "key", pending.OperationId)!.State, Is.EqualTo(ManualMarkState.Cancelled));
+    }
+
+    [Test]
+    public async Task InboundUnplayClearsThePendingMarkAndLedgerWithoutStartingSync() {
+        var user = NewUser();
+        Configure(user.Id);
+        var episode = (Episode)TimedEpisode();
+        var oldDate = DateTime.UtcNow.AddMinutes(-10);
+        var data = new UserItemData { Key = episode.Id.ToString("N"), Played = true, LastPlayedDate = oldDate };
+        var users = new Mock<IUserManager>();
+        users.Setup(manager => manager.GetUserById(user.Id)).Returns(user);
+        _harness.Library.Library.Setup(manager => manager.GetItemById(episode.Id)).Returns(episode);
+        _userData.Setup(manager => manager.GetUserData(user, episode)).Returns(data);
+        _userData.Setup(manager => manager.SaveUserData(user, episode, data, UserDataSaveReason.UpdateUserData, It.IsAny<CancellationToken>()))
+            .Callback(() => Toggle(user.Id, episode, data.Played, UserDataSaveReason.UpdateUserData));
+        var pending = _marks.CreateOrGet(new ManualMarkRequest(Guid.NewGuid(), user.Id, "key", episode.Id, "Fixture Show", 5,
+            "Episode 5", _clock.GetUtcNow(), "fingerprint"))!;
+        _ledger.TryRecord(user.Id, episode.Id, "prior-play", CompletionTrigger.Stop, Guid.NewGuid());
+        var anotherUser = Guid.NewGuid();
+        _ledger.TryRecord(anotherUser, episode.Id, "prior-play", CompletionTrigger.Stop, Guid.NewGuid());
+
+        await StartToggles();
+        _second = PlaybackHost(_runner);
+        await _second.StartAsync(CancellationToken.None);
+        var adapter = new JellyfinPlayedEpisodes(_harness.Library.Library.Object, users.Object, _userData.Object,
+            NullLogger<JellyfinPlayedEpisodes>.Instance, _marks, _ledger);
+        Assert.That(adapter.SaveEpisode(user.Id, new LibraryEpisode(5, episode, true, false, oldDate), false, default), Is.True);
+        adapter.FinishUnplay(user.Id, episode);
+
+        Assert.That(data.Played, Is.False);
+        Assert.That(data.LastPlayedDate, Is.Null);
+        _userData.Verify(manager => manager.SaveUserData(user, episode, data, UserDataSaveReason.UpdateUserData, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.That(_marks.Read(user.Id, "key", pending.OperationId)?.State, Is.EqualTo(ManualMarkState.Cancelled));
+        Assert.That(_ledger.RecentFor(user.Id, episode.Id, CompletionLedger.DedupeWindow), Is.Empty);
+        Assert.That(_ledger.RecentFor(anotherUser, episode.Id, CompletionLedger.DedupeWindow), Has.Count.EqualTo(1));
+        Assert.That(_store.ReadForUser(user.Id), Is.Empty);
+
+        Play("full-after-unplay", episode, 0, 1400, user);
+        StopAt("full-after-unplay", episode, 1400, user);
+        Assert.That((await Finished(user.Id, 1)).Single().Kind, Is.EqualTo(OperationKind.Playback));
+        StopAt("full-after-unplay", episode, 1400, user);
+        await _runner.Drain();
+        Assert.That(_store.ReadForUser(user.Id), Has.Count.EqualTo(1));
+        Assert.That(_ledger.RecentFor(user.Id, episode.Id, CompletionLedger.DedupeWindow), Has.Count.EqualTo(1));
     }
 
     [Test]
