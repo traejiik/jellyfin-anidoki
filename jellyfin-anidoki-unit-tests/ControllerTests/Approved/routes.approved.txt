@@ -77,6 +77,7 @@ GET AniDoki/user/progress/series/{itemId:guid}/available | auth=authenticated | 
 GET AniDoki/user/progress/series/{itemId:guid}/related | auth=authenticated | action=ReadRelated | params=itemId:Guid, sourceKey[Query]:String, entries[Query]:String[], cancellationToken:CancellationToken | api=yes | order=- | precedence=1.11121
 GET AniDoki/user/progress/series/{itemId:guid}/summary | auth=authenticated | action=Summary | params=itemId:Guid | api=yes | order=- | precedence=1.11121
 POST AniDoki/user/progress/sync-to-jellyfin | auth=authenticated | action=SyncToJellyfin | params=request[Body]:SeriesSyncRequest | api=yes | order=- | precedence=1.111
+POST AniDoki/user/progress/sync-to-jellyfin/preview | auth=authenticated | action=PreviewSyncToJellyfin | params=request[Body]:SeriesSyncRequest, cancellationToken:CancellationToken | api=yes | order=- | precedence=1.1111
 POST AniDoki/user/progress/sync-to-trackers | auth=authenticated | action=SyncToTrackers | params=request[Body]:SeriesSyncRequest | api=yes | order=- | precedence=1.111
 POST AniDoki/user/progress/undo | auth=authenticated | action=Undo | params=request[Body]:UndoRequest | api=yes | order=- | precedence=1.111
 GET AniDoki/user/progress/undo/{operationId:guid} | auth=authenticated | action=Read | params=operationId:Guid | api=yes | order=- | precedence=1.1112

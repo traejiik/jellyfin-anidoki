@@ -20,6 +20,7 @@ using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Model.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -56,7 +57,7 @@ public class SeriesProgressControllerTests {
     public void TearDown() => _fixture.Dispose();
 
     private SeriesProgressController As(User user) => new(_fixture.Reader, _editor, null!, new SeriesInbound(_fixture.Reader, new FakePlayedEpisodes(),
-        NullLogger<SeriesInbound>.Instance), _fixture.Items, _fixture.Match.Trackers, _runner, _store, _fixture.Match.Users.Object) {
+        NullLogger<SeriesInbound>.Instance, new MemoryCache(new MemoryCacheOptions())), _fixture.Items, _fixture.Match.Trackers, _runner, _store, _fixture.Match.Users.Object) {
         ControllerContext = new ControllerContext {
             HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimValues.UserId, user.Id.ToString())])) }
         }

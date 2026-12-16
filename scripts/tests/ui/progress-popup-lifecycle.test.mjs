@@ -74,6 +74,82 @@ function activateMenuLink(doc, target, options = {}) {
     return event.defaultPrevented;
 }
 
+test('a stale unplay refreshes the tree and requires a second confirmation', async () => {
+    const view = seriesView();
+    view.seasons[0].trackers[0].entries[0].jellyfinProgress = 12;
+    let previews = 0, writes = 0;
+    const stale = 'Progress changed since this preview. Review the updated episodes before syncing.';
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: view }),
+        'sync-to-jellyfin/preview': () => {
+            previews++;
+            return { body: { previewId: `preview-${previews}`, seasons: [{ seasonNumber: 1, markPlayed: [], markUnplayed: [
+                { itemId: 'ninth', number: 9, title: 'Beacon' },
+                { itemId: previews === 1 ? 'twelfth' : 'tenth', number: previews === 1 ? 12 : 10, title: 'Crosswind' }
+            ] }] } };
+        },
+        'sync-to-jellyfin': () => ({ status: 202, body: { operationId: `apply-${++writes}` } }),
+        'user/operations/': ({ url }) => ({ body: url.endsWith('apply-1') ? { state: 'Skipped', message: stale }
+            : { state: 'Succeeded', message: 'Marked 2 episodes unplayed' } })
+    } });
+    const runtime = await openPopup(env);
+    env.doc.querySelector('[data-focus-key="pill:AniList"]').click();
+    env.doc.querySelector('.doki-sync-down').click();
+    await flush();
+    let confirm = env.doc.querySelector('.doki-inbound-dialog');
+    const textOf = (element, selector) => [...element.querySelectorAll(selector)].map(part => part.textContent);
+    assert.deepEqual(textOf(confirm, '.doki-inbound-season, .doki-inbound-number, .doki-inbound-title'),
+        ['Season 1', 'Episode 9', 'Beacon', 'Episode 12', 'Crosswind']);
+    assert.equal(env.doc.activeElement.textContent, 'Cancel');
+    assert.equal(writes, 0);
+    confirm.querySelector('.doki-button-primary').click();
+    await flush();
+    await env.win.advance(1000);
+    confirm = env.doc.querySelector('.doki-inbound-dialog');
+    assert.match(confirm.querySelector('.doki-inbound-change').textContent, /Progress changed since this preview/);
+    assert.deepEqual(textOf(confirm, '.doki-inbound-number'), ['Episode 9', 'Episode 10']);
+    assert.equal(writes, 1);
+    confirm.querySelector('.doki-button-primary').click();
+    await flush();
+    await env.win.advance(1000);
+    assert.equal(writes, 2);
+    assert.deepEqual(env.requests.filter(request => request.url.endsWith('sync-to-jellyfin')).map(request => request.body.previewId),
+        ['preview-1', 'preview-2']);
+    assert.ok(dialog(env.doc).descendants().some(element => element.textContent === 'Marked 2 episodes unplayed'));
+    runtime.dispose();
+});
+
+test('cancelling the episode preview returns focus without starting a sync', async () => {
+    const view = seriesView();
+    view.seasons[0].trackers[0].entries[0].jellyfinProgress = 9;
+    const env = setup({ routes: {
+        'progress/series/': () => ({ body: view }),
+        'sync-to-jellyfin/preview': () => ({ body: { previewId: 'first', seasons: [{ seasonNumber: 1, markPlayed: [],
+            markUnplayed: [{ itemId: 'nine', number: 9, title: 'Beacon' }] }] } })
+    } });
+    const backdrop = env.doc.createElement('div');
+    backdrop.className = 'backgroundContainer';
+    env.doc.body.append(backdrop);
+    env.doc.defaultView = env.win;
+    env.win.getComputedStyle = element => ({
+        background: element === env.doc.documentElement ? 'rgb(16, 16, 16)' : 'transparent',
+        opacity: '1'
+    });
+    const runtime = await openPopup(env);
+    env.doc.querySelector('[data-focus-key="pill:AniList"]').click();
+    env.doc.querySelector('.doki-sync-down').click();
+    await flush();
+    const modal = env.doc.querySelector('.doki-inbound-dialog');
+    assert.equal(modal.querySelector('.doki-popup-background').children[0].style.background, 'rgb(16, 16, 16)');
+    assert.equal(modal.querySelector('.doki-button-primary').textContent, 'Mark 1 episode unplayed');
+    modal.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await flush();
+    assert.equal(env.doc.querySelector('.doki-inbound-dialog'), null);
+    assert.equal(env.doc.activeElement.dataset.focusKey, 'doki-sync-down');
+    assert.equal(env.requests.some(request => request.url.endsWith('sync-to-jellyfin')), false);
+    runtime.dispose();
+});
+
 test('the Plugin Pages entry opens the library and still works after a menu rebuild', async () => {
     const env = setup({ href: 'http://jf/jf/web/#/home', routes: { '/library': () => ({ body: libraryView() }) } });
     const { menu, label } = pluginPagesLink(env.doc);

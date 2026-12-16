@@ -1,4 +1,4 @@
-import { followThemeAccent, matchesSettingsRequest, onThemeChange, popupBackground } from './common.js';
+import { followThemeAccent, matchesSettingsRequest, onThemeChange, popupBackground, showThemedDialog } from './common.js';
 import { providerName } from './outcome-lines.js';
 import { createPopupLibrary } from './popup-library.js';
 import {
@@ -680,7 +680,7 @@ export function startProgressPopup(win = window, doc = document) {
             }, { signal });
             for (const type of ['wheel', 'touchmove'])
                 scrim.addEventListener(type, event => {
-                    if (!shell.body.contains(event.target))
+                    if (!shell.body.contains(event.target) && !popup?.inboundDialog?.contains(event.target))
                         event.preventDefault();
                 }, { passive: false, signal });
             doc.documentElement.classList?.add('doki-popup-open');
@@ -2067,14 +2067,14 @@ export function startProgressPopup(win = window, doc = document) {
             notes.append(complete);
         }
         const all = info.key === 'all';
-        const buttons = syncButtons(info.targets, rowDrafts(current, row), { all });
+        const buttons = syncButtons(info.targets, rowDrafts(current, row), { all, isMovie: current.view.isMovie });
         const reload = (current.cards[row.key] ?? []).some(card => card.kind === 'stale'
             && info.targets.some(target => target.provider === card.provider) && !card.actions.some(action => action.id === 'force'));
         if (reload)
             buttons.up = { ...buttons.up, enabled: false, recommended: false, reason: 'Load the tracker’s current state first' };
         const actions = node('div', 'doki-sync-actions');
         actions.append(syncButton(current, 'doki-sync-up', buttons.up.label, buttons.up, 'up', () => syncUp(current, row, info.targets, all)),
-            syncButton(current, 'doki-sync-down', buttons.down.label, buttons.down, 'down', () => syncDown(current, row, info.targets)));
+            syncButton(current, 'doki-sync-down', buttons.down.label, buttons.down, 'down', () => syncDown(current, row, info.targets, all)));
         wrap.append(notes, actions);
         return wrap;
     }
@@ -2152,8 +2152,8 @@ export function startProgressPopup(win = window, doc = document) {
 
     const finished = operation => !['Queued', 'Running'].includes(operation.state);
 
-    async function runSync(current, kind, provider) {
-        const body = { itemId: current.view.id, provider };
+    async function runSync(current, kind, provider, previewId) {
+        const body = { itemId: current.view.id, provider, ...(previewId ? { previewId } : {}) };
         let started = await request(`AniDoki/user/progress/${kind}`, { method: 'POST', body, abort: current.controller.signal });
         if (started.status === 409 && started.data?.operationId) {
             // Another sync in this direction is running: wait for it, then try once more.
@@ -2230,23 +2230,147 @@ export function startProgressPopup(win = window, doc = document) {
         await settle(current, row, results, byProvider, notes, settled);
     }
 
-    async function syncDown(current, row, targets) {
-        const provider = planSyncDown(targets, rowDrafts(current, row));
+    const staleInbound = 'Progress changed since this preview. Review the updated episodes before syncing.';
+
+    function inboundTree(seasons, key, heading) {
+        const list = node('ul', 'doki-inbound-seasons');
+        list.setAttribute('role', 'list');
+        for (const season of seasons) {
+            if (!season[key]?.length)
+                continue;
+            const item = node('li');
+            if (season.seasonNumber != null)
+                item.append(node('strong', 'doki-inbound-season', `Season ${season.seasonNumber}`));
+            const episodeList = node('ul', 'doki-inbound-episodes');
+            episodeList.setAttribute('role', 'list');
+            for (const episode of season[key]) {
+                const episodeRow = node('li');
+                episodeRow.append(node('span', 'doki-inbound-number', `Episode ${episode.number}`));
+                if (episode.title)
+                    episodeRow.append(node('span', 'doki-inbound-title', episode.title));
+                episodeList.append(episodeRow);
+            }
+            item.append(episodeList);
+            list.append(item);
+        }
+        if (!list.children.length)
+            return null;
+        const group = node('div', 'doki-inbound-group');
+        if (heading)
+            group.append(node('h3', '', heading));
+        group.append(list);
+        return group;
+    }
+
+    function confirmInbound(current, provider, seasons, unplayed, changed) {
+        const dialog = node('dialog', 'doki-confirm doki-inbound-dialog');
+        dialog.setAttribute('role', 'alertdialog');
+        dialog.setAttribute('aria-labelledby', 'dokiInboundTitle');
+        dialog.setAttribute('aria-describedby', 'dokiInboundWarning');
+        const body = node('div', 'doki-confirm-body doki-inbound-body');
+        const title = node('h2', '', `Update Jellyfin using ${providerName(provider)}?`);
+        title.id = 'dokiInboundTitle';
+        body.append(title);
+        if (changed)
+            body.append(node('p', 'doki-inbound-change', staleInbound));
+        const played = inboundTree(seasons, 'markPlayed', 'Mark played');
+        body.append(inboundTree(seasons, 'markUnplayed', played ? 'Mark unplayed' : ''));
+        if (played)
+            body.append(played);
+        const warning = node('p', 'doki-inbound-warning');
+        warning.id = 'dokiInboundWarning';
+        const notice = node('span', 'doki-inbound-warning-icon', '!');
+        notice.setAttribute('aria-hidden', 'true');
+        warning.append(notice, node('span', '', 'Marking these episodes unplayed clears their play dates in Jellyfin.'));
+        body.append(warning);
+
+        const footer = node('div', 'doki-confirm-footer doki-inbound-footer');
+        const cancel = button('doki-button', 'Cancel');
+        const apply = button('doki-button doki-button-primary', played ? 'Apply changes in Jellyfin'
+            : `Mark ${unplayed} ${unplayed === 1 ? 'episode' : 'episodes'} unplayed`);
+        footer.append(cancel, apply);
+        dialog.append(body, footer);
+        current.inboundDialog = dialog;
+        current.panel.append(dialog);
+        return new Promise(resolve => {
+            const close = accepted => {
+                current.controller.signal.removeEventListener('abort', dismiss);
+                dialog.close();
+                dialog.remove();
+                current.inboundDialog = null;
+                resolve(accepted);
+            };
+            const dismiss = () => close(false);
+            current.controller.signal.addEventListener('abort', dismiss, { once: true });
+            cancel.addEventListener('click', dismiss);
+            apply.addEventListener('click', () => close(true));
+            dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
+            dialog.addEventListener('keydown', event => event.stopPropagation());
+            showThemedDialog(dialog);
+            cancel.focus();
+        });
+    }
+
+    async function syncDown(current, row, targets, all) {
+        const provider = planSyncDown(targets, rowDrafts(current, row), { all, isMovie: current.view.isMovie });
         if (current.busy || !provider)
             return;
         current.busy = true;
-        beginWrite(current);
         delete current.notes[row.key];
         refresh(current);
-        let settled = true;
+        let settled = true, changed = false;
         const notes = [];
         try {
-            const operation = await runSync(current, 'sync-to-jellyfin', provider);
-            if (!operation) {
-                settled = false;
-                notes.push(stillRunning('Still syncing'));
-            } else
-                notes.push(operationNote(operation, 'Jellyfin') ?? { tone: 'success', text: 'Synced to Jellyfin' });
+            for (;;) {
+                let previewId;
+                if (!all && !current.view.isMovie) {
+                    const reply = await request('AniDoki/user/progress/sync-to-jellyfin/preview', {
+                        method: 'POST', body: { itemId: current.view.id, provider }, abort: current.controller.signal
+                    });
+                    if (!reply.ok)
+                        throw reply;
+                    if (current !== popup || current.closing)
+                        return;
+                    const { seasons } = reply.data;
+                    const unplayed = seasons.reduce((sum, season) => sum + season.markUnplayed.length, 0);
+                    if (unplayed) {
+                        if (!await confirmInbound(current, provider, seasons, unplayed, changed)) {
+                            current.busy = false;
+                            refresh(current, 'doki-sync-down');
+                            return;
+                        }
+                        previewId = reply.data.previewId;
+                    } else if (changed || !seasons.some(season => season.markPlayed.length)) {
+                        notes.push(changed ? { tone: 'caution', text: staleInbound } : { tone: 'success', text: 'Jellyfin is up to date' });
+                        break;
+                    }
+                }
+                beginWrite(current);
+                let operation;
+                try {
+                    operation = await runSync(current, 'sync-to-jellyfin', provider, previewId);
+                } catch (failure) {
+                    if (previewId && failure.status === 409 && failure.data === staleInbound) {
+                        endWrite(current, true);
+                        changed = true;
+                        continue;
+                    }
+                    throw failure;
+                }
+                if (!operation) {
+                    settled = false;
+                    notes.push(stillRunning('Still syncing'));
+                } else if (previewId && operation.message === staleInbound) {
+                    endWrite(current, true);
+                    changed = true;
+                    continue;
+                } else if (previewId && operation.message) {
+                    notes.push({ tone: syncTone(operation.state), text: operation.message });
+                } else {
+                    notes.push(operationNote(operation, 'Jellyfin') ?? { tone: 'success', text: 'Synced to Jellyfin' });
+                }
+                break;
+            }
         } catch (failure) {
             settled = false;
             notes.push({ tone: 'error', text: failureNote(failure) });

@@ -114,14 +114,34 @@ public sealed class SeriesProgressController(SeriesProgressReader reader, EntryE
         StartSync(request, OperationKind.SyncToTrackers, item => item.IsMovie ? "A movie updates its trackers when you watch it." : null,
             (user, item, _, operation) => outbound.Run(user, item.Id, request.Provider, operation));
 
-    /// <summary>D5: Sync to Jellyfin for one series, when the tracker is ahead. Only ever marks episodes played.</summary>
+    [HttpPost("sync-to-jellyfin/preview")]
+    public async Task<ActionResult<InboundSyncPreview>> PreviewSyncToJellyfin([FromBody] SeriesSyncRequest request, CancellationToken cancellationToken) {
+        if (!ConfigHelper.UserPagesEnabled())
+            return NotFound();
+        if (Me() is not { } user)
+            return Unauthorized();
+        if (items.Find(request.ItemId, user) is not { } item)
+            return NotFound();
+        if (trackers.ForOwner(user, request.Provider) is not { } tracker)
+            return UnprocessableEntity($"{request.Provider} is not linked.");
+        return Ok(await inbound.Preview(item, user, tracker, ApplySavedMatches, cancellationToken));
+    }
+
+    /// <summary>Sync to Jellyfin. Unplaying requires a current, user-confirmed preview.</summary>
     [HttpPost("sync-to-jellyfin")]
-    public ActionResult<OperationStarted> SyncToJellyfin([FromBody] SeriesSyncRequest request) =>
-        StartSync(request, OperationKind.SyncFromTrackers, _ => null,
-            (user, item, tracker, operation) => inbound.Run(item, user, tracker, ApplySavedMatches, operation));
+    public ActionResult<OperationStarted> SyncToJellyfin([FromBody] SeriesSyncRequest request) {
+        InboundConfirmation? preview = null;
+        return StartSync(request, OperationKind.SyncFromTrackers, _ => null,
+            (user, item, tracker, operation) => preview == null
+                ? inbound.Run(item, user, tracker, ApplySavedMatches, operation)
+                : inbound.ApplyPreview(item, user, tracker, ApplySavedMatches, preview, operation),
+            (user, item) => request.PreviewId is not { } id
+                || !item.IsMovie && (preview = inbound.TakePreview(id, user, item.Id, request.Provider)) != null);
+    }
 
     private ActionResult<OperationStarted> StartSync(SeriesSyncRequest request, OperationKind kind,
-        Func<SeriesItem, string?> refuse, Func<Guid, SeriesItem, ITrackerProvider, OperationContext, Task> run) {
+        Func<SeriesItem, string?> refuse, Func<Guid, SeriesItem, ITrackerProvider, OperationContext, Task> run,
+        Func<Guid, SeriesItem, bool>? accept = null) {
         if (!ConfigHelper.UserPagesEnabled())
             return NotFound();
         if (Me() is not { } user)
@@ -134,6 +154,8 @@ public sealed class SeriesProgressController(SeriesProgressReader reader, EntryE
             return UnprocessableEntity(problem);
         if (store.FindActive(user, kind) is { } active)
             return Conflict(new OperationStarted(active));
+        if (accept?.Invoke(user, item) == false)
+            return Conflict(SeriesInbound.StaleMessage);
         OperationRunner.Handle? handle = runner.Enqueue(user, kind, $"{item.Name} ({request.Provider})", operation => run(user, item, tracker, operation));
         return handle == null ? StatusCode(StatusCodes.Status503ServiceUnavailable, "Nothing was synced.") : Accepted(new OperationStarted(handle.OperationId));
     }
