@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/traejiik/jellyfin-anidoki/development/docs/assets/branding/anidoki-card.png",
     "versions": [
       {
+        "version": "2.5.0.0",
+        "targetAbi": "12.4.0.0",
+        "changelog": "## What's Changed\n### Features\n* Tighten the top bar to match Task Timeline by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/132\n* Show tracker start and finish dates in the progress popup by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/139\n* Edit tracker start and finish dates in the progress popup by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/140\n* Edit tracker rewatches in the progress popup by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/141\n* Preview episodes before marking them unplayed by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/142\n### Documentation\n* Point the shared tokens at the Jellyfin page kit by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/133\n* Shorten the README and move the details to a guide by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/138\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.4.0...v2.5.0",
+        "timestamp": "2026-12-16T11:37:49Z",
+        "checksum": "d1fda293a5dfde02606e7162f963c9ec",
+        "sourceUrl": "https://github.com/traejiik/jellyfin-anidoki/releases/download/v2.5.0/anidoki_2.5.0.0.zip"
+      },
+      {
         "version": "2.4.0.0",
         "targetAbi": "12.4.0.0",
         "changelog": "## What's Changed\n### Features\n* Retry a waiting tracker update from History by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/126\n* Undo an update from History, and let the admin manage notifications by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/127\n* Set the AniD\u014dki wordmark in Nunito Black by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/129\n### Fixes\n* Make AniD\u014dki's status colours readable on the light theme by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/131\n### Documentation\n* chore: point at the renamed tjk-plugins repository by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/128\n* Describe 2.4.0's History actions and notification switch by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/130\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.3.1...v2.4.0",
