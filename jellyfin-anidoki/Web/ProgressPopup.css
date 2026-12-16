@@ -826,3 +826,36 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-library-results:not(.is-list) .doki-library-card:hover { transform: translateY(-3px); }
 }
 @keyframes doki-level-in { from { opacity: 0; transform: translateX(var(--doki-level-offset)); } }
+
+/* The existing confirmation shell and buttons take the popup theme. The episode tree stays flat. */
+.anidoki .doki-inbound-dialog {
+    width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+    box-shadow: var(--doki-popup-shadow, 0 16px 52px rgb(0 0 0 / .32));
+}
+.anidoki .doki-inbound-body h2 { font-size: var(--doki-type-title, 20px); line-height: 1.3; }
+.anidoki .doki-inbound-group h3 { margin: 0 0 7px; font-size: var(--doki-type-small); }
+.anidoki :is(.doki-inbound-seasons, .doki-inbound-episodes) { list-style: none; margin: 0; padding: 0; }
+.anidoki .doki-inbound-seasons > li + li { margin-block-start: 10px; }
+.anidoki .doki-inbound-season { display: block; font-size: var(--doki-type-small); }
+.anidoki .doki-inbound-episodes { margin: 4px 0 0 6px; }
+.anidoki .doki-inbound-episodes li {
+    position: relative; display: grid; grid-template-columns: minmax(6.5em, max-content) minmax(0, 1fr);
+    gap: 6px; min-height: 28px; padding: 4px 0 4px 15px; font-size: var(--doki-type-small); line-height: 20px;
+}
+.anidoki .doki-inbound-episodes li::before, .anidoki .doki-inbound-episodes li::after {
+    content: ''; position: absolute; inset-inline-start: 0; background: var(--doki-edge);
+}
+.anidoki .doki-inbound-episodes li::before { width: 1px; inset-block: 0; }
+.anidoki .doki-inbound-episodes li:last-child::before { inset-block-end: auto; height: 14px; }
+.anidoki .doki-inbound-episodes li::after { width: 9px; height: 1px; inset-block-start: 14px; }
+.anidoki .doki-inbound-number, .anidoki .doki-inbound-warning { color: var(--doki-muted); }
+.anidoki .doki-inbound-title { overflow-wrap: anywhere; }
+.anidoki .doki-inbound-warning { display: flex; align-items: flex-start; gap: 8px; font-size: var(--doki-type-small); }
+.anidoki .doki-inbound-warning-icon {
+    display: grid; place-items: center; flex: 0 0 16px; height: 16px; margin-block-start: 2px;
+    border: 1px solid currentColor; border-radius: 50%; color: var(--tjk-warning); font-size: 11px; line-height: 1;
+}
+.anidoki .doki-inbound-change { color: var(--tjk-warning); font-size: var(--doki-type-small); }
+@media (max-width: 430px) {
+    .anidoki :is(.doki-inbound-body, .doki-inbound-footer) { padding-inline: 16px; }
+}

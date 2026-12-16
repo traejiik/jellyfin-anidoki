@@ -460,7 +460,7 @@ export const syncTone = state => ['Succeeded', 'NoChange'].includes(state) ? 'su
 const jellyfinOf = target => target.entry.jellyfinProgress ?? 0;
 
 /** The two sync buttons: enabled, or disabled with the reason a tooltip gives (spec, Overview tab, item 4). */
-export function syncButtons(targets, drafts, { all }) {
+export function syncButtons(targets, drafts, { all, isMovie = false }) {
     const name = all ? null : providerName(targets[0]?.provider);
     const saved = targets.map(target => savedState(target).progress);
     const dirty = targets.some(target => isDirty(target, drafts[target.provider]));
@@ -468,7 +468,9 @@ export function syncButtons(targets, drafts, { all }) {
     const ahead = targets.some((target, index) => saved[index] > jellyfinOf(target));
     const agree = targets.length > 0 && same(saved);
     const bulkRewatch = all && targets.some(target => rewatchDraft(drafts[target.provider]));
-    const down = !dirty && agree && targets.every((target, index) => saved[index] > jellyfinOf(target));
+    const canUnplay = !all && !isMovie && targets.length === 1 && targets[0].entry.status != null
+        && targets[0].entry.status !== 'Completed' && !targets[0].entry.rewatching;
+    const down = !dirty && agree && (targets.every((target, index) => saved[index] > jellyfinOf(target)) || canUnplay && behind);
     const upName = all ? 'Sync to all trackers' : `Sync to ${name}`;
     // One enabled button is the recommended action, drawn as primary. Sync up wins: it carries the user's own edits, or
     // Jellyfin is ahead of a tracker.
@@ -528,9 +530,9 @@ export function planSyncUp(targets, drafts, { isMovie, itemId, all = targets.len
 }
 
 /** The tracker Sync to Jellyfin reads from; the targets agree whenever it is enabled, so the first will do. */
-export function planSyncDown(targets, drafts) {
+export function planSyncDown(targets, drafts, { all = targets.length > 1, isMovie = false } = {}) {
     const ready = editableTargets(targets);
-    return syncButtons(ready, drafts, { all: ready.length > 1 }).down.enabled ? ready[0].provider : null;
+    return syncButtons(ready, drafts, { all, isMovie }).down.enabled ? ready[0].provider : null;
 }
 
 // --- Save results ------------------------------------------------------------------------------------------

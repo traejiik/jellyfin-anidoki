@@ -116,6 +116,8 @@ export class Element extends EventTarget {
     focus() { this.ownerDocument.activeElement = this; }
     blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
     click() { this.dispatchEvent(new Event('click')); }
+    showModal() { this.setAttribute('open', ''); }
+    close() { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); }
     getBoundingClientRect() { return { width: 0, height: 0, top: 0, left: 0 }; }
     scrollIntoView() {}
 }

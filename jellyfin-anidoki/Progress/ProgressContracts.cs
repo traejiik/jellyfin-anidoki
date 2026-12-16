@@ -151,7 +151,23 @@ public sealed record EditOutcomeContract(
 /// <summary>A one-series sync in one direction, through one tracker.</summary>
 public sealed record SeriesSyncRequest(
     [property: JsonPropertyName("itemId")] Guid ItemId,
-    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider);
+    [property: JsonPropertyName("provider"), JsonConverter(typeof(JsonStringEnumConverter))] ApiName Provider,
+    [property: JsonPropertyName("previewId")] Guid? PreviewId = null);
+
+public sealed record InboundPreviewEpisode(
+    [property: JsonPropertyName("itemId")] Guid ItemId,
+    [property: JsonPropertyName("number")] int Number,
+    [property: JsonPropertyName("title")] string? Title);
+
+public sealed record InboundPreviewSeason(
+    [property: JsonPropertyName("sourceKey")] string SourceKey,
+    [property: JsonPropertyName("seasonNumber")] int? SeasonNumber,
+    [property: JsonPropertyName("markPlayed")] IReadOnlyList<InboundPreviewEpisode> MarkPlayed,
+    [property: JsonPropertyName("markUnplayed")] IReadOnlyList<InboundPreviewEpisode> MarkUnplayed);
+
+public sealed record InboundSyncPreview(
+    [property: JsonPropertyName("previewId")] Guid PreviewId,
+    [property: JsonPropertyName("seasons")] IReadOnlyList<InboundPreviewSeason> Seasons);
 
 /// <summary>One line of a toast or manual card to undo: the tracker and the entry its write went to.</summary>
 public sealed record UndoTargetRef(

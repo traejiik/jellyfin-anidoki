@@ -353,7 +353,7 @@ test('sync buttons', () => {
     let buttons = syncButtons(at(5, 5), {}, { all: false });
     assert.deepEqual([buttons.up.enabled, buttons.up.reason, buttons.down.enabled, buttons.down.reason], [false, 'Up to date', false, 'Up to date']);
     buttons = syncButtons(at(3, 5), {}, { all: false });
-    assert.deepEqual([buttons.up.enabled, buttons.up.label, buttons.down.reason], [true, 'Sync to AniList', 'Jellyfin is ahead. Use Sync to AniList']);
+    assert.deepEqual([buttons.up.enabled, buttons.up.label, buttons.down.reason], [true, 'Sync to AniList', '']);
     buttons = syncButtons(at(7, 5), {}, { all: false });
     assert.deepEqual([buttons.up.enabled, buttons.up.reason, buttons.down.enabled], [false, 'AniList is ahead of Jellyfin. Use Sync to Jellyfin', true]);
     const behind = at(5, 5);
