@@ -1,0 +1,34 @@
+namespace jellyfin_anidoki.Playback;
+
+/// <summary>Puts a <see cref="PlaybackDecision"/> into the words the log uses.</summary>
+internal static class PlaybackDecisionText {
+    /// <param name="counted">For a repeated stop: whether the first one counted.</param>
+    public static string Reason(DecisionReason reason, bool counted = false) => reason switch {
+        DecisionReason.Began => "measuring began",
+        DecisionReason.NoPosition => "the report had no position",
+        DecisionReason.NoSession => "it is not measured, because the client sent no session",
+        DecisionReason.WaitingForExit => "it is waiting for the player to exit",
+        DecisionReason.BelowTarget => "it stayed below the target",
+        DecisionReason.ReachedTarget => "it reached the target",
+        DecisionReason.AlreadyCounted => "it was already counted during playback",
+        DecisionReason.AfterStop => "it was ignored, because this watch has stopped",
+        DecisionReason.Counted => "it counted",
+        DecisionReason.Unfinished => "Jellyfin did not count it as finished",
+        DecisionReason.RepeatedStop => counted ? "it repeats a stop that counted" : "it repeats a stop that did not count",
+        _ => reason.ToString()
+    };
+
+    public static string Identity(WatchIdentitySource source) => source switch {
+        WatchIdentitySource.PlaySession => "play session",
+        WatchIdentitySource.JellyfinSession => "Jellyfin session",
+        _ => "nothing"
+    };
+
+    /// <summary>What the event was measured against, and the setting it came from or set aside.</summary>
+    public static string Target(PlaybackDecision decision, TrackerTarget chosen) {
+        string origin = chosen.Origin == TargetOrigin.User ? "the user's choice" : "the admin's default";
+        return decision.AppliedPercent is int applied ? $"{applied}%, {origin}"
+            : chosen.Percent is int unused ? $"player exit, not the chosen {unused}%"
+            : $"player exit, {origin}";
+    }
+}

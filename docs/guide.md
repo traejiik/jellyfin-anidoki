@@ -164,7 +164,7 @@ Each sync, preview, playback update and manual confirmation is an operation, and
 [2026-11-22 19:06:05.988 +00:00] [INF] [SyncToTrackers 120558ab-7999-4843-98f8-69144f50996e user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee] jellyfin_anidoki.Operations.OperationRunner: SyncToTrackers 120558ab-7999-4843-98f8-69144f50996e finished as NoChange
 ```
 
-By default the file also has AniDōki's **debug** lines: how each title was matched, which tracker calls were made and how long each step took. Turn **Write debug lines to the AniDōki log** off under Settings > Advanced to keep only results, warnings and errors. Jellyfin's own log (`log_yyyyMMdd.log`) keeps its usual level either way and still has AniDōki's result lines.
+By default the file also has AniDōki's **debug** lines: why each playback counted or not, how each title was matched, which tracker calls were made and how long each step took. Turn **Write debug lines to the AniDōki log** off under Settings > Advanced to keep only results, warnings and errors. Jellyfin's own log (`log_yyyyMMdd.log`) keeps its usual level either way and still has AniDōki's result lines.
 
 ### Reporting a problem
 

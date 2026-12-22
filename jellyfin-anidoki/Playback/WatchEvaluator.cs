@@ -112,14 +112,16 @@ public static class WatchEvaluator {
             long fromStop = Math.Clamp(stop, 0, runtime);
             return new WatchVerdict(fromStop >= required, WatchRule.StopPosition, fromStop, required, reports);
         }
-        WatchState last = state!;
-        if (stopTicks is long final)
-            last = Step(last, new WatchReport(final, last.LastPaused, at));
-        long credited = Credited(last, runtime);
+        long credited = Credited(End(state!, stopTicks, at), runtime);
         return new WatchVerdict(credited >= required, WatchRule.Measured, credited, required, reports);
     }
 
-    private static long Required(long runtimeTicks, int percent) => (long)(runtimeTicks * (percent / 100.0));
+    /// <summary>The watch with its stop included: the last step, which often jumps over the ending, is measured like any other.</summary>
+    public static WatchState End(WatchState state, long? stopTicks, DateTimeOffset at) =>
+        stopTicks is long final ? Step(state, new WatchReport(final, state.LastPaused, at)) : state;
+
+    /// <summary>The credited position that <paramref name="percent"/> of the runtime needs.</summary>
+    public static long Required(long runtimeTicks, int percent) => (long)(runtimeTicks * (percent / 100.0));
 
     /// <summary>Moves the watch to a new position. Returns <paramref name="state"/> itself when the report is ignored.</summary>
     private static WatchState Step(WatchState state, WatchReport report) {

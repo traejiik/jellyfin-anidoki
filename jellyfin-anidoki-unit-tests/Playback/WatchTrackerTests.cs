@@ -54,7 +54,7 @@ public class WatchTrackerTests {
         var crossings = new System.Collections.Generic.List<long>();
         for (long position = 10; position <= 1400; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            if (_tracker.Observe(_user, _episode, "s", position * Second, false, true, 60))
+            if (_tracker.Observe(_user, _episode, "s", position * Second, false, true, 60).Crossed)
                 crossings.Add(position);
         }
 
@@ -69,8 +69,8 @@ public class WatchTrackerTests {
         _tracker.Observe(_user, noRuntime, "runtime", 0, false, false, 60);
         for (long position = 10; position <= 1400; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            crossed |= _tracker.Observe(_user, _episode, "none", position * Second, false, true);
-            crossed |= _tracker.Observe(_user, noRuntime, "runtime", position * Second, false, true, 60);
+            crossed |= _tracker.Observe(_user, _episode, "none", position * Second, false, true).Crossed;
+            crossed |= _tracker.Observe(_user, noRuntime, "runtime", position * Second, false, true, 60).Crossed;
         }
 
         Assert.That(crossed, Is.False);
@@ -82,7 +82,7 @@ public class WatchTrackerTests {
         bool crossed = false;
         for (long position = 10; position <= 1440; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            crossed |= _tracker.Observe(_user, _episode, "s", position * Second, false, true, 95);
+            crossed |= _tracker.Observe(_user, _episode, "s", position * Second, false, true, 95).Crossed;
         }
 
         Assert.That(crossed, Is.False);
@@ -94,8 +94,8 @@ public class WatchTrackerTests {
         Play(_user, "skipped", 0, 100);
         _tracker.Observe(_user, _episode, "skipped", 1380 * Second, false, true);
 
-        Assert.That(_tracker.Stop(_user, _episode, "watched", 1400 * Second, true).Counts, Is.True);
-        Assert.That(_tracker.Stop(_user, _episode, "skipped", 1400 * Second, true).Counts, Is.False);
+        Assert.That(_tracker.Stop(_user, _episode, "watched", 1400 * Second, true).Verdict.Counts, Is.True);
+        Assert.That(_tracker.Stop(_user, _episode, "skipped", 1400 * Second, true).Verdict.Counts, Is.False);
     }
 
     [Test]
@@ -106,17 +106,17 @@ public class WatchTrackerTests {
         _tracker.Observe(other, _episode, "shared", 10 * Second, false, true);
         _tracker.Observe(other, _episode, "shared", 1400 * Second, false, true);
 
-        Assert.That(_tracker.Stop(_user, _episode, "shared", 1400 * Second, true).Counts, Is.True);
-        Assert.That(_tracker.Stop(other, _episode, "shared", 1400 * Second, true).Counts, Is.False);
+        Assert.That(_tracker.Stop(_user, _episode, "shared", 1400 * Second, true).Verdict.Counts, Is.True);
+        Assert.That(_tracker.Stop(other, _episode, "shared", 1400 * Second, true).Verdict.Counts, Is.False);
     }
 
     [Test]
     public void ReportsAfterTheStopAreIgnoredAndARepeatedStopGetsTheSameVerdict() {
         Play(_user, "s", 0, 100);
-        var first = _tracker.Stop(_user, _episode, "s", 1400 * Second, true);
+        var first = _tracker.Stop(_user, _episode, "s", 1400 * Second, true).Verdict;
 
         Play(_user, "s", 100, 400);
-        var second = _tracker.Stop(_user, _episode, "s", 1400 * Second, true);
+        var second = _tracker.Stop(_user, _episode, "s", 1400 * Second, true).Verdict;
 
         Assert.That(first.Counts, Is.False);
         Assert.That(second, Is.SameAs(first));
@@ -128,12 +128,12 @@ public class WatchTrackerTests {
 
         Play(_user, "resume", 578, 1400);
 
-        Assert.That(_tracker.Stop(_user, _episode, "resume", 1400 * Second, true).Counts, Is.True);
+        Assert.That(_tracker.Stop(_user, _episode, "resume", 1400 * Second, true).Verdict.Counts, Is.True);
     }
 
     [Test]
     public void AStopWithoutAPlaySessionIsJudgedOnItsOwn() {
-        var verdict = _tracker.Stop(_user, _episode, null, 1430 * Second, true);
+        var verdict = _tracker.Stop(_user, _episode, null, 1430 * Second, true).Verdict;
 
         Assert.That(verdict.Rule, Is.EqualTo(WatchRule.StopPosition));
         Assert.That(verdict.Counts, Is.True);
@@ -180,7 +180,7 @@ public class WatchTrackerTests {
         _clock.Now = _clock.Now.AddSeconds(secondsAfterStop);
         for (int report = 0; report < pausedReports; report++)
             _tracker.Observe(_user, _episode, "s", 1300 * Second, true, true);
-        var verdict = _tracker.Stop(_user, _episode, "s", 1300 * Second, true);
+        var verdict = _tracker.Stop(_user, _episode, "s", 1300 * Second, true).Verdict;
 
         Assert.That(verdict.Counts, Is.EqualTo(counts));
         Assert.That(verdict.Rule, Is.EqualTo(rule));
