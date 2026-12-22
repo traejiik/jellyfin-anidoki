@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Entities;
@@ -15,7 +16,7 @@ namespace jellyfin_anidoki.Playback;
 /// without a report. A watch that counted stays closed until playback really starts again (D14), so a player left paused cannot
 /// count twice. Nothing here is stored; only the completion the listener records is.
 /// </summary>
-public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager configuration, IUserDataManager userData) {
+public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager configuration, IUserDataManager userData, PlaybackSegmentReader segments) {
     /// <summary>Jellyfin's own watched percentage, the highest completion percentage a user can choose.</summary>
     public int MaxResumePct => configuration.Configuration.MaxResumePct;
 
@@ -62,9 +63,11 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         return Locked(user, item, now, watches => {
             WatchMatch match = WatchIdentity.Resolve(seen, now, watches.NewestFirst);
             Watch watch = match.Watch as Watch ?? Open(watches, seen, now, match.Reason);
+            bool resumed = watch.Stopped && (seen.Kind == PlaybackEventKind.Start || seen.PlaySessionId is { } play && !watch.PlaySessions.Contains(play));
             watch.Learn(seen);
             watch.LastSeen = now;
             watch.StartSeen |= seen.Kind == PlaybackEventKind.Start;
+            AskForSegments(watch, item, resumed);
             if (seen.PositionTicks is not long position)
                 return Unmeasured(DecisionReason.NoPosition) with { WatchId = watch.Id, Identity = match.Source, Match = match.Reason };
             // Two players on one device could share a watch known only by that device, so its percentage waits for the stop.
@@ -166,6 +169,29 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             if (watches.NewestFirst.Find(watch => watch.Id == watchId) is { } watch)
                 watch.Recorded = true;
         }
+    }
+
+    /// <summary>Test seam: the watch's segments, or null when they were not asked for.</summary>
+    internal Task<PlaybackSegments>? SegmentsOf(Guid userId, Guid itemId, Guid watchId) {
+        if (!_items.TryGetValue((userId, itemId), out ItemWatches? watches))
+            return null;
+        lock (watches)
+            return watches.NewestFirst.Find(watch => watch.Id == watchId)?.Segments;
+    }
+
+    /// <summary>
+    /// Asks for the segments of what the watch plays: once, and again when it resumes or changes version. Another thread does the
+    /// asking, because Jellyfin reads its database before it returns and playback events must not wait for that.
+    /// </summary>
+    /// <param name="resumed">The player had stopped, and this report starts it again or comes from a new play session.</param>
+    private void AskForSegments(Watch watch, BaseItem item, bool resumed) {
+        if (watch.Finished || item is not Video || item.RunTimeTicks is not > 0)
+            return;
+        Guid? version = Guid.TryParse(watch.MediaSourceId, out Guid source) && source != item.Id ? source : null;
+        if (watch.Segments != null && !resumed && watch.SegmentVersion == version)
+            return;
+        watch.SegmentVersion = version;
+        watch.Segments = Task.Run(() => segments.ReadAsync(item, version));
     }
 
     private static Watch Open(ItemWatches watches, PlaybackObservation seen, DateTimeOffset now, WatchMatchReason reason) {
@@ -310,6 +336,13 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         public bool FollowsWatchOnPlayer { get; init; }
 
         public WatchState? State { get; set; }
+
+        /// <summary>The segments of what is playing, or null before they were asked for. Nothing uses them until H8.4.</summary>
+        public Task<PlaybackSegments>? Segments { get; set; }
+
+        /// <summary>The version <see cref="Segments"/> belongs to; null is the item itself.</summary>
+        public Guid? SegmentVersion { get; set; }
+
         public WatchVerdict? Verdict { get; set; }
 
         /// <summary>Whether the last stop said Jellyfin counted the item as played.</summary>

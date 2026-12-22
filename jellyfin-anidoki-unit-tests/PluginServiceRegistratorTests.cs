@@ -1,7 +1,11 @@
 using jellyfin_anidoki;
 using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Playback;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Configuration;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaSegments;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
@@ -14,6 +18,10 @@ public class PluginServiceRegistratorTests {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(new Mock<IApplicationPaths>().Object);
+        services.AddSingleton(new Mock<IServerConfigurationManager>().Object);
+        services.AddSingleton(new Mock<IUserDataManager>().Object);
+        services.AddSingleton(new Mock<ILibraryManager>().Object);
+        services.AddSingleton(new Mock<IMediaSegmentManager>().Object);
         new PluginServiceRegistrator().RegisterServices(services, new Mock<IServerApplicationHost>().Object);
         return services.BuildServiceProvider();
     }
@@ -31,5 +39,12 @@ public class PluginServiceRegistratorTests {
         using ServiceProvider provider = Services();
 
         Assert.That(provider.GetRequiredService<AnimeListIndex>(), Is.SameAs(provider.GetRequiredService<AnimeListSource>().Index));
+    }
+
+    [Test]
+    public void WatchesReadSegmentsWithJellyfinsServicesAlone() {
+        using ServiceProvider provider = Services();
+
+        Assert.That(provider.GetRequiredService<WatchTracker>(), Is.SameAs(provider.GetRequiredService<WatchTracker>()));
     }
 }
