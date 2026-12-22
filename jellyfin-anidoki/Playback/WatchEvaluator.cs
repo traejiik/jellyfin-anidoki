@@ -13,9 +13,10 @@ public sealed record WatchRules(long? RuntimeTicks, int MaxResumePct, int MinRes
 /// position); <see cref="PlayedTicks"/> and <see cref="SkippedTicks"/> split every forward step into time that
 /// could have been played and time that was jumped over. <see cref="SlackTicks"/> is playable time not yet used
 /// (at most <see cref="WatchEvaluator.MaxSlack"/>), so a client report that catches up with Jellyfin's own estimate is not lost.
+/// <see cref="ShowsViewing"/> is false while every progress report was paused at one position, as from a forgotten tab.
 /// </summary>
 public sealed record WatchState(long StartTicks, long PlayedTicks, long SkippedTicks, long LastTicks, bool LastPaused,
-    DateTimeOffset LastAt, int ProgressReports, bool ThresholdCrossed, long SlackTicks = 0);
+    DateTimeOffset LastAt, int ProgressReports, bool ThresholdCrossed, long SlackTicks = 0, bool ShowsViewing = false);
 
 /// <summary>Which rule decided a stop.</summary>
 public enum WatchRule {
@@ -30,7 +31,9 @@ public enum WatchRule {
     /// <summary>The client sent fewer than 2 progress reports; the stop position stands in for the measurement.</summary>
     StopPosition,
     /// <summary>The credited position was measured from the reports.</summary>
-    Measured
+    Measured,
+    /// <summary>Every report was paused at one position, so nothing shows the item was watched.</summary>
+    OnlyPaused
 }
 
 /// <summary>Whether a stop counts as a watch, with the numbers that decided it.</summary>
@@ -69,7 +72,7 @@ public static class WatchEvaluator {
         long position = Math.Max(0, first.PositionTicks);
         bool resumed = Math.Abs(position - (savedTicks ?? 0)) <= ResumeTolerance.Ticks;
         return new WatchState(resumed ? position : 0, 0, resumed ? 0 : position, position, first.IsPaused, first.At,
-            isProgress ? 1 : 0, false);
+            isProgress ? 1 : 0, false, ShowsViewing: isProgress && !first.IsPaused);
     }
 
     /// <summary>Adds a progress report.</summary>
@@ -80,8 +83,11 @@ public static class WatchEvaluator {
         WatchState next = Step(state, report);
         if (ReferenceEquals(next, state))
             return (state, false);
-        next = next with { ProgressReports = state.ProgressReports + 1 };
-        if (next.ThresholdCrossed || thresholdPercent is not int percent || runtimeTicks is not > 0)
+        next = next with {
+            ProgressReports = state.ProgressReports + 1,
+            ShowsViewing = state.ShowsViewing || !report.IsPaused || Math.Abs(next.LastTicks - state.LastTicks) > TimeSpan.TicksPerSecond
+        };
+        if (next.ThresholdCrossed || !next.ShowsViewing || thresholdPercent is not int percent || runtimeTicks is not > 0)
             return (next, false);
         if (Credited(next, runtimeTicks.Value) < Required(runtimeTicks.Value, percent))
             return (next, false);
@@ -97,22 +103,31 @@ public static class WatchEvaluator {
 
     /// <summary>Judges a stop (D3): Jellyfin's completion, and, where a percentage can apply, a credited position past it.</summary>
     /// <param name="state">The watch, or null when no report was seen before the stop.</param>
-    public static WatchVerdict Stop(WatchState? state, long? stopTicks, DateTimeOffset at, bool playedToCompletion, WatchRules rules) {
+    /// <param name="trustStopPosition">Whether the stop position may stand in for a watch with too few reports. Not once this
+    /// player finished the item before: a stop at the end then says only where that watch was left.</param>
+    public static WatchVerdict Stop(WatchState? state, long? stopTicks, DateTimeOffset at, bool playedToCompletion, WatchRules rules,
+        bool trustStopPosition = true) {
         int reports = state?.ProgressReports ?? 0;
         if (!playedToCompletion)
             return new WatchVerdict(false, WatchRule.NotPlayedToCompletion, 0, 0, reports);
+        WatchState? ended = state == null ? null : End(state, stopTicks, at);
+        if (state is { ShowsViewing: false, ProgressReports: > 0 } && Math.Abs(ended!.LastTicks - state.LastTicks) <= TimeSpan.TicksPerSecond) {
+            return rules.RuntimeTicks is long whole and > 0
+                ? new WatchVerdict(false, WatchRule.OnlyPaused, Credited(state, whole), Required(whole, rules.MaxResumePct), reports)
+                : new WatchVerdict(false, WatchRule.OnlyPaused, 0, 0, reports);
+        }
         if (rules.RuntimeTicks is not long runtime || runtime <= 0)
             return new WatchVerdict(true, WatchRule.JellyfinUnknownRuntime, 0, 0, reports);
         if (runtime < TimeSpan.FromSeconds(rules.MinResumeDurationSeconds).Ticks)
             return new WatchVerdict(true, WatchRule.JellyfinShortItem, 0, 0, reports);
         long required = Required(runtime, rules.MaxResumePct);
-        if (reports < 2) {
+        if (reports < 2 && trustStopPosition) {
             if (stopTicks is not long stop)
                 return new WatchVerdict(true, WatchRule.JellyfinNoPosition, 0, required, reports);
             long fromStop = Math.Clamp(stop, 0, runtime);
             return new WatchVerdict(fromStop >= required, WatchRule.StopPosition, fromStop, required, reports);
         }
-        long credited = Credited(End(state!, stopTicks, at), runtime);
+        long credited = ended == null ? 0 : Credited(ended, runtime);
         return new WatchVerdict(credited >= required, WatchRule.Measured, credited, required, reports);
     }
 

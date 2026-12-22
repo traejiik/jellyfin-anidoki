@@ -62,6 +62,7 @@ When you stop playing an episode or movie, AniDōki updates your trackers only i
 - Seeking to the credits does not count, even though Jellyfin marks the episode played.
 - Resuming from where you left off counts the part you watched before.
 - Watching an episode again counts as a rewatch only when you play it through.
+- An episode that has counted does not count again until you start it again, however long its player stays paused or open, and on any device. A server restart ends that memory.
 - Items shorter than Jellyfin's minimum resume duration (5 minutes by default), and items with no known length, follow Jellyfin's own played mark.
 
 Playback at up to 2× speed counts in full. A stop that did not count is written to the log as "Did not count … as watched".

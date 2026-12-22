@@ -23,7 +23,7 @@ namespace jellyfin_anidoki_unit_tests.Playback;
 /// <summary>
 /// Playback as the server logs of 14–17 December 2026 show it, replayed on a fake clock. The logs are summaries: AniDōki
 /// wrote about one line a minute, so the reports between two lines are reconstructed, runtimes are assumed from the
-/// seconds a stop needed, and every ID is made up. A test named "today" pins a fault that H8 fixes.
+/// seconds a stop needed, and every ID is made up. A test named "today" pins a fault that a later H8 task fixes.
 /// </summary>
 public partial class TriggerCharacterizationTests {
     private static readonly ApiName[] TraceProviders = [ApiName.AniList, ApiName.Mal, ApiName.Kitsu];
@@ -33,7 +33,8 @@ public partial class TriggerCharacterizationTests {
 
     /// <summary>Sends one player's reports. Without a play session only the Jellyfin session tells them apart.</summary>
     private sealed class Player(TriggerCharacterizationTests test, User user, BaseItem item, string? playSession, string session) {
-        private readonly SessionInfo _session = new(test._sessions.Object, NullLogger.Instance) { Id = session, UserId = user.Id, DeviceId = "device" };
+        private string? _playSession = playSession;
+        private readonly SessionInfo _session = new(test._sessions.Object, NullLogger.Instance) { Id = session, UserId = user.Id, DeviceId = session };
         private long _position;
         private bool _paused;
 
@@ -64,6 +65,12 @@ public partial class TriggerCharacterizationTests {
             return this;
         }
 
+        /// <summary>The player goes on under another play session, or under none, as Jellyfin's own idle stop does.</summary>
+        public Player Under(string? other) {
+            _playSession = other;
+            return this;
+        }
+
         public Player Stop(string time, bool completed = true) {
             At(time);
             var stop = (PlaybackStopEventArgs)Fill(new PlaybackStopEventArgs());
@@ -81,12 +88,19 @@ public partial class TriggerCharacterizationTests {
         private PlaybackProgressEventArgs Fill(PlaybackProgressEventArgs report) {
             report.Users = [user];
             report.Item = item;
-            report.PlaySessionId = playSession;
+            report.PlaySessionId = _playSession;
             report.Session = _session;
-            report.DeviceId = "device";
+            report.DeviceId = session;
             report.PlaybackPositionTicks = _position * Second;
             report.IsPaused = _paused;
             return report;
+        }
+
+        /// <summary>Moves the player without a report, for a client that sends none.</summary>
+        public Player At(string time, long seconds) {
+            At(time);
+            _position = seconds;
+            return this;
         }
 
         private void At(string time) => test._clock.Now = Parse(time);
@@ -173,9 +187,9 @@ public partial class TriggerCharacterizationTests {
         }), "the line in the log of 15 December, to the second");
     }
 
-    /// <summary>New Hope, 15–16 December: watched over three sessions, then stopped twice 38 ms apart.</summary>
+    /// <summary>New Hope, 15–16 December: watched over three sessions without a play session, then stopped twice 38 ms apart.</summary>
     [Test]
-    public async Task TodayNewHopeIsUpdatedTwiceAtItsExit() {
+    public async Task NewHopeIsUpdatedOnceAtThePercentage() {
         var user = await StartTrace();
         var episode = TraceEpisode(1420);
 
@@ -191,17 +205,17 @@ public partial class TriggerCharacterizationTests {
             .PlayTo("16 00:11:16.662", 1010).Report("16 00:11:16.700", 1010, true).Report("16 00:21:03.671", 1010)
             .PlayTo("16 00:26:04.000", 1310).Report("16 00:26:20.491", 1415);
         await _runner.Drain();
-        Assert.That(Operations(user), Is.Zero, "80% passed long ago, but without a play session the percentage is not used");
+        Assert.That(Operations(user), Is.EqualTo(1), "80% of 1420 s is 1136 s, passed during playback");
 
         night.Stop("16 00:26:25.759").Stop("16 00:26:25.797");
         await _runner.Drain();
 
-        Assert.That(Operations(user), Is.EqualTo(2));
+        Assert.That(Operations(user), Is.EqualTo(1));
     }
 
-    /// <summary>Dungeon Attack, 16 December: resumed the next morning without a play session, so updated at exit only.</summary>
+    /// <summary>Dungeon Attack, 16 December: resumed the next morning without a play session.</summary>
     [Test]
-    public async Task TodayDungeonAttackIsUpdatedAtItsExitNotAtThePercentage() {
+    public async Task DungeonAttackIsUpdatedAtThePercentage() {
         var user = await StartTrace();
         var episode = TraceEpisode(1420);
 
@@ -211,7 +225,7 @@ public partial class TriggerCharacterizationTests {
         var morning = new Player(this, user, episode, null, "web morning").Start("16 10:05:43.686", 309)
             .PlayTo("16 10:18:08.515", 1053).PlayTo("16 10:22:38.000", 1323);
         await _runner.Drain();
-        Assert.That(Operations(user), Is.Zero, "80% of 1420 s is 1136 s, passed during playback");
+        Assert.That(Operations(user), Is.EqualTo(1), "80% of 1420 s is 1136 s, passed during playback");
 
         morning.Report("16 10:24:05.732", 1415).Stop("16 10:24:11.072");
         await _runner.Drain();
@@ -240,19 +254,18 @@ public partial class TriggerCharacterizationTests {
     /// Black Guardian and four others: a player without a play session sent its stop twice, 6 to 64 ms apart. The second
     /// operation waited for the first, so the log shows it starting 7 to 8 s later.
     /// </summary>
-    [TestCase(TraceItem.MidSeason, 0)]
-    [TestCase(TraceItem.Finale, 1)]
-    [TestCase(TraceItem.Film, 1)]
-    public async Task TodayASecondStopWithoutAPlaySessionRunsASecondOperation(TraceItem kind, int falseRewatches) {
+    [Test]
+    public async Task ASecondStopWithoutAPlaySessionAddsNothing([Values] TraceItem kind, [Values(TrackerThreshold.PlayerExit, 80)] int percent) {
         var user = await StartTrace(TraceProviders);
+        Threshold(user, percent);
         var item = Seed(kind, 1420);
 
         new Player(this, user, item, null, "web").Start("17 06:14:21.822", 0).PlayTo("17 06:35:11.000", 1250)
             .Stop("17 06:35:11.892").Stop("17 06:35:11.898");
         await _runner.Drain();
 
-        Assert.That(Operations(user), Is.EqualTo(2));
-        AssertFalseRewatches(falseRewatches);
+        Assert.That(Operations(user), Is.EqualTo(1));
+        AssertFalseRewatches(0);
     }
 
     /// <summary>
@@ -260,11 +273,10 @@ public partial class TriggerCharacterizationTests {
     /// stops, the first report after each and the ending are from the log. The reports marked "assumed" are not: the log
     /// says only how many a stop was judged on.
     /// </summary>
-    [TestCase(TraceItem.MidSeason, 0)]
-    [TestCase(TraceItem.Finale, 10)]
-    [TestCase(TraceItem.Film, 10)]
-    public async Task TodayAPausedFinishedWatchRunsAnOperationAtEveryIdleStop(TraceItem kind, int falseRewatches) {
+    [Test]
+    public async Task APausedFinishedWatchIsUpdatedOnceHoweverLongItStays([Values] TraceItem kind, [Values(TrackerThreshold.PlayerExit, 80)] int percent) {
         var user = await StartTrace(TraceProviders);
+        Threshold(user, percent);
         var item = Seed(kind, 1430);
         var player = new Player(this, user, item, null, "web").Start("17 06:35:15.188", 0)
             .PlayTo("17 06:42:22.440", 427).Report("17 06:42:22.445", 427, true).Report("17 06:42:25.582", 427)
@@ -297,16 +309,15 @@ public partial class TriggerCharacterizationTests {
             player.Stop("17 " + stop);
             await _runner.Drain();
         }
-        Assert.That(Operations(user), Is.EqualTo(11), "ten more, all for the one watch");
-        Assert.That(Rejections(), Is.EqualTo(7));
+        Assert.That(Operations(user), Is.EqualTo(1), "every idle stop belongs to the one watch");
 
         player.Report("17 14:01:09.617", 1276, true).Report("17 14:38:10.030", 1276).PlayTo("17 14:39:10.021", 1336)
             .Report("17 14:39:14.148", 1430).Stop("17 14:39:14.253");
         await _runner.Drain();
 
-        Assert.That(Operations(user), Is.EqualTo(11), "the real ending");
-        Assert.That(Rejections(), Is.EqualTo(8));
-        AssertFalseRewatches(falseRewatches);
+        Assert.That(Operations(user), Is.EqualTo(1), "the real ending");
+        Assert.That(Rejections(), Is.Zero);
+        AssertFalseRewatches(0);
     }
 
     /// <summary>The first operation completes the entry; every repeat after it is written as one more rewatch, on all three trackers.</summary>

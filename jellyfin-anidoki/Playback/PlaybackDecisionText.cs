@@ -11,17 +11,25 @@ internal static class PlaybackDecisionText {
         DecisionReason.BelowTarget => "it stayed below the target",
         DecisionReason.ReachedTarget => "it reached the target",
         DecisionReason.AlreadyCounted => "it was already counted during playback",
-        DecisionReason.AfterStop => "it was ignored, because this watch has stopped",
+        DecisionReason.AfterStop => "it was ignored, because this watch has finished",
         DecisionReason.Counted => "it counted",
         DecisionReason.Unfinished => "Jellyfin did not count it as finished",
         DecisionReason.RepeatedStop => counted ? "it repeats a stop that counted" : "it repeats a stop that did not count",
+        DecisionReason.CountedElsewhere => "it was ignored, because another watch of this item counted",
         _ => reason.ToString()
     };
 
-    public static string Identity(WatchIdentitySource source) => source switch {
+    /// <summary>What told the watch apart, and anything unusual about how the event was matched to it.</summary>
+    public static string Identity(PlaybackDecision decision) => decision.Identity switch {
         WatchIdentitySource.PlaySession => "play session",
         WatchIdentitySource.JellyfinSession => "Jellyfin session",
+        WatchIdentitySource.Device => "device only",
         _ => "nothing"
+    } + decision.Match switch {
+        WatchMatchReason.SessionChanged => " (its play session changed)",
+        WatchMatchReason.Late => " (left over from an earlier playback)",
+        WatchMatchReason.StartedAgain => " (it started again)",
+        _ => ""
     };
 
     /// <summary>What the event was measured against, and the setting it came from or set aside.</summary>

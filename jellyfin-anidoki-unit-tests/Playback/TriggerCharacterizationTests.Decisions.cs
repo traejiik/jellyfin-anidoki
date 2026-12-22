@@ -87,6 +87,7 @@ public partial class TriggerCharacterizationTests {
     public async Task ARepeatedStopSaysSo() {
         var user = await StartTrace();
 
+        Threshold(user, TrackerThreshold.PlayerExit);
         new Player(this, user, TraceEpisode(1420), null, "web").Start("17 05:00:00", 0).PlayTo("17 05:23:00", 1380).Stop("17 05:23:01").Stop("17 05:23:01.030");
         await _runner.Drain();
 
@@ -110,11 +111,10 @@ public partial class TriggerCharacterizationTests {
     public async Task AStopWithNoEarlierReportDoesNotInventOne() {
         var user = await StartTrace();
 
-        new Player(this, user, TraceEpisode(1420), null, "web").Report("17 05:00:00", 1300).Stop("17 05:00:01").Stop("17 05:20:00");
+        new Player(this, user, TraceEpisode(1420), null, "web").At("17 05:00:00", 1300).Stop("17 05:00:01");
         await _runner.Drain();
 
-        Assert.That(StopLines()[1], Does.Contain("stopped at 1300 s, last reported at (null) s").And.Contain("0 progress reports judged by StopPosition"));
-        Assert.That(WatchId(StopLines()[1]), Is.Not.EqualTo(WatchId(StopLines()[0])), "the first watch was forgotten, so the log shows a new one");
+        Assert.That(StopLines().Single(), Does.Contain("stopped at 1300 s, last reported at (null) s").And.Contain("0 progress reports judged by StopPosition"));
     }
 
     [Test]
@@ -122,7 +122,7 @@ public partial class TriggerCharacterizationTests {
         var user = await StartTrace();
 
         for (int report = 0; report < 5; report++)
-            _sessions.Raise(s => s.PlaybackProgress += null, new PlaybackProgressEventArgs { Users = [user], Item = TraceEpisode(1420), DeviceId = "device", PlaybackPositionTicks = 100 * Second });
+            _sessions.Raise(s => s.PlaybackProgress += null, new PlaybackProgressEventArgs { Users = [user], Item = TraceEpisode(1420), PlaybackPositionTicks = 100 * Second });
 
         Assert.That(ProgressLines(), Is.Not.Empty);
         Assert.That(ProgressLines(), Is.All.Contains("it is not measured, because the client sent no session"));
@@ -168,7 +168,7 @@ public partial class TriggerCharacterizationTests {
         new Player(this, user, episode, null, "jellyfin-session").Start("17 06:00:00", 0).PlayTo("17 06:23:00", 1380).Stop("17 06:23:01");
         await _runner.Drain();
 
-        string[] secrets = ["play-token", "jellyfin-session", "device"];
+        string[] secrets = ["play-token", "jellyfin-session"];
         IEnumerable<string> written = _logs.Entries.SelectMany(entry => entry.Properties.Values.Select(value => value?.ToString() ?? "").Append(entry.Message));
         Assert.That(written.Where(text => secrets.Any(secret => text.Contains(secret, StringComparison.OrdinalIgnoreCase))), Is.Empty);
     }

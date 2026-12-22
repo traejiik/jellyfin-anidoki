@@ -594,7 +594,7 @@ public partial class TriggerCharacterizationTests {
     }
 
     [TestCase("session", true, "at 80%")]
-    [TestCase("", true, "on player exit, not at 80%, because the client sent no play session")]
+    [TestCase("", true, "on player exit, not at 80%, because the client sent no session")]
     [TestCase("session", false, "on player exit, not at 80%, because the item has no runtime")]
     public async Task AStartLogsWhenTheTrackersAreUpdated(string playSessionId, bool timed, string expected) {
         var user = NewUser();

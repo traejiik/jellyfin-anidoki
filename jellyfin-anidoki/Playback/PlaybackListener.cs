@@ -31,7 +31,7 @@ namespace jellyfin_anidoki.Playback;
 /// <summary>
 /// Listens to Jellyfin's playback events. Start and progress reports feed each user's watch (<see cref="WatchTracker"/>).
 /// A stop that Jellyfin reports as played to completion, and whose watch reached Jellyfin's resume percentage
-/// (<see cref="WatchEvaluator"/>), starts one Playback operation per user, once per play session (see <see cref="CompletionLedger"/>).
+/// (<see cref="WatchEvaluator"/>), starts one Playback operation per user, once per watch (see <see cref="CompletionLedger"/>).
 /// A user with a completion percentage (D3) gets that operation during playback instead, when the watch passes it;
 /// the stop that follows is then a duplicate.
 /// </summary>
@@ -83,7 +83,7 @@ public sealed class PlaybackListener(
     private void PlaybackStarted(object? sender, PlaybackProgressEventArgs e) {
         if (e.Item != null && _logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("Playback started for {ItemName} at {PositionSeconds} s", e.Item.Name, Seconds(e.PlaybackPositionTicks));
-        Observe(e, false);
+        Observe(e, PlaybackEventKind.Start);
         LogUpdateMoment(e);
     }
 
@@ -101,8 +101,8 @@ public sealed class PlaybackListener(
                 if (ChosenTarget(user.Id).Percent is not int percent)
                     _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit: their choice is {UserChoice}, the admin's default is {DefaultPercent} and Jellyfin's played percentage is {MaxResumePct}%",
                         item.Name, user.Id, Describe(choice), Describe(configuration?.DefaultTrackerThresholdPercent ?? TrackerThreshold.PlayerExit), watches.MaxResumePct);
-                else if (string.IsNullOrEmpty(e.PlaySessionId))
-                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the client sent no play session",
+                else if (PlaybackObservation.From(e, PlaybackEventKind.Start).Strongest is WatchIdentitySource.Device or WatchIdentitySource.None)
+                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the client sent no session",
                         item.Name, user.Id, percent);
                 else if (item.RunTimeTicks is not > 0)
                     _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the item has no runtime",
@@ -123,26 +123,22 @@ public sealed class PlaybackListener(
     };
 
     private void PlaybackProgressed(object? sender, PlaybackProgressEventArgs e) {
-        Observe(e, true);
+        Observe(e, PlaybackEventKind.Progress);
     }
 
     /// <summary>Feeds a start or progress report to each user's watch. A failure here never reaches Jellyfin.</summary>
-    private void Observe(PlaybackProgressEventArgs e, bool isProgress) {
+    private void Observe(PlaybackProgressEventArgs e, PlaybackEventKind kind) {
         try {
             if (e.Item is not BaseItem item)
                 return;
-            string? cycle = WatchCycle(e);
-            // The ledger keys the stop by its play session, so without one an earlier update could not be told from the stop.
-            bool hasSession = !string.IsNullOrEmpty(e.PlaySessionId);
+            var seen = PlaybackObservation.From(e, kind);
             foreach (User user in e.Users) {
                 TrackerTarget target = ChosenTarget(user.Id);
-                PlaybackDecision decision = cycle == null
-                    ? new PlaybackDecision(Guid.Empty, DecisionReason.NoSession) { PositionTicks = e.PlaybackPositionTicks, IsPaused = e.IsPaused }
-                    : watches.Observe(user, item, cycle, e.PlaybackPositionTicks, e.IsPaused, isProgress, hasSession ? target.Percent : null);
-                if (isProgress)
+                PlaybackDecision decision = watches.Observe(user, item, seen, target.Percent);
+                if (kind == PlaybackEventKind.Progress)
                     LogProgress(e, item, user.Id, decision, target);
-                if (cycle != null && decision.Crossed)
-                    Crossed(e, item, user.Id, cycle);
+                if (decision.Crossed)
+                    Crossed(e, item, user.Id, decision);
             }
         } catch (Exception exception) {
             _logger.LogDebug(exception, "Could not measure the playback report for {ItemName}", e.Item?.Name);
@@ -159,11 +155,11 @@ public sealed class PlaybackListener(
             item.Name, KnownSeconds(decision.PositionTicks), decision.IsPaused, userId, PlaybackDecisionText.Reason(decision.Reason),
             Seconds(decision.CreditedTicks), Seconds(decision.TargetTicks), Seconds(decision.PlayedTicks), Seconds(decision.SkippedTicks), Seconds(decision.AllowanceTicks),
             Seconds(decision.RecognisedTicks), Seconds(decision.RestoredTicks), decision.ProgressReports, decision.WatchId,
-            PlaybackDecisionText.Identity(IdentitySource(e)), PlaybackDecisionText.Target(decision, target));
+            PlaybackDecisionText.Identity(decision), PlaybackDecisionText.Target(decision, target));
     }
 
     /// <summary>One line for every stop, finished or not, so a watch never ends in the log without a reason.</summary>
-    private void LogStop(PlaybackStopEventArgs e, BaseItem item, Guid userId, StopDecision stop) {
+    private void LogStop(BaseItem item, Guid userId, StopDecision stop) {
         if (!_logger.IsEnabled(LogLevel.Debug))
             return;
         PlaybackDecision decision = stop.Decision;
@@ -173,7 +169,7 @@ public sealed class PlaybackListener(
             item.Name, KnownSeconds(decision.PositionTicks), KnownSeconds(decision.LastPositionTicks), userId, PlaybackDecisionText.Reason(decision.Reason, stop.Verdict.Counts),
             Seconds(decision.CreditedTicks), Seconds(decision.TargetTicks), Seconds(decision.PlayedTicks), Seconds(decision.SkippedTicks), Seconds(decision.AllowanceTicks),
             Seconds(decision.RecognisedTicks), Seconds(decision.RestoredTicks), decision.ProgressReports, stop.Verdict.Rule, decision.WatchId,
-            PlaybackDecisionText.Identity(IdentitySource(e)), PlaybackDecisionText.Target(decision, ChosenTarget(userId)));
+            PlaybackDecisionText.Identity(decision), PlaybackDecisionText.Target(decision, ChosenTarget(userId)));
     }
 
     private TrackerTarget ChosenTarget(Guid userId) {
@@ -183,12 +179,12 @@ public sealed class PlaybackListener(
     }
 
     /// <summary>The watch passed the user's completion percentage: the trackers are updated now, while it plays.</summary>
-    private void Crossed(PlaybackProgressEventArgs e, BaseItem item, Guid userId, string cycle) {
+    private void Crossed(PlaybackProgressEventArgs e, BaseItem item, Guid userId, PlaybackDecision decision) {
         if (SyncHelper.MediaShouldBeIgnored(item)) {
             _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", item.Name);
             return;
         }
-        Start(item, userId, cycle, CompletionTrigger.Threshold, PlaybackNotificationContext.Capture(item, e.Session), Stopwatch.GetTimestamp());
+        Start(item, userId, decision, CompletionTrigger.Threshold, PlaybackNotificationContext.Capture(item, e.Session), Stopwatch.GetTimestamp());
     }
 
     /// <summary>
@@ -198,14 +194,20 @@ public sealed class PlaybackListener(
     internal static Guid RunId(PlaybackNotificationContext context, Guid userId) =>
         context.UserId == userId && context.OperationId != Guid.Empty ? context.OperationId : Guid.NewGuid();
 
-    private void Start(BaseItem item, Guid userId, string cycle, CompletionTrigger trigger, PlaybackNotificationContext context, long counted) {
+    /// <summary>Starts the update for a watch that counted, unless the ledger already has it.</summary>
+    private void Start(BaseItem item, Guid userId, PlaybackDecision decision, CompletionTrigger trigger, PlaybackNotificationContext shared, long counted) {
+        PlaybackNotificationContext context = shared with { WatchId = decision.WatchId };
         Guid operationId = RunId(context, userId);
-        if (!Admit(userId, item, cycle, trigger, operationId))
+        if (!Admit(userId, item, decision.LedgerKey ?? decision.WatchId.ToString("N"), trigger, operationId)) {
+            watches.MarkRecorded(userId, item.Id, decision.WatchId);
             return;
+        }
         var handle = runner.Enqueue(userId, OperationKind.Playback, OperationSources.Describe(item),
             operation => RunPlayback(item, userId, context, counted, operation), operationId, retry: new RetrySubject(item.Id, OperationKind.Playback));
         if (handle == null)
             _logger.LogWarning("Playback update for {ItemName} was not started because AniDoki storage is unavailable", item.Name);
+        else
+            watches.MarkRecorded(userId, item.Id, decision.WatchId);
     }
 
     private void PlaybackStopped(object? sender, PlaybackStopEventArgs e) {
@@ -215,12 +217,12 @@ public sealed class PlaybackListener(
             BaseItem? item = e.Item;
             if (item == null)
                 return;
-            // Every stop ends its watches, finished or not.
-            var verdicts = new List<(User User, WatchVerdict Verdict)>(e.Users.Count);
+            // Every stop is judged and logged, finished or not.
+            var stops = new List<(User User, StopDecision Stop)>(e.Users.Count);
             foreach (User user in e.Users) {
                 StopDecision stop = Judge(user, item, e);
-                verdicts.Add((user, stop.Verdict));
-                LogStop(e, item, user.Id, stop);
+                stops.Add((user, stop));
+                LogStop(item, user.Id, stop);
             }
             // Unfinished playback never syncs (SyncPipeline requires completion), so it starts no operation.
             if (!e.PlayedToCompletion)
@@ -231,11 +233,11 @@ public sealed class PlaybackListener(
             }
             var context = PlaybackNotificationContext.Capture(item, e.Session);
             long stopped = Stopwatch.GetTimestamp();
-            // Without a play session no two reports can be told apart, so each counts on its own.
-            string cycle = string.IsNullOrEmpty(e.PlaySessionId) ? Guid.NewGuid().ToString("N") : e.PlaySessionId;
-            foreach (var (user, verdict) in verdicts) {
-                if (Counts(item, verdict))
-                    Start(item, user.Id, cycle, CompletionTrigger.Stop, context, stopped);
+            foreach (var (user, stop) in stops) {
+                if (stop.Decision.Recorded)
+                    LogDuplicate(item, CompletionTrigger.Stop);
+                else if (Counts(item, stop))
+                    Start(item, user.Id, stop.Decision, CompletionTrigger.Stop, context, stopped);
             }
         } catch (Exception exception) {
             _logger.LogError(exception, "Could not start the playback update");
@@ -245,31 +247,28 @@ public sealed class PlaybackListener(
     /// <summary>The watch's verdict. If measuring fails, Jellyfin's own completion decides, as it did before measuring.</summary>
     private StopDecision Judge(User user, BaseItem item, PlaybackStopEventArgs e) {
         try {
-            return watches.Stop(user, item, WatchCycle(e), e.PlaybackPositionTicks, e.PlayedToCompletion);
+            return watches.Stop(user, item, PlaybackObservation.From(e, PlaybackEventKind.Stop));
         } catch (Exception exception) {
             _logger.LogDebug(exception, "Could not measure the playback of {ItemName}; Jellyfin's completion decides", item.Name);
             return new StopDecision(new WatchVerdict(e.PlayedToCompletion, WatchRule.JellyfinNoPosition, 0, 0, 0),
-                new PlaybackDecision(Guid.Empty, e.PlayedToCompletion ? DecisionReason.Counted : DecisionReason.Unfinished) { PositionTicks = e.PlaybackPositionTicks });
+                new PlaybackDecision(Guid.NewGuid(), e.PlayedToCompletion ? DecisionReason.Counted : DecisionReason.Unfinished) {
+                    PositionTicks = e.PlaybackPositionTicks,
+                    LedgerKey = PlaybackObservation.From(e, PlaybackEventKind.Stop).PlaySessionId
+                });
         }
     }
 
-    /// <summary>Whether the stop counts; one that does not is logged for everyone, not only with debug lines on.</summary>
-    private bool Counts(BaseItem item, WatchVerdict verdict) {
-        if (!verdict.Counts) {
+    /// <summary>Whether the stop counts; one that does not is logged for everyone, not only with debug lines on, but once.</summary>
+    private bool Counts(BaseItem item, StopDecision stop) {
+        WatchVerdict verdict = stop.Verdict;
+        if (verdict.Counts)
+            return true;
+        if (stop.Decision.Reason != DecisionReason.RepeatedStop) {
             _logger.LogInformation("Did not count {ItemName} as watched; playback reached {CreditedSeconds} s of the {RequiredSeconds} s needed",
                 item.Name, Seconds(verdict.CreditedTicks), Seconds(verdict.RequiredTicks));
-            return false;
         }
-        return true;
+        return false;
     }
-
-    /// <summary>The play session that keys a watch, or the device session when the client sent none.</summary>
-    private static string? WatchCycle(PlaybackProgressEventArgs e) =>
-        !string.IsNullOrEmpty(e.PlaySessionId) ? e.PlaySessionId : e.Session?.Id is { Length: > 0 } session ? session : null;
-
-    private static WatchIdentitySource IdentitySource(PlaybackProgressEventArgs e) =>
-        !string.IsNullOrEmpty(e.PlaySessionId) ? WatchIdentitySource.PlaySession
-        : e.Session?.Id is { Length: > 0 } ? WatchIdentitySource.JellyfinSession : WatchIdentitySource.None;
 
     /// <summary>
     /// Asks the ledger; false drops a duplicate, such as the stop after the completion percentage was passed. Storage
@@ -279,10 +278,7 @@ public sealed class PlaybackListener(
         try {
             if (ledger.TryRecord(userId, item.Id, cycle, trigger, operationId))
                 return true;
-            if (trigger == CompletionTrigger.Stop)
-                _logger.LogDebug("Dropped a duplicate stop for {ItemName}, because this watch is already recorded", item.Name);
-            else
-                _logger.LogDebug("Dropped the update at the completion percentage for {ItemName}, because this watch is already recorded", item.Name);
+            LogDuplicate(item, trigger);
             return false;
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
             _logger.LogDebug("Could not check the completion ledger for {ItemName}: {ErrorMessage}", item.Name, error.Message);
@@ -290,10 +286,17 @@ public sealed class PlaybackListener(
         }
     }
 
+    private void LogDuplicate(BaseItem item, CompletionTrigger trigger) {
+        if (trigger == CompletionTrigger.Stop)
+            _logger.LogDebug("Dropped a duplicate stop for {ItemName}, because this watch is already recorded", item.Name);
+        else
+            _logger.LogDebug("Dropped the update at the completion percentage for {ItemName}, because this watch is already recorded", item.Name);
+    }
+
     /// <param name="counted">When the watch counted: the stop, or the report that passed the completion percentage.</param>
     private async Task RunPlayback(BaseItem item, Guid userId, PlaybackNotificationContext context, long counted, OperationContext operation) {
         if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Started the playback update for {ItemName} {ElapsedMs} ms after the watch counted", item.Name, LogText.ElapsedMs(counted));
+            _logger.LogDebug("Started the playback update for {ItemName} {ElapsedMs} ms after watch {WatchId} counted", item.Name, LogText.ElapsedMs(counted), context.WatchId);
         var collector = new PlaybackOutcomeCollector(operation.Record, OperationKind.Playback);
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, _delayer) {
             WatchState = watchState,

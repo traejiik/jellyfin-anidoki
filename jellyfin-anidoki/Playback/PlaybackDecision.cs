@@ -3,7 +3,7 @@ using System;
 namespace jellyfin_anidoki.Playback;
 
 /// <summary>What told this watch's reports apart from another's.</summary>
-public enum WatchIdentitySource { PlaySession, JellyfinSession, None }
+public enum WatchIdentitySource { PlaySession, JellyfinSession, Device, None }
 
 /// <summary>What one playback event meant for the watch.</summary>
 public enum DecisionReason {
@@ -11,7 +11,7 @@ public enum DecisionReason {
     Began,
     /// <summary>The report had no position, so it changed nothing.</summary>
     NoPosition,
-    /// <summary>The client sent neither a play session nor a Jellyfin session, so its reports cannot be told apart.</summary>
+    /// <summary>The client sent no play session, Jellyfin session or device, so its reports cannot be told apart.</summary>
     NoSession,
     /// <summary>No percentage applies during playback; the stop decides.</summary>
     WaitingForExit,
@@ -21,22 +21,36 @@ public enum DecisionReason {
     ReachedTarget,
     /// <summary>An earlier report already took the watch past the percentage.</summary>
     AlreadyCounted,
-    /// <summary>The report came after the stop, so it was ignored.</summary>
+    /// <summary>The watch had counted and stopped, so the report was ignored.</summary>
     AfterStop,
     /// <summary>The stop counted.</summary>
     Counted,
     /// <summary>Jellyfin did not report the item as finished, so the stop cannot count.</summary>
     Unfinished,
-    /// <summary>The watch had already stopped; the first verdict stands.</summary>
-    RepeatedStop
+    /// <summary>The watch had already counted, or its player had not moved since the last stop; the first verdict stands.</summary>
+    RepeatedStop,
+    /// <summary>The user finished the item in another watch while this one was not playing, so this one was closed (D15).</summary>
+    CountedElsewhere
 }
 
 /// <summary>
 /// One playback event as AniDōki judged it, with the numbers behind it, so the log can say why a watch counted or not.
-/// It holds no session, device or tracker identifier: <see cref="WatchId"/> is made up here and only ties a watch's lines together.
+/// <see cref="WatchId"/> is made up here and only ties a watch's lines together.
 /// </summary>
 /// <param name="WatchId">Empty when no watch was measured.</param>
 public sealed record PlaybackDecision(Guid WatchId, DecisionReason Reason) {
+    /// <summary>The identifier that gave the event to this watch.</summary>
+    public WatchIdentitySource Identity { get; init; } = WatchIdentitySource.None;
+
+    /// <summary>Why the event belongs to this watch.</summary>
+    public WatchMatchReason Match { get; init; }
+
+    /// <summary>What the ledger knows the watch by. It can be the client's play session, so it is never logged.</summary>
+    internal string? LedgerKey { get; init; }
+
+    /// <summary>The watch's completion is already recorded, or another watch's stands for it.</summary>
+    public bool Recorded { get; init; }
+
     /// <summary>The position this event reported, or null when it had none.</summary>
     public long? PositionTicks { get; init; }
 

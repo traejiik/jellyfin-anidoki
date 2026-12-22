@@ -11,6 +11,9 @@ namespace jellyfin_anidoki.Notifications;
 
 internal sealed record PlaybackNotificationContext(Guid OperationId, Guid UserId, string? SessionId,
     Guid SourceItemId, string SourceTitle, int? SourceEpisode, bool IsMovie) {
+    /// <summary>The watch the update is for, the same one its playback log lines name. It stays on the server.</summary>
+    internal Guid WatchId { get; init; }
+
     internal static PlaybackNotificationContext Capture(BaseItem item, SessionInfo? session) => new(Guid.NewGuid(),
         session?.UserId ?? Guid.Empty, session?.Id, item.Id,
         item is Episode episode ? episode.SeriesName ?? item.Name : item.Name,

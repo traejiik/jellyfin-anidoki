@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using jellyfin_anidoki.Playback;
 using jellyfin_anidoki_unit_tests.Operations;
 using Jellyfin.Database.Implementations.Entities;
@@ -39,22 +42,29 @@ public class WatchTrackerTests {
 
     private static User NewUser(string name = "viewer") => new(name, "authentication", "password-reset") { Id = Guid.NewGuid() };
 
+    private PlaybackDecision Observe(User user, BaseItem item, string? play, long? ticks, bool isPaused, bool isProgress, int? percent = null, string? session = null) =>
+        _tracker.Observe(user, item, new PlaybackObservation(isProgress ? PlaybackEventKind.Progress : PlaybackEventKind.Start, play, session,
+            PositionTicks: ticks, IsPaused: isPaused), percent);
+
+    private StopDecision Stop(User user, BaseItem item, string? play, long? ticks, bool completed, string? session = null) =>
+        _tracker.Stop(user, item, new PlaybackObservation(PlaybackEventKind.Stop, play, session, PositionTicks: ticks, PlayedToCompletion: completed));
+
     /// <summary>Starts at <paramref name="from"/> and reports every 10 s up to <paramref name="to"/>.</summary>
-    private void Play(User user, string cycle, long from, long to) {
-        _tracker.Observe(user, _episode, cycle, from * Second, false, false);
+    private void Play(User user, string cycle, long from, long to, string? session = null) {
+        Observe(user, _episode, cycle, from * Second, false, false, session: session);
         for (long position = from + 10; position <= to; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            _tracker.Observe(user, _episode, cycle, position * Second, false, true);
+            Observe(user, _episode, cycle, position * Second, false, true, session: session);
         }
     }
 
     [Test]
     public void ACompletionPercentageIsReportedOnceWhenTheWatchPassesIt() {
-        _tracker.Observe(_user, _episode, "s", 0, false, false, 60);
-        var crossings = new System.Collections.Generic.List<long>();
+        Observe(_user, _episode, "s", 0, false, false, 60);
+        var crossings = new List<long>();
         for (long position = 10; position <= 1400; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            if (_tracker.Observe(_user, _episode, "s", position * Second, false, true, 60).Crossed)
+            if (Observe(_user, _episode, "s", position * Second, false, true, 60).Crossed)
                 crossings.Add(position);
         }
 
@@ -65,12 +75,12 @@ public class WatchTrackerTests {
     public void NoPercentageOrNoRuntimeNeverCrosses() {
         var noRuntime = new Episode { Id = Guid.NewGuid(), Name = "Episode 6" };
         bool crossed = false;
-        _tracker.Observe(_user, _episode, "none", 0, false, false);
-        _tracker.Observe(_user, noRuntime, "runtime", 0, false, false, 60);
+        Observe(_user, _episode, "none", 0, false, false);
+        Observe(_user, noRuntime, "runtime", 0, false, false, 60);
         for (long position = 10; position <= 1400; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            crossed |= _tracker.Observe(_user, _episode, "none", position * Second, false, true).Crossed;
-            crossed |= _tracker.Observe(_user, noRuntime, "runtime", position * Second, false, true, 60).Crossed;
+            crossed |= Observe(_user, _episode, "none", position * Second, false, true).Crossed;
+            crossed |= Observe(_user, noRuntime, "runtime", position * Second, false, true, 60).Crossed;
         }
 
         Assert.That(crossed, Is.False);
@@ -78,11 +88,11 @@ public class WatchTrackerTests {
 
     [Test]
     public void APercentageAboveTheServersOwnIsIgnored() {
-        _tracker.Observe(_user, _episode, "s", 0, false, false, 95);
+        Observe(_user, _episode, "s", 0, false, false, 95);
         bool crossed = false;
         for (long position = 10; position <= 1440; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            crossed |= _tracker.Observe(_user, _episode, "s", position * Second, false, true, 95).Crossed;
+            crossed |= Observe(_user, _episode, "s", position * Second, false, true, 95).Crossed;
         }
 
         Assert.That(crossed, Is.False);
@@ -92,34 +102,53 @@ public class WatchTrackerTests {
     public void AWatchedSessionCountsAndASkippedOneDoesNot() {
         Play(_user, "watched", 0, 1400);
         Play(_user, "skipped", 0, 100);
-        _tracker.Observe(_user, _episode, "skipped", 1380 * Second, false, true);
+        Observe(_user, _episode, "skipped", 1380 * Second, false, true);
 
-        Assert.That(_tracker.Stop(_user, _episode, "watched", 1400 * Second, true).Verdict.Counts, Is.True);
-        Assert.That(_tracker.Stop(_user, _episode, "skipped", 1400 * Second, true).Verdict.Counts, Is.False);
+        Assert.That(Stop(_user, _episode, "watched", 1400 * Second, true).Verdict.Counts, Is.True);
+        Assert.That(Stop(_user, _episode, "skipped", 1400 * Second, true).Verdict.Counts, Is.False);
     }
 
     [Test]
     public void TwoUsersOnOneSessionHaveTheirOwnWatch() {
         var other = NewUser("other");
         Play(_user, "shared", 0, 1400);
-        _tracker.Observe(other, _episode, "shared", 0, false, false);
-        _tracker.Observe(other, _episode, "shared", 10 * Second, false, true);
-        _tracker.Observe(other, _episode, "shared", 1400 * Second, false, true);
+        Observe(other, _episode, "shared", 0, false, false);
+        Observe(other, _episode, "shared", 10 * Second, false, true);
+        Observe(other, _episode, "shared", 1400 * Second, false, true);
 
-        Assert.That(_tracker.Stop(_user, _episode, "shared", 1400 * Second, true).Verdict.Counts, Is.True);
-        Assert.That(_tracker.Stop(other, _episode, "shared", 1400 * Second, true).Verdict.Counts, Is.False);
+        Assert.That(Stop(_user, _episode, "shared", 1400 * Second, true).Verdict.Counts, Is.True);
+        Assert.That(Stop(other, _episode, "shared", 1400 * Second, true).Verdict.Counts, Is.False);
     }
 
     [Test]
-    public void ReportsAfterTheStopAreIgnoredAndARepeatedStopGetsTheSameVerdict() {
+    public void ReportsAfterACountedStopAreIgnoredAndARepeatedStopGetsTheSameVerdict() {
+        Play(_user, "s", 0, 1300);
+        var first = Stop(_user, _episode, "s", 1300 * Second, true);
+
+        _clock.Now = _clock.Now.AddMinutes(1);
+        var late = Observe(_user, _episode, "s", 1310 * Second, false, true);
+        var second = Stop(_user, _episode, "s", 1440 * Second, true);
+
+        Assert.That(first.Decision.Reason, Is.EqualTo(DecisionReason.Counted));
+        Assert.That(late.Reason, Is.EqualTo(DecisionReason.AfterStop));
+        Assert.That(second.Decision.Reason, Is.EqualTo(DecisionReason.RepeatedStop));
+        Assert.That(second.Verdict, Is.SameAs(first.Verdict));
+    }
+
+    [Test]
+    public void ARejectedStopIsJudgedAgainOnlyOnceThePlayerMoves() {
         Play(_user, "s", 0, 100);
-        var first = _tracker.Stop(_user, _episode, "s", 1400 * Second, true).Verdict;
+        var first = Stop(_user, _episode, "s", 1400 * Second, true);
+        var repeated = Stop(_user, _episode, "s", 1400 * Second, true);
+        for (long position = 100; position <= 1400; position += 10) {
+            _clock.Now = _clock.Now.AddSeconds(10);
+            Observe(_user, _episode, "s", position * Second, false, true);
+        }
+        var watched = Stop(_user, _episode, "s", 1400 * Second, true);
 
-        Play(_user, "s", 100, 400);
-        var second = _tracker.Stop(_user, _episode, "s", 1400 * Second, true).Verdict;
-
-        Assert.That(first.Counts, Is.False);
-        Assert.That(second, Is.SameAs(first));
+        Assert.That(first.Verdict.Counts, Is.False);
+        Assert.That(repeated.Decision.Reason, Is.EqualTo(DecisionReason.RepeatedStop));
+        Assert.That(watched.Verdict.Counts, Is.True);
     }
 
     [Test]
@@ -128,16 +157,16 @@ public class WatchTrackerTests {
 
         Play(_user, "resume", 578, 1400);
 
-        Assert.That(_tracker.Stop(_user, _episode, "resume", 1400 * Second, true).Verdict.Counts, Is.True);
+        Assert.That(Stop(_user, _episode, "resume", 1400 * Second, true).Verdict.Counts, Is.True);
     }
 
     [Test]
-    public void AStopWithoutAPlaySessionIsJudgedOnItsOwn() {
-        var verdict = _tracker.Stop(_user, _episode, null, 1430 * Second, true).Verdict;
+    public void AStopWithoutAnyIdentifierIsJudgedOnItsOwn() {
+        var verdict = Stop(_user, _episode, null, 1430 * Second, true).Verdict;
 
         Assert.That(verdict.Rule, Is.EqualTo(WatchRule.StopPosition));
         Assert.That(verdict.Counts, Is.True);
-        Assert.That(_tracker.Count, Is.Zero);
+        Assert.That(Stop(_user, _episode, null, 1430 * Second, true).Decision.Reason, Is.EqualTo(DecisionReason.RepeatedStop));
     }
 
     [Test]
@@ -146,45 +175,185 @@ public class WatchTrackerTests {
         Assert.That(_tracker.Count, Is.EqualTo(1));
 
         _clock.Now = _clock.Now + WatchTracker.IdleLimit - TimeSpan.FromSeconds(1);
-        _tracker.Observe(_user, _episode, "other", 0, false, false);
+        Observe(_user, _episode, "other", 0, false, false);
         Assert.That(_tracker.Count, Is.EqualTo(2));
 
         _clock.Now = _clock.Now.AddMinutes(2);
-        _tracker.Observe(_user, _episode, "another", 0, false, false);
+        Observe(_user, _episode, "another", 0, false, false);
         Assert.That(_tracker.Count, Is.EqualTo(2), "the idle watch is gone, the two recent ones stay");
     }
 
-    [Test]
-    public void AStoppedWatchIsForgottenAfterTenMinutes() {
-        Play(_user, "s", 0, 1400);
-        _tracker.Stop(_user, _episode, "s", 1400 * Second, true);
+    /// <summary>D14: neither time nor paused reports reopen a watch that counted.</summary>
+    [TestCase(599)]
+    [TestCase(601)]
+    [TestCase(7 * 3600)]
+    [TestCase(9 * 24 * 3600)]
+    public void AFinishedWatchStaysClosedHoweverLongItIsPaused(int secondsAfterStop) {
+        Play(_user, "s", 0, 1300);
+        Guid watch = Stop(_user, _episode, "s", 1300 * Second, true).Decision.WatchId;
 
-        _clock.Now = _clock.Now + WatchTracker.StoppedMemory + TimeSpan.FromSeconds(1);
-        _tracker.Observe(_user, _episode, "next", 0, false, false);
-
-        Assert.That(_tracker.Count, Is.EqualTo(1));
+        for (int reports = 0; reports < 4; reports++) {
+            _clock.Now = _clock.Now.AddSeconds(secondsAfterStop);
+            for (int report = 0; report < reports; report++)
+                Assert.That(Observe(_user, _episode, "s", 1300 * Second, true, true).Reason, Is.EqualTo(DecisionReason.AfterStop));
+            var stop = Stop(_user, _episode, "s", 1300 * Second, true).Decision;
+            Assert.That((stop.Reason, stop.WatchId), Is.EqualTo((DecisionReason.RepeatedStop, watch)));
+        }
     }
 
-    /// <summary>
-    /// Why a finished watch left paused counts again: ten minutes after its stop it is forgotten, and a stop with fewer than two
-    /// reports is judged by its position alone. Two reports are measured instead, and give only the skip allowance.
-    /// </summary>
-    [TestCase(599, 1, true, WatchRule.Measured)]
-    [TestCase(601, 0, true, WatchRule.StopPosition)]
-    [TestCase(601, 1, true, WatchRule.StopPosition)]
-    [TestCase(601, 2, false, WatchRule.Measured)]
-    public void TodayAPausedFinishedWatchIsJudgedAgainAfterTenMinutes(int secondsAfterStop, int pausedReports, bool counts, WatchRule rule) {
-        Play(_user, "s", 0, 1300);
-        _tracker.Stop(_user, _episode, "s", 1300 * Second, true);
-
+    [Test]
+    public void AStopWithNoReportsIsForgottenAfterTenMinutes([Values(599, 601)] int secondsAfterStop) {
+        Guid first = Stop(_user, _episode, null, 1400 * Second, true, "session").Decision.WatchId;
         _clock.Now = _clock.Now.AddSeconds(secondsAfterStop);
-        for (int report = 0; report < pausedReports; report++)
-            _tracker.Observe(_user, _episode, "s", 1300 * Second, true, true);
-        var verdict = _tracker.Stop(_user, _episode, "s", 1300 * Second, true).Verdict;
+        var second = Stop(_user, _episode, null, 1400 * Second, true, "session");
 
-        Assert.That(verdict.Counts, Is.EqualTo(counts));
-        Assert.That(verdict.Rule, Is.EqualTo(rule));
-        if (!counts)
-            Assert.That(verdict.CreditedTicks, Is.EqualTo(180 * Second));
+        Assert.That(second.Verdict.Counts, Is.True);
+        Assert.That(second.Decision.WatchId == first, Is.EqualTo(secondsAfterStop < 600));
+    }
+
+    [Test]
+    public void OnceAPlayerHasFinishedTheItemAStopWithoutReportsProvesNothing() {
+        Play(_user, "first", 0, 1400, "session");
+        Stop(_user, _episode, "first", 1400 * Second, true, "session");
+        _clock.Now = _clock.Now.AddDays(1);
+
+        Assert.That(Stop(_user, _episode, "unseen", 1400 * Second, true, "session").Verdict.Counts, Is.False);
+        Assert.That(Stop(_user, _episode, "elsewhere", 1400 * Second, true, "another session").Verdict.Counts, Is.True);
+    }
+
+    [Test]
+    public void OnlyWatchesThatAreNotPlayingAreClosedWithTheOneThatCounted() {
+        Observe(_user, _episode, "paused", 0, false, false, session: "a");
+        Observe(_user, _episode, "paused", 5 * Second, true, true, session: "a");
+        Observe(_user, _episode, "silent", 0, false, false, session: "b");
+        Observe(_user, _episode, "silent", 5 * Second, false, true, session: "b");
+        Observe(_user, _episode, "playing", 0, false, false, session: "c");
+        Play(_user, "counted", 0, 1400, "d");
+        Observe(_user, _episode, "playing", 1300 * Second, false, true, session: "c");
+        Stop(_user, _episode, "counted", 1400 * Second, true, "d");
+
+        Assert.That(Reason("paused", "a"), Is.EqualTo(DecisionReason.CountedElsewhere));
+        Assert.That(Reason("silent", "b"), Is.EqualTo(DecisionReason.CountedElsewhere));
+        Assert.That(Reason("playing", "c"), Is.EqualTo(DecisionReason.WaitingForExit));
+
+        DecisionReason Reason(string play, string session) => Observe(_user, _episode, play, 1300 * Second, true, true, session: session).Reason;
+    }
+
+    [Test]
+    public void AnotherUsersPausedWatchIsNotClosed() {
+        var other = NewUser("other");
+        Play(other, "theirs", 0, 100);
+        Play(_user, "s", 0, 1400);
+        Stop(_user, _episode, "s", 1400 * Second, true);
+
+        Assert.That(Observe(other, _episode, "theirs", 110 * Second, true, true).Reason, Is.EqualTo(DecisionReason.WaitingForExit));
+    }
+
+    [Test]
+    public void APlayerKnownOnlyByItsDeviceWaitsForTheStop() {
+        var seen = new PlaybackObservation(PlaybackEventKind.Start, null, DeviceId: "device", PositionTicks: 0);
+        _tracker.Observe(_user, _episode, seen, 60);
+        PlaybackDecision last = null!;
+        for (long position = 10; position <= 1400; position += 10) {
+            _clock.Now = _clock.Now.AddSeconds(10);
+            last = _tracker.Observe(_user, _episode, seen with { Kind = PlaybackEventKind.Progress, PositionTicks = position * Second }, 60);
+            Assert.That(last.Reason, Is.AnyOf(DecisionReason.WaitingForExit));
+        }
+
+        Assert.That(last.Identity, Is.EqualTo(WatchIdentitySource.Device));
+        Assert.That(_tracker.Stop(_user, _episode, seen with { Kind = PlaybackEventKind.Stop, PositionTicks = 1400 * Second, PlayedToCompletion = true }).Verdict.Counts, Is.True);
+    }
+
+    /// <summary>The key is the play session while that is unused, so a restart in the middle of a watch finds the row it already has.</summary>
+    [Test]
+    public void TheLedgerKeyNeverChangesWithinAWatchAndIsNewForAReplay() {
+        Play(_user, "play", 0, 1400, "session");
+        string? first = Stop(_user, _episode, "play", 1400 * Second, true, "session").Decision.LedgerKey;
+        string? idle = Stop(_user, _episode, null, 1400 * Second, true, "session").Decision.LedgerKey;
+        _clock.Now = _clock.Now.AddMinutes(1);
+        Play(_user, "play", 0, 1400, "session");
+        string? replay = Stop(_user, _episode, "play", 1400 * Second, true, "session").Decision.LedgerKey;
+
+        Assert.That(first, Is.EqualTo("play"));
+        Assert.That(idle, Is.EqualTo(first));
+        Assert.That(replay, Is.Not.EqualTo(first));
+        var restarted = Tracker(_clock, _userData);
+        Assert.That(restarted.Observe(_user, _episode, new PlaybackObservation(PlaybackEventKind.Progress, "play", "session", PositionTicks: 0)).LedgerKey, Is.EqualTo(first));
+    }
+
+    [Test]
+    public void EveryReplayUnderOnePlaySessionHasItsOwnKey() {
+        var keys = new List<string?>();
+        for (int watch = 0; watch < 4; watch++) {
+            Play(_user, "loop", 0, 1400, "session");
+            keys.Add(Stop(_user, _episode, "loop", 1400 * Second, true, "session").Decision.LedgerKey);
+            _clock.Now = _clock.Now.AddMinutes(1);
+        }
+
+        Assert.That(keys, Is.Unique);
+    }
+
+    [Test]
+    public void ARewatchResumedTheNextDayKeepsWhatItsFirstPartWatched() {
+        Play(_user, "first", 0, 1400, "phone");
+        Stop(_user, _episode, "first", 1400 * Second, true, "phone");
+        _clock.Now = _clock.Now.AddDays(1);
+        Play(_user, "rewatch", 0, 600, "tv");
+        Stop(_user, _episode, "rewatch", 600 * Second, false, "tv");
+        _userData.Setup(manager => manager.GetUserData(_user, _episode)).Returns(new UserItemData { Key = "key", PlaybackPositionTicks = 600 * Second });
+
+        _clock.Now = _clock.Now.AddDays(1);
+        Play(_user, "next day", 600, 1400, "tv");
+
+        Assert.That(Stop(_user, _episode, "next day", 1400 * Second, true, "tv").Verdict.Counts, Is.True);
+    }
+
+    [Test]
+    public void AnIdleStopBehindTheLastPositionRepeatsTheFirstOne() {
+        Play(_user, "s", 0, 700);
+        Stop(_user, _episode, "s", 1400 * Second, true);
+        _clock.Now = _clock.Now.AddMinutes(5);
+
+        Assert.That(Stop(_user, _episode, "s", 1390 * Second, true).Decision.Reason, Is.EqualTo(DecisionReason.RepeatedStop));
+    }
+
+    [Test]
+    public void AClientThatKeepsStartingCannotFillTheMemory() {
+        for (int start = 0; start < 100; start++) {
+            _clock.Now = _clock.Now.AddSeconds(10);
+            Observe(_user, _episode, null, 0, false, false, session: "session");
+        }
+
+        Assert.That(_tracker.Count, Is.EqualTo(WatchTracker.MaxPerItem));
+    }
+
+    [Test]
+    public void OnlyTheClosedWatchesSilentLongestAreForgotten() {
+        var episodes = new List<Episode>();
+        for (int number = 0; number <= WatchTracker.MaxClosedPerUser; number++) {
+            var episode = new Episode { Id = Guid.NewGuid(), Name = $"Episode {number}" };
+            episodes.Add(episode);
+            _clock.Now = _clock.Now.AddMilliseconds(10);
+            Observe(_user, episode, "s", 0, false, false);
+            Stop(_user, episode, "s", 1400 * Second, true);
+        }
+        Assert.That(_tracker.Count, Is.EqualTo(WatchTracker.MaxClosedPerUser + 1));
+
+        _clock.Now = _clock.Now.AddMinutes(2);
+        Assert.That(Stop(_user, episodes[1], "s", 1400 * Second, true).Decision.Reason, Is.EqualTo(DecisionReason.RepeatedStop));
+
+        Assert.That(_tracker.Count, Is.EqualTo(WatchTracker.MaxClosedPerUser));
+        Assert.That(Stop(_user, episodes[0], "s", 1400 * Second, true).Decision.Reason, Is.EqualTo(DecisionReason.Counted), "the oldest was forgotten");
+    }
+
+    /// <summary>Two stops 6 ms apart run on two threads: one counts and the other repeats it.</summary>
+    [Test]
+    public void SimultaneousStopsGiveOneCountedWatch() {
+        Play(_user, "s", 0, 1400);
+        var decisions = new StopDecision[8];
+        Parallel.For(0, decisions.Length, index => decisions[index] = Stop(_user, _episode, "s", 1400 * Second, true));
+
+        Assert.That(decisions.Count(stop => stop.Decision.Reason == DecisionReason.Counted), Is.EqualTo(1));
+        Assert.That(decisions.Select(stop => stop.Decision.LedgerKey).Distinct().Count(), Is.EqualTo(1));
     }
 }
