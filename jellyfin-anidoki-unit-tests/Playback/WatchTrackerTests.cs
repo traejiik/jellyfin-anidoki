@@ -30,10 +30,10 @@ public class WatchTrackerTests {
         _episode = new Episode { Id = Guid.NewGuid(), Name = "Episode 5", RunTimeTicks = 1440 * Second };
     }
 
-    /// <summary>A tracker on a server with Jellyfin's default resume settings (90%, 300 s).</summary>
-    internal static WatchTracker Tracker(TimeProvider clock, Mock<IUserDataManager> userData) {
+    /// <summary>A tracker on a server with Jellyfin's default resume settings (90%, 300 s), or its own played percentage.</summary>
+    internal static WatchTracker Tracker(TimeProvider clock, Mock<IUserDataManager> userData, int maxResumePct = 90) {
         var configuration = new Mock<IServerConfigurationManager>();
-        configuration.Setup(manager => manager.Configuration).Returns(new ServerConfiguration { MaxResumePct = 90, MinResumeDurationSeconds = 300 });
+        configuration.Setup(manager => manager.Configuration).Returns(new ServerConfiguration { MaxResumePct = maxResumePct, MinResumeDurationSeconds = 300 });
         return new WatchTracker(clock, configuration.Object, userData.Object);
     }
 
@@ -163,5 +163,28 @@ public class WatchTrackerTests {
         _tracker.Observe(_user, _episode, "next", 0, false, false);
 
         Assert.That(_tracker.Count, Is.EqualTo(1));
+    }
+
+    /// <summary>
+    /// Why a finished watch left paused counts again: ten minutes after its stop it is forgotten, and a stop with fewer than two
+    /// reports is judged by its position alone. Two reports are measured instead, and give only the skip allowance.
+    /// </summary>
+    [TestCase(599, 1, true, WatchRule.Measured)]
+    [TestCase(601, 0, true, WatchRule.StopPosition)]
+    [TestCase(601, 1, true, WatchRule.StopPosition)]
+    [TestCase(601, 2, false, WatchRule.Measured)]
+    public void TodayAPausedFinishedWatchIsJudgedAgainAfterTenMinutes(int secondsAfterStop, int pausedReports, bool counts, WatchRule rule) {
+        Play(_user, "s", 0, 1300);
+        _tracker.Stop(_user, _episode, "s", 1300 * Second, true);
+
+        _clock.Now = _clock.Now.AddSeconds(secondsAfterStop);
+        for (int report = 0; report < pausedReports; report++)
+            _tracker.Observe(_user, _episode, "s", 1300 * Second, true, true);
+        var verdict = _tracker.Stop(_user, _episode, "s", 1300 * Second, true);
+
+        Assert.That(verdict.Counts, Is.EqualTo(counts));
+        Assert.That(verdict.Rule, Is.EqualTo(rule));
+        if (!counts)
+            Assert.That(verdict.CreditedTicks, Is.EqualTo(180 * Second));
     }
 }

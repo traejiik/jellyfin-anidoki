@@ -1,0 +1,317 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using jellyfin_anidoki.Operations;
+using jellyfin_anidoki.Playback;
+using jellyfin_anidoki.Settings;
+using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
+using jellyfin_anidoki_unit_tests.Characterization;
+using jellyfin_anidoki_unit_tests.Logging;
+using Jellyfin.Database.Implementations.Entities;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NUnit.Framework;
+
+namespace jellyfin_anidoki_unit_tests.Playback;
+
+/// <summary>
+/// Playback as the server logs of 14–17 December 2026 show it, replayed on a fake clock. The logs are summaries: AniDōki
+/// wrote about one line a minute, so the reports between two lines are reconstructed, runtimes are assumed from the
+/// seconds a stop needed, and every ID is made up. A test named "today" pins a fault that H8 fixes.
+/// </summary>
+public partial class TriggerCharacterizationTests {
+    private static readonly ApiName[] TraceProviders = [ApiName.AniList, ApiName.Mal, ApiName.Kitsu];
+
+    /// <summary>What a user's list holds before the trace: a season one episode short of its end, or an unstarted film.</summary>
+    public enum TraceItem { MidSeason, Finale, Film }
+
+    /// <summary>Sends one player's reports. Without a play session only the Jellyfin session tells them apart.</summary>
+    private sealed class Player(TriggerCharacterizationTests test, User user, BaseItem item, string? playSession, string session) {
+        private readonly SessionInfo _session = new(test._sessions.Object, NullLogger.Instance) { Id = session, UserId = user.Id, DeviceId = "device" };
+        private long _position;
+        private bool _paused;
+
+        public Player Start(string time, long seconds) {
+            At(time);
+            _position = seconds;
+            _paused = false;
+            test._sessions.Raise(s => s.PlaybackStart += null, Fill(new PlaybackProgressEventArgs()));
+            return this;
+        }
+
+        /// <summary>One report, at a position the player may have jumped to.</summary>
+        public Player Report(string time, long seconds, bool paused = false) {
+            At(time);
+            Send(seconds, paused);
+            return this;
+        }
+
+        /// <summary>Plays on to <paramref name="seconds"/>, reporting every 10 s up to <paramref name="time"/>.</summary>
+        public Player PlayTo(string time, long seconds) {
+            DateTimeOffset from = test._clock.Now, to = Parse(time);
+            long start = _position;
+            int steps = Math.Max(1, (int)((to - from).TotalSeconds / 10));
+            for (int step = 1; step <= steps; step++) {
+                test._clock.Now = from + (to - from) * step / steps;
+                Send(start + (seconds - start) * step / steps, false);
+            }
+            return this;
+        }
+
+        public Player Stop(string time, bool completed = true) {
+            At(time);
+            var stop = (PlaybackStopEventArgs)Fill(new PlaybackStopEventArgs());
+            stop.PlayedToCompletion = completed;
+            test._sessions.Raise(s => s.PlaybackStopped += null, stop);
+            return this;
+        }
+
+        private void Send(long seconds, bool paused) {
+            _position = seconds;
+            _paused = paused;
+            test._sessions.Raise(s => s.PlaybackProgress += null, Fill(new PlaybackProgressEventArgs()));
+        }
+
+        private PlaybackProgressEventArgs Fill(PlaybackProgressEventArgs report) {
+            report.Users = [user];
+            report.Item = item;
+            report.PlaySessionId = playSession;
+            report.Session = _session;
+            report.DeviceId = "device";
+            report.PlaybackPositionTicks = _position * Second;
+            report.IsPaused = _paused;
+            return report;
+        }
+
+        private void At(string time) => test._clock.Now = Parse(time);
+
+        private static DateTimeOffset Parse(string time) =>
+            DateTimeOffset.ParseExact("2026-12-" + time, "yyyy-MM-dd HH:mm:ss.FFF", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+    }
+
+    /// <summary>
+    /// Captures the playback lines only: the pipeline's Debug diagnostics read Series.Children, which the mocked library cannot build.
+    /// </summary>
+    private sealed class PlaybackLogs(CapturedLogs logs) : ILoggerFactory {
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName == typeof(PlaybackListener).FullName ? logs.CreateLogger(categoryName) : NullLogger.Instance;
+
+        public void AddProvider(ILoggerProvider provider) { }
+
+        public void Dispose() { }
+    }
+
+    /// <summary>The server the logs came from: 85% counts as played, every user updates at 80%, and rewatches are counted.</summary>
+    private async Task<User> StartTrace(ApiName[]? providers = null) {
+        var user = NewUser();
+        _harness.ConfigureUser(user.Id, planToWatchOnly: true, rewatchCompleted: true, providers ?? []);
+        Threshold(user, 80);
+        _maxResumePct = 85;
+        _loggerFactory = new PlaybackLogs(_logs);
+        await StartPlayback();
+        return user;
+    }
+
+    private BaseItem TraceEpisode(long runtimeSeconds, int number = 5) {
+        var episode = _harness.Library.Episode("Fixture Show", 1, number);
+        episode.RunTimeTicks = runtimeSeconds * Second;
+        return episode;
+    }
+
+    private BaseItem Seed(TraceItem kind, long runtimeSeconds) {
+        BaseItem item;
+        if (kind == TraceItem.Film) {
+            item = _harness.Library.Movie("Fixture Movie");
+            item.RunTimeTicks = runtimeSeconds * Second;
+            _harness.SeedAll(SyncHarness.Entry(500, "Fixture Movie", 1, new MyListStatus { Status = Status.Plan_to_watch, RewatchCount = 0 }));
+        } else {
+            item = TraceEpisode(runtimeSeconds, kind == TraceItem.Finale ? 12 : 4);
+            _harness.SeedAll(SyncHarness.Entry(500, "Fixture Show", 12,
+                new MyListStatus { Status = Status.Watching, NumEpisodesWatched = kind == TraceItem.Finale ? 11 : 3, RewatchCount = 0 }));
+        }
+        return item;
+    }
+
+    private void Saved(User user, BaseItem item, long seconds) =>
+        _userData.Setup(manager => manager.GetUserData(user, item)).Returns(new UserItemData { Key = "key", PlaybackPositionTicks = seconds * Second });
+
+    private int Operations(User user) => _store.ReadForUser(user.Id).Count(view => view.Kind == OperationKind.Playback);
+
+    private int Rejections() => _logs.At(LogLevel.Information).Count(line => line.StartsWith("Did not count", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The rewatch counts a tracker was sent, in order. MAL's reads carry no count, so it gets two writes for a rewatch: one
+    /// that finishes the entry and one with the count its reply gave.
+    /// </summary>
+    private IEnumerable<int> RewatchCounts(ApiName provider) =>
+        _harness.Tracker(provider).Writes.Where(write => write.RewatchCount != null).Select(write => write.RewatchCount.GetValueOrDefault());
+
+    /// <summary>Episode 10, 14–15 December: finished on the second evening, and never counted.</summary>
+    [Test]
+    public async Task TodayEpisode10IsLostToItsReSeek() {
+        var user = await StartTrace();
+        var episode = TraceEpisode(1540, 10);
+
+        new Player(this, user, episode, "first evening", "phone").Start("14 23:56:56.194", 0).PlayTo("15 00:04:57.184", 481);
+        new Player(this, user, episode, "second evening", "phone").Start("15 15:18:10.900", 0)
+            .Report("15 15:18:16.032", 194).Report("15 15:18:16.040", 194, true)
+            .Report("15 15:18:18.049", 270).Report("15 15:18:19.775", 340).Report("15 15:18:21.892", 415)
+            .PlayTo("15 15:20:11.810", 524).Report("15 15:20:11.816", 524, true).Report("15 15:20:25.988", 524)
+            .PlayTo("15 15:33:11.295", 1304).PlayTo("15 15:33:56.900", 1349)
+            .Report("15 15:33:57.901", 1539).Stop("15 15:33:58.008");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.Zero);
+        Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] {
+            "Did not count Episode 10 as watched; playback reached 1168 s of the 1309 s needed"
+        }), "the line in the log of 15 December, to the second");
+    }
+
+    /// <summary>New Hope, 15–16 December: watched over three sessions, then stopped twice 38 ms apart.</summary>
+    [Test]
+    public async Task TodayNewHopeIsUpdatedTwiceAtItsExit() {
+        var user = await StartTrace();
+        var episode = TraceEpisode(1420);
+
+        new Player(this, user, episode, "afternoon", "phone").Start("15 16:26:22.014", 0)
+            .PlayTo("15 16:35:00.000", 518).Report("15 16:35:01.000", 1).PlayTo("15 16:44:39.422", 579).Report("15 16:44:39.500", 616, true);
+        Saved(user, episode, 616);
+        new Player(this, user, episode, null, "web").Start("15 21:36:15.348", 616).Report("15 21:36:18.119", 619, true);
+        Saved(user, episode, 619);
+        var night = new Player(this, user, episode, null, "web night").Start("16 00:00:12.176", 619)
+            .PlayTo("16 00:00:43.254", 650).Report("16 00:00:43.300", 650, true).Report("16 00:02:15.633", 650)
+            .PlayTo("16 00:03:59.093", 754).Report("16 00:03:59.100", 754, true).Report("16 00:04:38.076", 754)
+            .PlayTo("16 00:05:29.760", 805).Report("16 00:05:29.800", 805, true).Report("16 00:07:52.003", 805)
+            .PlayTo("16 00:11:16.662", 1010).Report("16 00:11:16.700", 1010, true).Report("16 00:21:03.671", 1010)
+            .PlayTo("16 00:26:04.000", 1310).Report("16 00:26:20.491", 1415);
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.Zero, "80% passed long ago, but without a play session the percentage is not used");
+
+        night.Stop("16 00:26:25.759").Stop("16 00:26:25.797");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(2));
+    }
+
+    /// <summary>Dungeon Attack, 16 December: resumed the next morning without a play session, so updated at exit only.</summary>
+    [Test]
+    public async Task TodayDungeonAttackIsUpdatedAtItsExitNotAtThePercentage() {
+        var user = await StartTrace();
+        var episode = TraceEpisode(1420);
+
+        new Player(this, user, episode, null, "web night").Start("16 00:26:26.624", 0)
+            .PlayTo("16 00:28:11.000", 104).Report("16 00:28:11.406", 194).PlayTo("16 00:29:25.500", 267).Report("16 00:29:25.501", 267, true);
+        Saved(user, episode, 309);
+        var morning = new Player(this, user, episode, null, "web morning").Start("16 10:05:43.686", 309)
+            .PlayTo("16 10:18:08.515", 1053).PlayTo("16 10:22:38.000", 1323);
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.Zero, "80% of 1420 s is 1136 s, passed during playback");
+
+        morning.Report("16 10:24:05.732", 1415).Stop("16 10:24:11.072");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(1));
+        Assert.That(Rejections(), Is.Zero);
+    }
+
+    /// <summary>With a play session the percentage and both stops share one key, so a finale is written once.</summary>
+    [TestCase(TraceItem.Finale)]
+    [TestCase(TraceItem.Film)]
+    public async Task AWatchCountedAtThePercentageIsWrittenOnceWhateverStopsFollow(TraceItem kind) {
+        var user = await StartTrace(TraceProviders);
+        var item = Seed(kind, 1420);
+
+        new Player(this, user, item, "play", "phone").Start("17 05:00:00.000", 0).PlayTo("17 05:23:00.000", 1380)
+            .Stop("17 05:23:01.000").Stop("17 05:23:01.030");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(1));
+        AssertFalseRewatches(0);
+        Assert.That(TraceProviders.Select(provider => _harness.Tracker(provider).Writes.Count), Is.All.EqualTo(1));
+    }
+
+    /// <summary>
+    /// Black Guardian and four others: a player without a play session sent its stop twice, 6 to 64 ms apart. The second
+    /// operation waited for the first, so the log shows it starting 7 to 8 s later.
+    /// </summary>
+    [TestCase(TraceItem.MidSeason, 0)]
+    [TestCase(TraceItem.Finale, 1)]
+    [TestCase(TraceItem.Film, 1)]
+    public async Task TodayASecondStopWithoutAPlaySessionRunsASecondOperation(TraceItem kind, int falseRewatches) {
+        var user = await StartTrace(TraceProviders);
+        var item = Seed(kind, 1420);
+
+        new Player(this, user, item, null, "web").Start("17 06:14:21.822", 0).PlayTo("17 06:35:11.000", 1250)
+            .Stop("17 06:35:11.892").Stop("17 06:35:11.898");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(2));
+        AssertFalseRewatches(falseRewatches);
+    }
+
+    /// <summary>
+    /// Day of Atonement, 17 December: stopped by Jellyfin while paused at 1276 s, then left paused for seven hours. The
+    /// stops, the first report after each and the ending are from the log. The reports marked "assumed" are not: the log
+    /// says only how many a stop was judged on.
+    /// </summary>
+    [TestCase(TraceItem.MidSeason, 0)]
+    [TestCase(TraceItem.Finale, 10)]
+    [TestCase(TraceItem.Film, 10)]
+    public async Task TodayAPausedFinishedWatchRunsAnOperationAtEveryIdleStop(TraceItem kind, int falseRewatches) {
+        var user = await StartTrace(TraceProviders);
+        var item = Seed(kind, 1430);
+        var player = new Player(this, user, item, null, "web").Start("17 06:35:15.188", 0)
+            .PlayTo("17 06:42:22.440", 427).Report("17 06:42:22.445", 427, true).Report("17 06:42:25.582", 427)
+            .PlayTo("17 06:56:34.940", 1276).Report("17 06:56:34.950", 1276, true).Stop("17 07:22:52.777");
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.EqualTo(1), "the watch itself");
+
+        (string FirstReport, string[] Assumed, string Stop)[] idle = [
+            ("07:25:20.561", [], "07:32:52.801"),
+            ("07:45:17.747", [], "07:50:17.770"),
+            ("07:54:58.713", ["08:01:46.476"], "08:06:46.476"),
+            ("08:15:19.362", ["08:35:24.040"], "08:40:24.040"),
+            ("08:45:25.000", ["08:55:26.959"], "09:00:26.959"),
+            ("09:02:39.000", ["09:15:31.065", "09:25:31.065"], "09:30:31.065"),
+            ("09:35:32.000", ["09:45:36.177"], "09:50:36.177"),
+            ("09:53:27.000", [], "10:00:36.170"),
+            ("10:03:35.000", ["10:15:36.177"], "10:20:36.177"),
+            ("10:21:06.000", ["10:35:00.000", "10:41:03.827"], "10:46:03.827"),
+            ("10:51:06.000", [], "10:56:06.474"),
+            ("11:01:07.000", [], "11:06:07.268"),
+            ("11:11:04.000", ["11:20:00.000", "11:31:10.381"], "11:36:10.381"),
+            ("11:47:06.360", ["11:55:24.689"], "12:00:24.689"),
+            ("12:05:42.227", ["12:12:00.000", "12:17:06.127"], "12:22:06.127"),
+            ("12:32:50.772", ["12:44:25.682"], "12:49:25.682"),
+            ("12:50:55.377", ["13:20:00.000", "13:40:00.291"], "13:45:00.291"),
+        ];
+        foreach (var (first, assumed, stop) in idle) {
+            foreach (string report in assumed.Prepend(first))
+                player.Report("17 " + report, 1276, true);
+            player.Stop("17 " + stop);
+            await _runner.Drain();
+        }
+        Assert.That(Operations(user), Is.EqualTo(11), "ten more, all for the one watch");
+        Assert.That(Rejections(), Is.EqualTo(7));
+
+        player.Report("17 14:01:09.617", 1276, true).Report("17 14:38:10.030", 1276).PlayTo("17 14:39:10.021", 1336)
+            .Report("17 14:39:14.148", 1430).Stop("17 14:39:14.253");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(11), "the real ending");
+        Assert.That(Rejections(), Is.EqualTo(8));
+        AssertFalseRewatches(falseRewatches);
+    }
+
+    /// <summary>The first operation completes the entry; every repeat after it is written as one more rewatch, on all three trackers.</summary>
+    private void AssertFalseRewatches(int expected) {
+        foreach (ApiName provider in TraceProviders)
+            Assert.That(RewatchCounts(provider), Is.EqualTo(Enumerable.Range(1, expected)), provider.ToString());
+    }
+}

@@ -15,6 +15,7 @@ using jellyfin_anidoki.Notifications.Discord;
 using jellyfin_anidoki.Operations;
 using Jellyfin.Database.Implementations.Entities;
 using jellyfin_anidoki.Settings;
+using jellyfin_anidoki.Trackers;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -55,6 +56,9 @@ public sealed class PlaybackListener(
     private readonly IAsyncDelayer _delayer = new Delayer();
     private readonly ProgressLogGate _progressLines = new();
     private bool _started;
+
+    /// <summary>Test seam: the tracker clients the pipelines use.</summary>
+    internal Func<ApiName, UserConfig, ITrackerClient>? ClientOverride { get; init; }
 
     public Task StartAsync(CancellationToken cancellationToken) {
         if (!_started) {
@@ -255,7 +259,8 @@ public sealed class PlaybackListener(
             _logger.LogDebug("Started the playback update for {ItemName} {ElapsedMs} ms after the watch counted", item.Name, LogText.ElapsedMs(counted));
         var collector = new PlaybackOutcomeCollector(operation.Record, OperationKind.Playback);
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, _delayer) {
-            WatchState = watchState
+            WatchState = watchState,
+            ClientOverride = ClientOverride
         };
         bool finished = false;
         try {

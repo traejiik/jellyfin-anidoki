@@ -110,6 +110,18 @@ public class WatchEvaluatorTests {
         Assert.That(crossings, Is.EqualTo(new long[] { 870 }));
     }
 
+    /// <summary>
+    /// Episode 10's second evening (15 December 2026, runtime assumed at 1540 s): seeking back to 415 s cost more than the
+    /// allowance, so playing on to the credits never earned the 1232 s that 80% needs.
+    /// </summary>
+    [Test]
+    public void TodayASeekBackToASavedPlaceCostsTheWholeWatch() {
+        var timeline = new Timeline(1540).Start(0).Seek(194).Seek(270).Seek(340).Seek(415).Play(1349);
+
+        Assert.That(timeline.Credited, Is.LessThan(Seconds(1232)));
+        Assert.That(timeline.Stop(1539).Counts, Is.False);
+    }
+
     [Test]
     public void NoThresholdIsNeverCrossed() {
         var at = new DateTimeOffset(2026, 11, 21, 20, 0, 0, TimeSpan.Zero);

@@ -43,7 +43,7 @@ namespace jellyfin_anidoki_unit_tests.Playback;
 /// factories below, never an assertion.
 /// </summary>
 [TestFixture, NonParallelizable]
-public class TriggerCharacterizationTests {
+public partial class TriggerCharacterizationTests {
     private string _directory = null!;
     private OperationStore _store = null!;
     private OperationRunner _runner = null!;
@@ -61,10 +61,12 @@ public class TriggerCharacterizationTests {
     private IHostedService? _second;
     private MutableTime _clock = null!;
     private CompletionLedger _ledger = null!;
+    private int _maxResumePct = 90;
 
     [SetUp]
     public void SetUp() {
         _directory = NewDirectory();
+        _maxResumePct = 90;
         _logs = new CapturedLogs();
         _store = new OperationStore(new AniDokiDatabase(Path.Combine(_directory, "anidoki.db")), TimeProvider.System);
         _runner = new OperationRunner(_store, _logs.For<OperationRunner>());
@@ -100,7 +102,9 @@ public class TriggerCharacterizationTests {
     private IHostedService PlaybackHost(OperationRunner runner) => new PlaybackListener(_sessions.Object, _loggerFactory,
         new Mock<IHttpClientFactory>().Object, _harness.Library.Library.Object, new Mock<IServerApplicationHost>().Object,
         _http, IdServices.Arm(), IdServices.AnimeList(), new MemoryCache(new MemoryCacheOptions()), _notifications, runner, _ledger,
-        WatchTrackerTests.Tracker(_clock, _userData), _marks);
+        WatchTrackerTests.Tracker(_clock, _userData, _maxResumePct), _marks) {
+        ClientOverride = (provider, _) => _harness.Tracker(provider)
+    };
 
     private IHostedService ToggleHost() => new UserDataServerEntry(_userData.Object, _harness.Library.Library.Object, _loggerFactory,
         _http, new Mock<IServerApplicationHost>().Object, new Mock<IHttpClientFactory>().Object, new MemoryCache(new MemoryCacheOptions()),
