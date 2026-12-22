@@ -30,7 +30,9 @@ public enum DecisionReason {
     /// <summary>The watch had already counted, or its player had not moved since the last stop; the first verdict stands.</summary>
     RepeatedStop,
     /// <summary>The user finished the item in another watch while this one was not playing, so this one was closed (D15).</summary>
-    CountedElsewhere
+    CountedElsewhere,
+    /// <summary>A later watch took over what this one had, so nothing more is measured here (D13).</summary>
+    HandedOff
 }
 
 /// <summary>
@@ -73,7 +75,7 @@ public sealed record PlaybackDecision(Guid WatchId, DecisionReason Reason) {
     /// <summary>Time jumped over inside a recognised segment, such as an opening.</summary>
     public long RecognisedTicks { get; init; }
 
-    /// <summary>Time credited from before this watch, because it resumed a saved position.</summary>
+    /// <summary>Time credited from before this watch, because it goes on from an earlier one or resumed a saved position.</summary>
     public long RestoredTicks { get; init; }
 
     /// <summary>The position the user is treated as having watched up to; 0 when the item has no runtime.</summary>

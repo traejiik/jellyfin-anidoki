@@ -16,6 +16,7 @@ internal static class PlaybackDecisionText {
         DecisionReason.Unfinished => "Jellyfin did not count it as finished",
         DecisionReason.RepeatedStop => counted ? "it repeats a stop that counted" : "it repeats a stop that did not count",
         DecisionReason.CountedElsewhere => "it was ignored, because another watch of this item counted",
+        DecisionReason.HandedOff => "it was ignored, because a later watch of this item went on from here",
         _ => reason.ToString()
     };
 

@@ -72,4 +72,7 @@ public sealed class TickRanges {
         }
         return Of(first);
     }
+
+    /// <summary>The longest <paramref name="count"/> stretches, so what is left out is the least that can be.</summary>
+    public TickRanges Longest(int count) => count >= _ranges.Length ? this : Of(_ranges.OrderByDescending(range => range.Length).Take(count));
 }

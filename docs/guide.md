@@ -61,9 +61,10 @@ When you stop playing an episode or movie, AniDōki updates your trackers only i
 - Skipping up to 20% of the runtime still counts: almost 5 minutes of a 24-minute episode, in all. Going back to watch a part you skipped gives its time back.
 - Skipping an opening, ending, recap, preview or commercial costs none of that when Jellyfin has a media segment for it, whichever plugin found it. No such plugin is needed; without segments these skips use the 20% like any other.
 - Seeking to the credits does not count, even though Jellyfin marks the episode played.
-- Resuming from where you left off counts the part you watched before.
+- Resuming from where you left off counts the parts you watched before, after a server restart and on another device too. Landing up to 30 seconds past that place costs nothing. Another device picks them up once the first has not played for 2 minutes; two devices playing at the same time are counted apart.
+- Marking an item unwatched forgets the parts you had watched. So does replacing its file with one of another length.
 - Watching an episode again counts as a rewatch only when you play it through.
-- An episode that has counted does not count again until you start it again, however long its player stays paused or open, and on any device. A server restart ends that memory.
+- An episode that has counted does not count again until you start it again, however long its player stays paused or open, on any device, and after a server restart.
 - Items shorter than Jellyfin's minimum resume duration (5 minutes by default), and items with no known length, follow Jellyfin's own played mark.
 
 Playback at up to 2× speed counts in full. A stop that did not count is written to the log as "Did not count … as watched".

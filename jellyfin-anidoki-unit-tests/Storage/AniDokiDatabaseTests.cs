@@ -338,6 +338,26 @@ public class AniDokiDatabaseTests {
     }
 
     [Test]
+    public void VersionTenDatabaseKeepsItsCompletionsAndGainsTheStoredWatches() {
+        string path = Path.Combine(_directory, "anidoki.db");
+        CreateAtVersion(path, 10);
+        using (var connection = Connect(path))
+            Execute(connection, "INSERT INTO watch_completions (id, user_id, item_id, cycle_key, trigger, completed_utc) VALUES ('a', 'u', 'i', 's', 'Stop', 'now')");
+
+        var database = new AniDokiDatabase(path);
+
+        Assert.That(database.IsAvailable, Is.True, database.Failure);
+        Assert.That(SchemaVersion(database), Is.EqualTo(StorageMigrations.Latest));
+        using var open = database.Open();
+        using var command = open.CreateCommand();
+        command.CommandText = "SELECT (SELECT COUNT(*) FROM watch_completions), (SELECT COUNT(*) FROM watch_checkpoints), (SELECT MAX(min_reader) FROM schema_compat)";
+        using var reader = command.ExecuteReader();
+        Assert.That(reader.Read(), Is.True);
+        Assert.That((reader.GetInt32(0), reader.GetInt32(1)), Is.EqualTo((1, 0)));
+        Assert.That(reader.GetInt32(2), Is.EqualTo(4), "2.5.0 can still use the database after a downgrade, because only a table was added");
+    }
+
+    [Test]
     public void OneTrackerAndSeasonHoldOneRetry() {
         var database = new AniDokiDatabase(Path.Combine(_directory, "anidoki.db"));
         using var connection = database.Open();

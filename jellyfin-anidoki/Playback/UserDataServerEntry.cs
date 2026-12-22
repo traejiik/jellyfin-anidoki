@@ -34,6 +34,7 @@ public class UserDataServerEntry : IHostedService {
     private readonly ManualMarkCapabilityRegistry _capabilities;
     private readonly WatchedToggleTrigger _toggles;
     private readonly CompletionLedger _ledger;
+    private readonly WatchTracker _watches;
     private readonly ILogger<UserDataServerEntry> _logger;
     private bool _started;
 
@@ -45,12 +46,13 @@ public class UserDataServerEntry : IHostedService {
         IHttpClientFactory httpClientFactory,
         IMemoryCache memoryCache,
         ArmClient arm, AnimeListSource animeList, ManualMarkStore manualMarks, ManualMarkCapabilityRegistry capabilities,
-        DiscordNotificationDispatcher? discord, OperationRunner runner, CompletionLedger ledger, ISeasonWatchState? watchState) {
+        DiscordNotificationDispatcher? discord, OperationRunner runner, CompletionLedger ledger, WatchTracker watches, ISeasonWatchState? watchState) {
         _userDataManager = userDataManager;
         _httpContextAccessor = httpContextAccessor;
         _manualMarks = manualMarks;
         _capabilities = capabilities;
         _ledger = ledger;
+        _watches = watches;
         _logger = loggerFactory.CreateLogger<UserDataServerEntry>();
         _toggles = new WatchedToggleTrigger(loggerFactory, libraryManager, memoryCache, httpContextAccessor, serverApplicationHost,
             httpClientFactory, arm, animeList, new Delayer(), runner, ledger, discord, watchState);
@@ -76,6 +78,7 @@ public class UserDataServerEntry : IHostedService {
         if (!e.UserData.Played) {
             _manualMarks.CancelForSource(e.UserId, e.Item.Id);
             EndWindow(e);
+            _watches.ForgetUnfinished(e.UserId, e.Item.Id);
         }
         var capture = _httpContextAccessor.HttpContext?.Items[ManualMarkRequestContext.ItemKey] as ManualMarkRequestContext;
         if (capture?.Observe(e.UserId, e.Item.Id, e.UserData.Played) == true || _capabilities.PersistenceUnreadable ||

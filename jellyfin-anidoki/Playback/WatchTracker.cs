@@ -11,16 +11,18 @@ using MediaBrowser.Controller.Library;
 namespace jellyfin_anidoki.Playback;
 
 /// <summary>
-/// Keeps each user's watches of each item in memory and feeds them to <see cref="WatchEvaluator"/>. <see cref="WatchIdentity"/>
-/// says which watch an event belongs to. An unfinished watch goes on after a stop and is dropped after <see cref="IdleLimit"/>
-/// without a report. A watch that counted stays closed until playback really starts again (D14), so a player left paused cannot
-/// count twice. Nothing here is stored; only the completion the listener records is.
+/// Keeps each user's watches of each item and feeds them to <see cref="WatchEvaluator"/>. <see cref="WatchIdentity"/> says which
+/// watch an event belongs to. An unfinished watch goes on after a stop, and a later watch of the item takes over what it
+/// covered, on any device (D13). A watch that counted stays closed until playback really starts again (D14), so a player left
+/// paused cannot count twice. Both are stored (<see cref="WatchCheckpointWriter"/>), so they survive a restart; an item is
+/// in memory only while its players report.
 /// </summary>
-public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager configuration, IUserDataManager userData, PlaybackSegmentReader segments) {
+public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager configuration, IUserDataManager userData, PlaybackSegmentReader segments,
+    WatchCheckpointWriter checkpoints) {
     /// <summary>Jellyfin's own watched percentage, the highest completion percentage a user can choose.</summary>
     public int MaxResumePct => configuration.Configuration.MaxResumePct;
 
-    /// <summary>An unfinished watch with no report for this long is dropped.</summary>
+    /// <summary>An item none of whose players has reported for this long leaves the memory.</summary>
     public static readonly TimeSpan IdleLimit = TimeSpan.FromHours(6);
 
     /// <summary>
@@ -32,8 +34,8 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// <summary>A player that has sent nothing for this long is not playing (D13).</summary>
     public static readonly TimeSpan QuietPeriod = TimeSpan.FromMinutes(2);
 
-    /// <summary>The most closed watches kept for one user; past it, the ones silent longest go.</summary>
-    internal const int MaxClosedPerUser = 500;
+    /// <summary>How often the progress of a playing watch is stored. A pause and a stop store it at once.</summary>
+    public static readonly TimeSpan SaveInterval = TimeSpan.FromSeconds(30);
 
     /// <summary>The most watches of one item kept for one user, so a client that keeps starting cannot fill the memory.</summary>
     internal const int MaxPerItem = 16;
@@ -64,10 +66,14 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         if (seen.PositionTicks == null && seen.Kind != PlaybackEventKind.Start)
             return Unmeasured(DecisionReason.NoPosition);
         return Locked(user, item, now, watches => {
+            bool playing = !seen.IsPaused && !seen.IsAutomated;
             WatchMatch match = WatchIdentity.Resolve(seen, now, watches.NewestFirst);
             Watch watch = match.Watch as Watch ?? Open(watches, PolicyFor(user.Id), seen, now, match.Reason);
+            // Another watch went on from here, and now this player plays again: that is a watch of its own, never joined back.
+            if (playing && watch is { HandedOff: true, Finished: false })
+                watch = Open(watches, PolicyFor(user.Id), seen, now, match.Reason);
             bool resumed = watch.Stopped && (seen.Kind == PlaybackEventKind.Start || seen.PlaySessionId is { } play && !watch.PlaySessions.Contains(play));
-            watch.Learn(seen);
+            watch.Learn(seen, item);
             watch.LastSeen = now;
             watch.StartSeen |= seen.Kind == PlaybackEventKind.Start;
             AskForSegments(watch, item, resumed);
@@ -76,10 +82,13 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             // Two players on one device could share a watch known only by that device, so its percentage waits for the stop.
             int? percent = item.RunTimeTicks is > 0 && match.Source != WatchIdentitySource.Device
                 ? TrackerThreshold.Effective(thresholdPercent, configuration.Configuration.MaxResumePct) : null;
+            if (!seen.IsAutomated)
+                watch.DropGuesses();
             WatchState? before = watch.State;
             SkipRules skips = watch.SkipsNow();
             DecisionReason reason = watch.CountedElsewhere ? DecisionReason.CountedElsewhere
-                : watch is { Finished: true, Stopped: true } ? DecisionReason.AfterStop : Measure(position, percent);
+                : watch is { Finished: true, Stopped: true } ? DecisionReason.AfterStop
+                : watch.HandedOff ? DecisionReason.HandedOff : Measure(position, percent);
             watch.ReportedSinceStop = true;
             return Explain(watch, before, watch.State, reason, item, skips, percent) with {
                 PositionTicks = position,
@@ -91,20 +100,31 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             DecisionReason Measure(long ticks, int? target) {
                 var report = new WatchReport(ticks, seen.IsPaused, now);
                 bool crossed = false;
-                if (before == null)
+                if (before == null) {
                     // What was watched before an item counted is spent: the rest of it, or a replay, has to be watched itself.
-                    watch.State = WatchEvaluator.Begin(report, watch.FollowsFinished ? null : SavedPosition(user, item), seen.Kind == PlaybackEventKind.Progress);
-                else if (seen.Kind == PlaybackEventKind.Progress)
-                    (watch.State, crossed) = WatchEvaluator.Report(before, report, item.RunTimeTicks, target, skips);
-                watch.Moved |= before?.LastTicks != watch.State!.LastTicks;
-                watch.LastTicks = watch.State.LastTicks;
+                    // And where it is known what an earlier watch covered, Jellyfin's position says nothing more.
+                    bool useSaved = !watch.FollowsFinished && watch.Covered == null && !watches.Before(watch).Any();
+                    watch.State = WatchEvaluator.Begin(report, useSaved ? SavedPosition(user, item) : null, seen.Kind == PlaybackEventKind.Progress);
+                    if (watch.Covered is { } covered)
+                        watch.State = WatchEvaluator.Restore(watch.State, covered);
+                }
+                WatchState state = watch.State!;
+                if (playing)
+                    state = TakeOver(watches, watch, state, now);
+                if (before != null && seen.Kind == PlaybackEventKind.Progress)
+                    (state, crossed) = WatchEvaluator.Report(state, report, item.RunTimeTicks, target, skips);
+                watch.State = state;
+                watch.Moved |= before?.LastTicks != state.LastTicks;
+                watch.LastTicks = state.LastTicks;
                 watch.LastPaused = seen.IsPaused;
+                if (!seen.IsAutomated)
+                    Keep(watches, watch, state, playing, before is { LastPaused: false } && seen.IsPaused, now);
                 if (seen is { Kind: PlaybackEventKind.Progress, IsPaused: false })
                     watch.Stopped = false;
                 if (crossed)
                     Finish(watches, watch, now);
                 return crossed ? DecisionReason.ReachedTarget
-                    : watch.State.ThresholdCrossed ? DecisionReason.AlreadyCounted
+                    : state.ThresholdCrossed ? DecisionReason.AlreadyCounted
                     : before == null ? DecisionReason.Began
                     : target == null ? DecisionReason.WaitingForExit
                     : DecisionReason.BelowTarget;
@@ -125,15 +145,32 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         return Locked(user, item, now, watches => {
             WatchMatch match = WatchIdentity.Resolve(seen, now, watches.NewestFirst);
             Watch watch = match.Watch as Watch ?? Open(watches, PolicyFor(user.Id), seen, now, match.Reason);
-            watch.Learn(seen);
+            watch.Learn(seen, item);
             watch.LastSeen = now;
-            WatchState? before = watch.State;
             SkipRules skips = watch.SkipsNow();
+            if (watch is { HandedOff: true, Finished: false }) {
+                watch.Stopped = true;
+                watch.LastPaused = true;
+                watch.ReportedSinceStop = false;
+                var none = new WatchVerdict(false, WatchRule.NotPlayedToCompletion, 0, 0, watch.State?.ProgressReports ?? 0);
+                return new StopDecision(none, Explain(watch, watch.State, watch.State, DecisionReason.HandedOff, item, skips, null, none) with {
+                    PositionTicks = seen.PositionTicks,
+                    Identity = match.Source,
+                    Match = match.Reason
+                });
+            }
+            watch.DropGuesses();
+            if (watch.State is { } state && watch.LastPlayed != null)
+                watch.State = TakeOver(watches, watch, state, now);
+            else if (watch is { State: null, Finished: false, Covered: { } covered } && seen.PositionTicks is long final)
+                watch.State = WatchEvaluator.Restore(WatchEvaluator.Begin(new WatchReport(final, true, now), null), covered);
+            WatchState? before = watch.State;
             WatchState? ended = before == null ? null : WatchEvaluator.End(before, seen.PositionTicks, now, skips);
             bool moved = watch.Moved || ended?.LastTicks > before?.LastTicks;
             bool repeats = watch.Verdict != null && (watch.Finished || !moved && watch.StoppedCompleted == seen.PlayedToCompletion);
             WatchVerdict verdict = repeats ? watch.Verdict!
-                : WatchEvaluator.Stop(before, seen.PositionTicks, now, seen.PlayedToCompletion, Rules(item, skips), !watch.FollowsWatchOnPlayer);
+                : WatchEvaluator.Stop(before, seen.PositionTicks, now, seen.PlayedToCompletion, Rules(item, skips),
+                    !watch.FollowsWatchOnPlayer && !watch.GoesOnFromEarlier);
             DecisionReason reason = watch.CountedElsewhere ? DecisionReason.CountedElsewhere
                 : repeats ? DecisionReason.RepeatedStop
                 : watch.Finished ? DecisionReason.AlreadyCounted
@@ -150,8 +187,14 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             watch.StoppedCompleted = seen.PlayedToCompletion;
             // Nothing is known about the time until the next report, so it is treated as a pause. A stop behind the last
             // position is Jellyfin's, at the last place the client reported, and takes nothing back.
-            if (before != null)
-                watch.State = (ended!.LastTicks >= before.LastTicks ? ended : before) with { LastPaused = true, LastAt = now };
+            if (before != null) {
+                bool reached = ended!.LastTicks >= before.LastTicks;
+                watch.State = (reached ? ended : before) with { LastPaused = true, LastAt = now };
+                watch.Confirmed = watch.State;
+                watch.ConfirmedTicks = watch.State.LastTicks;
+                if (reached)
+                    watch.Cover(watch.State);
+            }
             watch.LastTicks = watch.State?.LastTicks ?? seen.PositionTicks;
             watch.LastPaused = true;
             watch.Stopped = true;
@@ -159,6 +202,8 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             watch.Moved = false;
             if (verdict.Counts && !watch.Finished)
                 Finish(watches, watch, now);
+            else if (watch.Unsaved)
+                Save(watches, watch, now);
             return new StopDecision(verdict, decision);
         });
     }
@@ -171,9 +216,55 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         if (!_items.TryGetValue((userId, itemId), out ItemWatches? watches))
             return;
         lock (watches) {
-            if (watches.NewestFirst.Find(watch => watch.Id == watchId) is { } watch)
-                watch.Recorded = true;
+            if (watches.NewestFirst.Find(watch => watch.Id == watchId) is not { } watch)
+                return;
+            watch.Recorded = true;
+            Save(watches, watch, clock.GetUtcNow());
         }
+    }
+
+    /// <summary>The user marked the item unwatched: what they had seen of it is forgotten, except by a player that is playing it now.</summary>
+    public void ForgetUnfinished(Guid userId, Guid itemId) {
+        var change = new CheckpointChange.ForgetUnfinished(userId, itemId);
+        if (!_items.TryGetValue((userId, itemId), out ItemWatches? watches)) {
+            checkpoints.Add(change);
+            return;
+        }
+        DateTimeOffset now = clock.GetUtcNow();
+        lock (watches) {
+            watches.NewestFirst.RemoveAll(watch => !watch.Finished && !watch.IsPlaying(now));
+            checkpoints.Add(change);
+            foreach (Watch watch in watches.NewestFirst.Where(watch => watch is { Finished: false, Covered: not null }))
+                Save(watches, watch, now);
+        }
+    }
+
+    /// <summary>The user was deleted.</summary>
+    public void ForgetUser(Guid userId) => Forget(key => key.User == userId, new CheckpointChange.ForgetUser(userId));
+
+    /// <summary>The item left the library.</summary>
+    public void ForgetItem(Guid itemId) => Forget(key => key.Item == itemId, new CheckpointChange.ForgetItem(itemId));
+
+    private void Forget(Func<(Guid User, Guid Item), bool> which, CheckpointChange change) {
+        foreach (var pair in _items.Where(pair => which(pair.Key))) {
+            lock (pair.Value) {
+                pair.Value.Removed = true;
+                _items.TryRemove(pair);
+            }
+        }
+        checkpoints.Add(change);
+    }
+
+    /// <summary>Stores what is not stored yet, before the server stops.</summary>
+    public Task Flush() {
+        DateTimeOffset now = clock.GetUtcNow();
+        foreach (ItemWatches watches in _items.Values) {
+            lock (watches) {
+                foreach (Watch watch in watches.NewestFirst.Where(watch => watch.Unsaved))
+                    Save(watches, watch, now);
+            }
+        }
+        return checkpoints.Flush();
     }
 
     /// <summary>Test seam: the watch's segments, or null when they were not asked for.</summary>
@@ -190,7 +281,7 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// </summary>
     /// <param name="resumed">The player had stopped, and this report starts it again or comes from a new play session.</param>
     private void AskForSegments(Watch watch, BaseItem item, bool resumed) {
-        if (watch.Finished || !watch.Policy.RecogniseSegments || item is not Video || item.RunTimeTicks is not > 0)
+        if (watch.Finished || watch.HandedOff || !watch.Policy.RecogniseSegments || item is not Video || item.RunTimeTicks is not > 0)
             return;
         Guid? version = Guid.TryParse(watch.MediaSourceId, out Guid source) && source != item.Id ? source : null;
         if (watch.Segments != null && !resumed && watch.SegmentVersion == version)
@@ -203,23 +294,99 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
 
     private static Watch Open(ItemWatches watches, SeekPolicy policy, PlaybackObservation seen, DateTimeOffset now, WatchMatchReason reason) {
         List<Watch> known = watches.NewestFirst;
-        // The play session is the key of its first watch, so a server restart in the middle of that watch still finds its row.
-        string? play = reason == WatchMatchReason.StartedAgain ? null : seen.PlaySessionId;
-        var opened = new Watch(now, play) {
+        var opened = new Watch(now) {
             Policy = policy,
-            FollowsFinished = known.Count > 0 && known[0].Finished && !watches.ForgotPartial,
-            FollowsWatchOnPlayer = known.Exists(watch => watch is { Finished: true, State: not null } && WatchIdentity.SamePlayer(watch, seen))
+            FollowsFinished = known.Find(watch => watch.Finished || watch.ShowsViewing) is { } last && (last.Finished || last.Pending),
+            FollowsWatchOnPlayer = known.Exists(watch => (watch.Finished || watch.Pending) && (watch.State != null || watch.WasStored) && WatchIdentity.SamePlayer(watch, seen))
         };
+        // The play session is the key of its first watch, so a server restart in the middle of that watch still finds its row.
+        if (reason == WatchMatchReason.StartedAgain)
+            opened.Key = opened.Id.ToString("N");
         known.Insert(0, opened);
         if (known.Count > MaxPerItem)
             known.Remove(known.Skip(1).MinBy(watch => watch.LastSeen)!);
         return opened;
     }
 
+    /// <summary>
+    /// Gives the watch what the last unfinished watch of the same version covered, once (D13). On the same player that watch must
+    /// have stopped or paused. On another it must not have played for <see cref="QuietPeriod"/>, so two people on one account are
+    /// kept apart; a watch that began sooner gets it when that time is up, unless the other goes on playing.
+    /// </summary>
+    private static WatchState TakeOver(ItemWatches watches, Watch watch, WatchState state, DateTimeOffset now) {
+        if (watch.TookOver || watch.Finished)
+            return state;
+        Watch? earlier = watches.Before(watch).Where(other => other.Player.Length > 0 && other.Player == watch.Player && (other.Stopped || other.LastPaused)
+            || now - other.PlayedLast >= QuietPeriod && other.PlayedLast - watch.BeganAt < QuietPeriod).MaxBy(other => other.PlayedLast);
+        if (earlier?.Covered is not { } covered)
+            return state;
+        state = WatchEvaluator.Restore(state, covered);
+        watch.TookOver = true;
+        watch.TookFrom = earlier.Id;
+        watch.Covered = WatchCoverage.Of(state);
+        watch.Unsaved = true;
+        earlier.HandedOff = true;
+        earlier.Covered = null;
+        earlier.Unsaved = false;
+        return state;
+    }
+
+    /// <summary>
+    /// Notes what the client's own report confirmed, and stores it when it is time to. Jellyfin's automatic reports are left out,
+    /// because they go on after a client has vanished. Paused reports at one position change nothing (D15).
+    /// </summary>
+    private void Keep(ItemWatches watches, Watch watch, WatchState state, bool playing, bool pausedNow, DateTimeOffset now) {
+        bool moved = Math.Abs(state.LastTicks - (watch.ConfirmedTicks ?? state.LastTicks)) > TimeSpan.TicksPerSecond;
+        watch.Confirmed = state;
+        watch.ConfirmedTicks = state.LastTicks;
+        if (playing)
+            watch.LastPlayed = now;
+        if (playing || moved)
+            watch.Cover(state);
+        if (watch.Unsaved && (pausedNow || watch.TookFrom != null || now - watch.LastSaved >= SaveInterval))
+            Save(watches, watch, now);
+    }
+
+    /// <summary>Stores the watch as it is now, if there is anything worth storing.</summary>
+    private void Save(ItemWatches watches, Watch watch, DateTimeOffset now) {
+        watch.Unsaved = false;
+        // A paused tab, or a client that only sends stops, leaves nothing behind.
+        if (!watches.IsVideo || (watch.Finished ? !(watch.StartSeen || watch.ShowsViewing) || watch.State == null && !watch.WasStored : watch.Covered == null))
+            return;
+        WatchCoverage covered = watch.Recorded ? WatchCoverage.Empty : (watch.Covered ?? WatchCoverage.Empty).Trimmed();
+        if (!watch.Recorded && watch.Covered != null && !ReferenceEquals(covered, watch.Covered)) {
+            checkpoints.LogTrimmed(watch.Id);
+            watch.Covered = covered;
+            watch.State = covered.Limit(watch.State);
+            watch.Confirmed = covered.Limit(watch.Confirmed);
+        }
+        watch.LastSaved = now;
+        watch.Revision++;
+        var row = new CheckpointChange.Save(new WatchCheckpoint(watch.Id, watches.UserId, watches.ItemId, watch.Player, watch.Source, watch.Runtime,
+            watch.ConfirmedTicks ?? watch.LastTicks ?? 0, covered, watch.PlayedLast,
+            watch.Recorded ? CheckpointState.Closed : watch.Finished ? CheckpointState.Finished : CheckpointState.Partial, watch.Revision));
+        if (watch.TookFrom is { } earlier)
+            checkpoints.Add(new CheckpointChange.Forget(earlier), row);
+        else
+            checkpoints.Add(row);
+        watch.TookFrom = null;
+    }
+
+    /// <summary>Brings back the user's stored watches of an item. One of a file that has since been replaced is forgotten.</summary>
+    private void Read(ItemWatches watches, BaseItem item) {
+        foreach (WatchCheckpoint row in checkpoints.Load(watches.UserId, watches.ItemId)) {
+            bool closed = row.State == CheckpointState.Closed;
+            if (!closed && row.RuntimeTicks != null && item.RunTimeTicks != null && row.RuntimeTicks != item.RunTimeTicks)
+                checkpoints.Add(new CheckpointChange.Forget(row.Id));
+            else if (watches.NewestFirst.Count < MaxPerItem)
+                watches.NewestFirst.Add(new Watch(row) { Policy = PolicyFor(watches.UserId) });
+        }
+    }
+
     /// <summary>The watch counted. The user's other watches of the item that are not playing are closed with it (D15).</summary>
-    private static void Finish(ItemWatches watches, Watch counted, DateTimeOffset now) {
+    private void Finish(ItemWatches watches, Watch counted, DateTimeOffset now) {
         counted.Finished = true;
-        watches.ForgotPartial = false;
+        Save(watches, counted, now);
         foreach (Watch other in watches.NewestFirst) {
             if (other.Finished || !(other.Stopped || other.LastPaused || now - other.LastSeen >= QuietPeriod))
                 continue;
@@ -228,6 +395,7 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             other.Recorded = true;
             other.CountedElsewhere = true;
             other.Verdict ??= new WatchVerdict(false, WatchRule.NotPlayedToCompletion, 0, 0, other.State?.ProgressReports ?? 0);
+            Save(watches, other, now);
         }
     }
 
@@ -262,11 +430,16 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// <summary>Runs one event at a time for a user's watches of an item, after dropping the ones that have expired.</summary>
     private T Locked<T>(User user, BaseItem item, DateTimeOffset now, Func<ItemWatches, T> change) {
         while (true) {
-            ItemWatches watches = _items.GetOrAdd((user.Id, item.Id), _ => new ItemWatches());
+            ItemWatches watches = _items.GetOrAdd((user.Id, item.Id), _ => new ItemWatches(user.Id, item.Id, item is Video));
             lock (watches) {
                 // The sweep removed it between the lookup and the lock.
                 if (watches.Removed)
                     continue;
+                if (!watches.WasRead) {
+                    watches.WasRead = true;
+                    if (watches.IsVideo)
+                        Read(watches, item);
+                }
                 watches.Expire(now);
                 return change(watches);
             }
@@ -279,64 +452,172 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
                 return;
             _nextSweep = now + SweepInterval;
         }
-        var closed = new Dictionary<Guid, List<(DateTimeOffset LastSeen, ItemWatches Item, Watch Watch)>>();
         foreach (KeyValuePair<(Guid User, Guid Item), ItemWatches> pair in _items) {
             ItemWatches watches = pair.Value;
             lock (watches) {
                 watches.Expire(now);
-                if (watches.NewestFirst.Count == 0) {
-                    watches.Removed = true;
-                    _items.TryRemove(pair);
+                if (!watches.NewestFirst.TrueForAll(watch => now - watch.LastSeen >= IdleLimit))
                     continue;
-                }
-                foreach (Watch watch in watches.NewestFirst.Where(watch => watch.Finished)) {
-                    if (!closed.TryGetValue(pair.Key.User, out var kept))
-                        closed[pair.Key.User] = kept = [];
-                    kept.Add((watch.LastSeen, watches, watch));
-                }
-            }
-        }
-        foreach (var kept in closed.Values.Where(kept => kept.Count > MaxClosedPerUser)) {
-            foreach (var (_, watches, watch) in kept.OrderBy(entry => entry.LastSeen).Take(kept.Count - MaxClosedPerUser)) {
-                lock (watches)
-                    watches.NewestFirst.Remove(watch);
+                List<Watch> unsaved = watches.NewestFirst.FindAll(watch => watch.Unsaved);
+                foreach (Watch watch in unsaved)
+                    Save(watches, watch, now);
+                // One that was only now stored goes at the next sweep, so its row is there when it is read back.
+                if (unsaved.Count > 0)
+                    continue;
+                watches.Removed = true;
+                _items.TryRemove(pair);
             }
         }
     }
 
     /// <summary>One user's watches of one item, the newest first. It is its own lock.</summary>
-    private sealed class ItemWatches {
+    private sealed class ItemWatches(Guid userId, Guid itemId, bool isVideo) {
         public readonly List<Watch> NewestFirst = [];
         public bool Removed;
 
-        /// <summary>An unfinished watch that began after the last one that counted has expired, so the position Jellyfin saved is its.</summary>
-        public bool ForgotPartial;
+        /// <summary>The stored watches were read.</summary>
+        public bool WasRead;
+
+        public Guid UserId { get; } = userId;
+        public Guid ItemId { get; } = itemId;
+
+        /// <summary>Only videos are stored; music never reaches a tracker.</summary>
+        public bool IsVideo { get; } = isVideo;
+
+        /// <summary>The unfinished watches older than <paramref name="watch"/>, of the same version of the item, that it could go on from.</summary>
+        public IEnumerable<Watch> Before(Watch watch) => NewestFirst.SkipWhile(other => other != watch).Skip(1).Where(other =>
+            other is { Finished: false, Pending: false, Covered: not null } && other.Source == watch.Source && other.Runtime == watch.Runtime);
 
         public void Expire(DateTimeOffset now) {
             for (int index = NewestFirst.Count - 1; index >= 0; index--) {
                 Watch watch = NewestFirst[index];
                 bool begunAgain = (watch.SessionId ?? watch.DeviceId) != null
-                    && NewestFirst.Take(index).Any(newer => newer.SessionId == watch.SessionId && newer.DeviceId == watch.DeviceId);
+                    && NewestFirst.Take(index).Any(newer => newer.ShowsViewing && newer.SessionId == watch.SessionId && newer.DeviceId == watch.DeviceId);
                 TimeSpan? limit = watch is { State: null, StartSeen: false } ? StopMemory
-                    : !watch.Finished ? IdleLimit
-                    : begunAgain ? StopMemory : null;
-                if (!(now - watch.LastSeen >= limit))
-                    continue;
-                if (watch is { Finished: false, State.ShowsViewing: true } && !NewestFirst.Take(index).Any(newer => newer.Finished))
-                    ForgotPartial = true;
-                NewestFirst.RemoveAt(index);
+                    : watch.Finished ? begunAgain ? StopMemory : null
+                    : watch.Covered == null ? IdleLimit : null;
+                if (now - watch.LastSeen >= limit)
+                    NewestFirst.RemoveAt(index);
             }
         }
     }
 
     private sealed class Watch : KnownWatch {
-        public Watch(DateTimeOffset beganAt, string? key) : base(beganAt) => Key = key ?? Id.ToString("N");
+        private string? _source;
+        private string? _player;
+
+        public Watch(DateTimeOffset beganAt) : base(beganAt) { }
+
+        /// <summary>A stored watch. Its player is taken to have stopped; what it reports next is measured from what was covered.</summary>
+        public Watch(WatchCheckpoint row) : base(row.LastPlayedUtc) {
+            Id = row.Id;
+            StoredPlayer = row.Player;
+            StoredSource = row.Source;
+            Runtime = row.RuntimeTicks;
+            Revision = row.Revision;
+            LastPlayed = row.LastPlayedUtc;
+            LastTicks = row.PositionTicks;
+            ConfirmedTicks = row.PositionTicks;
+            WasStored = true;
+            StartSeen = true;
+            Stopped = true;
+            LastPaused = true;
+            if (row.State == CheckpointState.Closed) {
+                Finished = true;
+                Recorded = true;
+                Verdict = new WatchVerdict(true, WatchRule.Measured, 0, 0, 0);
+            } else {
+                Covered = row.Coverage;
+                Pending = row.State == CheckpointState.Finished;
+            }
+        }
 
         /// <summary>Ties the watch's log lines together; made up here, so it says nothing about the session.</summary>
         public Guid Id { get; } = Guid.NewGuid();
 
-        /// <summary>What the ledger knows the watch by. It never changes, whatever identifiers the watch learns later.</summary>
-        public string Key { get; }
+        /// <summary>What the ledger knows the watch by. Once set it never changes, whatever identifiers the watch learns later.</summary>
+        public string? Key { get; set; }
+
+        /// <summary>It was read from the database.</summary>
+        public bool WasStored { get; }
+
+        /// <summary>It was stored as counted before the ledger had it, so it may count again itself but gives nothing to another watch.</summary>
+        public bool Pending { get; }
+
+        /// <summary>The item's runtime when the watch last reported.</summary>
+        public long? Runtime { get; private set; }
+
+        public string Player => _player ??= StoredPlayer ?? PlaybackFingerprint.Player(SessionId, DeviceId);
+
+        public string Source => _source ?? StoredSource ?? "";
+
+        /// <summary>What the client's own reports confirmed so far, with what came from earlier watches; null while nothing was watched.</summary>
+        public WatchCoverage? Covered { get; set; }
+
+        /// <summary><see cref="State"/> at the last report of the client itself.</summary>
+        public WatchState? Confirmed { get; set; }
+
+        /// <summary>
+        /// Goes back to the client's last own report, so the next is measured from there. What Jellyfin guessed in between is
+        /// either borne out by the new position or was never watched.
+        /// </summary>
+        public void DropGuesses() {
+            if (State is { } state && Confirmed is { } confirmed)
+                State = confirmed with { ThresholdCrossed = state.ThresholdCrossed, ProgressReports = state.ProgressReports, ShowsViewing = state.ShowsViewing };
+        }
+
+        /// <summary>The last position the client itself reported.</summary>
+        public long? ConfirmedTicks { get; set; }
+
+        /// <summary>When the client last reported playing.</summary>
+        public DateTimeOffset? LastPlayed { get; set; }
+
+        public DateTimeOffset PlayedLast => LastPlayed ?? BeganAt;
+
+        /// <summary><see cref="Covered"/> has changed since it was stored.</summary>
+        public bool Unsaved { get; set; }
+
+        public DateTimeOffset LastSaved { get; set; } = DateTimeOffset.MinValue;
+        public long Revision { get; set; }
+
+        /// <summary>It took over what an earlier watch covered. That happens once.</summary>
+        public bool TookOver { get; set; }
+
+        /// <summary>The watch it took over from, until that one's row is removed together with the first save of this one.</summary>
+        public Guid? TookFrom { get; set; }
+
+        /// <summary>A later watch took over what this one covered.</summary>
+        public bool HandedOff { get; set; }
+
+        /// <summary>What was watched before is known, so a stop with few reports is measured and not judged by its position.</summary>
+        public bool GoesOnFromEarlier => WasStored || TookOver;
+
+        public bool ShowsViewing => Covered != null || State is { ShowsViewing: true };
+
+        public bool IsPlaying(DateTimeOffset now) => !Stopped && !LastPaused && now - LastSeen < QuietPeriod;
+
+        public void Learn(PlaybackObservation seen, BaseItem item) {
+            string? before = MediaSourceId;
+            Learn(seen);
+            Key ??= seen.PlaySessionId ?? Id.ToString("N");
+            Runtime = item.RunTimeTicks;
+            if (_source == null || before != MediaSourceId)
+                _source = MediaSourceId == null && StoredSource != null ? StoredSource : PlaybackFingerprint.Source(MediaSourceId, item.Id);
+            if (Player.Length == 0)
+                _player = null;
+        }
+
+        /// <summary>Notes what a report or stop of the client itself has covered, once there is something watched.</summary>
+        public void Cover(WatchState state) {
+            if (Finished) {
+                Unsaved = true;
+                return;
+            }
+            if (Covered == null && !state.ShowsViewing || state.WatchedTicks == 0)
+                return;
+            Covered = WatchCoverage.Of(state);
+            Unsaved = true;
+        }
 
         /// <summary>It began when the newest watch of the item had counted, so the position Jellyfin saved belongs to that one.</summary>
         public bool FollowsFinished { get; init; }

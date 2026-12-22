@@ -61,6 +61,8 @@ public partial class TriggerCharacterizationTests {
     private IHostedService? _second;
     private MutableTime _clock = null!;
     private CompletionLedger _ledger = null!;
+    private WatchCheckpointWriter _checkpoints = null!;
+    private WatchTracker _watches = null!;
     private int _maxResumePct = 90;
 
     [SetUp]
@@ -80,6 +82,8 @@ public partial class TriggerCharacterizationTests {
         _harness.Configuration.watchedTickboxUpdatesProvider = true;
         _clock = new MutableTime(DateTimeOffset.UtcNow);
         _ledger = Ledger(_directory, _clock);
+        _checkpoints = WatchTrackerTests.Checkpoints(Path.Combine(_directory, "anidoki.db"));
+        _watches = WatchTrackerTests.Tracker(_clock, _userData, checkpoints: _checkpoints);
     }
 
     [TearDown]
@@ -95,6 +99,7 @@ public partial class TriggerCharacterizationTests {
         }
         _runner.Dispose();
         _harness.Dispose();
+        await _checkpoints.Flush();
         Directory.Delete(_directory, true);
     }
 
@@ -102,13 +107,13 @@ public partial class TriggerCharacterizationTests {
     private IHostedService PlaybackHost(OperationRunner runner) => new PlaybackListener(_sessions.Object, _loggerFactory,
         new Mock<IHttpClientFactory>().Object, _harness.Library.Library.Object, new Mock<IServerApplicationHost>().Object,
         _http, IdServices.Arm(), IdServices.AnimeList(), new MemoryCache(new MemoryCacheOptions()), _notifications, runner, _ledger,
-        WatchTrackerTests.Tracker(_clock, _userData, _maxResumePct), _marks) {
+        _watches = WatchTrackerTests.Tracker(_clock, _userData, _maxResumePct, checkpoints: _checkpoints), _marks) {
         ClientOverride = (provider, _) => _harness.Tracker(provider)
     };
 
     private IHostedService ToggleHost() => new UserDataServerEntry(_userData.Object, _harness.Library.Library.Object, _loggerFactory,
         _http, new Mock<IServerApplicationHost>().Object, new Mock<IHttpClientFactory>().Object, new MemoryCache(new MemoryCacheOptions()),
-        IdServices.Arm(), IdServices.AnimeList(), _marks, _capabilities, null!, _runner, _ledger, null!);
+        IdServices.Arm(), IdServices.AnimeList(), _marks, _capabilities, null!, _runner, _ledger, _watches, null!);
 
     private async Task StartPlayback(OperationRunner? runner = null) {
         _host = PlaybackHost(runner ?? _runner);

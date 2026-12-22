@@ -198,6 +198,23 @@ internal static class StorageMigrations {
             """),
         (10, """
             ALTER TABLE operations ADD COLUMN retry_of TEXT;
+            """),
+        (11, """
+            CREATE TABLE watch_checkpoints (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                player TEXT NOT NULL,
+                source TEXT NOT NULL,
+                runtime_ticks INTEGER,
+                position_ticks INTEGER NOT NULL,
+                coverage TEXT NOT NULL,
+                last_played_utc TEXT NOT NULL,
+                state TEXT NOT NULL,
+                revision INTEGER NOT NULL
+            );
+            CREATE INDEX watch_checkpoints_item ON watch_checkpoints (item_id, user_id);
+            CREATE INDEX watch_checkpoints_recent ON watch_checkpoints (user_id, state, last_played_utc);
             """)
     ];
 

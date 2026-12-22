@@ -70,14 +70,18 @@ public sealed class PlaybackListener(
         return Task.CompletedTask;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) {
+    public async Task StopAsync(CancellationToken cancellationToken) {
         if (_started) {
             sessionManager.PlaybackStart -= PlaybackStarted;
             sessionManager.PlaybackProgress -= PlaybackProgressed;
             sessionManager.PlaybackStopped -= PlaybackStopped;
         }
         _started = false;
-        return Task.CompletedTask;
+        try {
+            await watches.Flush().WaitAsync(cancellationToken);
+        } catch (OperationCanceledException) {
+            _logger.LogDebug("Stopped before every unfinished watch was stored");
+        }
     }
 
     private void PlaybackStarted(object? sender, PlaybackProgressEventArgs e) {
@@ -182,6 +186,7 @@ public sealed class PlaybackListener(
     private void Crossed(PlaybackProgressEventArgs e, BaseItem item, Guid userId, PlaybackDecision decision) {
         if (SyncHelper.MediaShouldBeIgnored(item)) {
             _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", item.Name);
+            watches.MarkRecorded(userId, item.Id, decision.WatchId);
             return;
         }
         Start(item, userId, decision, CompletionTrigger.Threshold, PlaybackNotificationContext.Capture(item, e.Session), Stopwatch.GetTimestamp());
@@ -229,6 +234,8 @@ public sealed class PlaybackListener(
                 return;
             if (SyncHelper.MediaShouldBeIgnored(item)) {
                 _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", item.Name);
+                foreach (var (user, stop) in stops.Where(judged => judged.Stop.Verdict.Counts))
+                    watches.MarkRecorded(user.Id, item.Id, stop.Decision.WatchId);
                 return;
             }
             var context = PlaybackNotificationContext.Capture(item, e.Session);
@@ -263,7 +270,7 @@ public sealed class PlaybackListener(
         WatchVerdict verdict = stop.Verdict;
         if (verdict.Counts)
             return true;
-        if (stop.Decision.Reason != DecisionReason.RepeatedStop) {
+        if (stop.Decision.Reason is not (DecisionReason.RepeatedStop or DecisionReason.HandedOff)) {
             _logger.LogInformation("Did not count {ItemName} as watched; playback reached {CreditedSeconds} s of the {RequiredSeconds} s needed",
                 item.Name, Seconds(verdict.CreditedTicks), Seconds(verdict.RequiredTicks));
         }

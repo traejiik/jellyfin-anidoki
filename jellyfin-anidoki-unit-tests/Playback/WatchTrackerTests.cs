@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Playback;
+using jellyfin_anidoki.Storage;
 using jellyfin_anidoki_unit_tests.Operations;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Configuration;
@@ -36,14 +37,20 @@ public class WatchTrackerTests {
     }
 
     /// <summary>A tracker on a server with Jellyfin's default resume settings (90%, 300 s), or its own played percentage.</summary>
-    internal static WatchTracker Tracker(TimeProvider clock, Mock<IUserDataManager> userData, int maxResumePct = 90, PlaybackSegmentReader? segments = null, SeekPolicy? policy = null) {
+    internal static WatchTracker Tracker(TimeProvider clock, Mock<IUserDataManager> userData, int maxResumePct = 90, PlaybackSegmentReader? segments = null, SeekPolicy? policy = null,
+        WatchCheckpointWriter? checkpoints = null) {
         var configuration = new Mock<IServerConfigurationManager>();
         configuration.Setup(manager => manager.Configuration).Returns(new ServerConfiguration { MaxResumePct = maxResumePct, MinResumeDurationSeconds = 300 });
         return new WatchTracker(clock, configuration.Object, userData.Object, segments
-            ?? new PlaybackSegmentReader(new Mock<IMediaSegmentManager>().Object, new Mock<ILibraryManager>().Object, NullLogger<PlaybackSegmentReader>.Instance)) {
+            ?? new PlaybackSegmentReader(new Mock<IMediaSegmentManager>().Object, new Mock<ILibraryManager>().Object, NullLogger<PlaybackSegmentReader>.Instance),
+            checkpoints ?? Checkpoints(TestDatabases.NewFile())) {
             PolicyFor = _ => policy ?? SeekPolicy.Default
         };
     }
+
+    /// <summary>The stored watches in a database file, as a restarted server would open them.</summary>
+    internal static WatchCheckpointWriter Checkpoints(string file) =>
+        new(new WatchCheckpointStore(new AniDokiDatabase(file)), NullLogger<WatchCheckpointWriter>.Instance);
 
     private static User NewUser(string name = "viewer") => new(name, "authentication", "password-reset") { Id = Guid.NewGuid() };
 
@@ -175,17 +182,19 @@ public class WatchTrackerTests {
     }
 
     [Test]
-    public void AnIdleWatchIsDroppedAfterSixHours() {
+    public void AnItemWhosePlayersAreSilentForSixHoursLeavesTheMemory() {
+        var other = new Episode { Id = Guid.NewGuid(), Name = "Episode 6", RunTimeTicks = 1440 * Second };
         Play(_user, "idle", 0, 100);
-        Assert.That(_tracker.Count, Is.EqualTo(1));
 
         _clock.Now = _clock.Now + WatchTracker.IdleLimit - TimeSpan.FromSeconds(1);
-        Observe(_user, _episode, "other", 0, false, false);
+        Observe(_user, other, "other", 0, false, false);
         Assert.That(_tracker.Count, Is.EqualTo(2));
 
-        _clock.Now = _clock.Now.AddMinutes(2);
-        Observe(_user, _episode, "another", 0, false, false);
-        Assert.That(_tracker.Count, Is.EqualTo(2), "the idle watch is gone, the two recent ones stay");
+        for (int minute = 0; minute < 3; minute++) {
+            _clock.Now = _clock.Now.AddMinutes(1);
+            Observe(_user, other, "other", 0, false, true);
+        }
+        Assert.That(_tracker.Count, Is.EqualTo(1), "the idle watch is stored and gone, the recent one stays");
     }
 
     /// <summary>D14: neither time nor paused reports reopen a watch that counted.</summary>
@@ -193,15 +202,17 @@ public class WatchTrackerTests {
     [TestCase(601)]
     [TestCase(7 * 3600)]
     [TestCase(9 * 24 * 3600)]
-    public void AFinishedWatchStaysClosedHoweverLongItIsPaused(int secondsAfterStop) {
-        Play(_user, "s", 0, 1300);
-        Guid watch = Stop(_user, _episode, "s", 1300 * Second, true).Decision.WatchId;
+    public async Task AFinishedWatchStaysClosedHoweverLongItIsPaused(int secondsAfterStop) {
+        Play(_user, "s", 0, 1300, "session");
+        Guid watch = Stop(_user, _episode, "s", 1300 * Second, true, "session").Decision.WatchId;
+        _tracker.MarkRecorded(_user.Id, _episode.Id, watch);
+        await _tracker.Flush();
 
         for (int reports = 0; reports < 4; reports++) {
             _clock.Now = _clock.Now.AddSeconds(secondsAfterStop);
             for (int report = 0; report < reports; report++)
-                Assert.That(Observe(_user, _episode, "s", 1300 * Second, true, true).Reason, Is.EqualTo(DecisionReason.AfterStop));
-            var stop = Stop(_user, _episode, "s", 1300 * Second, true).Decision;
+                Assert.That(Observe(_user, _episode, "s", 1300 * Second, true, true, session: "session").Reason, Is.EqualTo(DecisionReason.AfterStop));
+            var stop = Stop(_user, _episode, "s", 1300 * Second, true, "session").Decision;
             Assert.That((stop.Reason, stop.WatchId), Is.EqualTo((DecisionReason.RepeatedStop, watch)));
         }
     }
@@ -217,12 +228,14 @@ public class WatchTrackerTests {
     }
 
     [Test]
-    public void OnceAPlayerHasFinishedTheItemAStopWithoutReportsProvesNothing() {
+    public async Task OnceAPlayerHasFinishedTheItemAStopWithoutReportsProvesNothing() {
         Play(_user, "first", 0, 1400, "session");
-        Stop(_user, _episode, "first", 1400 * Second, true, "session");
+        _tracker.MarkRecorded(_user.Id, _episode.Id, Stop(_user, _episode, "first", 1400 * Second, true, "session").Decision.WatchId);
+        await _tracker.Flush();
         _clock.Now = _clock.Now.AddDays(1);
 
-        Assert.That(Stop(_user, _episode, "unseen", 1400 * Second, true, "session").Verdict.Counts, Is.False);
+        Assert.That(Stop(_user, _episode, "unseen", 1400 * Second, true, "session").Decision.Recorded, Is.True, "it is the watch that counted, still open");
+        Assert.That(Stop(_user, _episode, "unseen too", 1340 * Second, true, "session").Verdict.Counts, Is.False);
         Assert.That(Stop(_user, _episode, "elsewhere", 1400 * Second, true, "another session").Verdict.Counts, Is.True);
     }
 
@@ -299,12 +312,13 @@ public class WatchTrackerTests {
     }
 
     [Test]
-    public void ARewatchResumedTheNextDayKeepsWhatItsFirstPartWatched() {
+    public async Task ARewatchResumedTheNextDayKeepsWhatItsFirstPartWatched() {
         Play(_user, "first", 0, 1400, "phone");
         Stop(_user, _episode, "first", 1400 * Second, true, "phone");
         _clock.Now = _clock.Now.AddDays(1);
         Play(_user, "rewatch", 0, 600, "tv");
         Stop(_user, _episode, "rewatch", 600 * Second, false, "tv");
+        await _tracker.Flush();
         _userData.Setup(manager => manager.GetUserData(_user, _episode)).Returns(new UserItemData { Key = "key", PlaybackPositionTicks = 600 * Second });
 
         _clock.Now = _clock.Now.AddDays(1);
@@ -330,25 +344,6 @@ public class WatchTrackerTests {
         }
 
         Assert.That(_tracker.Count, Is.EqualTo(WatchTracker.MaxPerItem));
-    }
-
-    [Test]
-    public void OnlyTheClosedWatchesSilentLongestAreForgotten() {
-        var episodes = new List<Episode>();
-        for (int number = 0; number <= WatchTracker.MaxClosedPerUser; number++) {
-            var episode = new Episode { Id = Guid.NewGuid(), Name = $"Episode {number}" };
-            episodes.Add(episode);
-            _clock.Now = _clock.Now.AddMilliseconds(10);
-            Observe(_user, episode, "s", 0, false, false);
-            Stop(_user, episode, "s", 1400 * Second, true);
-        }
-        Assert.That(_tracker.Count, Is.EqualTo(WatchTracker.MaxClosedPerUser + 1));
-
-        _clock.Now = _clock.Now.AddMinutes(2);
-        Assert.That(Stop(_user, episodes[1], "s", 1400 * Second, true).Decision.Reason, Is.EqualTo(DecisionReason.RepeatedStop));
-
-        Assert.That(_tracker.Count, Is.EqualTo(WatchTracker.MaxClosedPerUser));
-        Assert.That(Stop(_user, episodes[0], "s", 1400 * Second, true).Decision.Reason, Is.EqualTo(DecisionReason.Counted), "the oldest was forgotten");
     }
 
     /// <summary>Two stops 6 ms apart run on two threads: one counts and the other repeats it.</summary>

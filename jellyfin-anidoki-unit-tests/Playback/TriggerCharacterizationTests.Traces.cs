@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Playback;
@@ -167,28 +169,97 @@ public partial class TriggerCharacterizationTests {
         _harness.Tracker(provider).Writes.Where(write => write.RewatchCount != null).Select(write => write.RewatchCount.GetValueOrDefault());
 
     /// <summary>
-    /// Episode 10, 14–15 December: finished on the second evening, and never counted then. The seek back to 415 s now fits
-    /// Balanced's allowance, so it counts, but only shortly before the ending; H8.5 brings that forward to 80%.
+    /// Episode 10, 14–15 December: finished on the second evening, and never counted then. What the first evening covered is
+    /// stored, so it counts at 80% during playback, whether or not the server restarted in between.
     /// </summary>
     [Test]
-    public async Task Episode10CountsNearItsEndDespiteItsReSeek() {
+    public async Task Episode10CountsAtThePercentageFromWhatTheFirstEveningCovered([Values] bool restarts) {
         var user = await StartTrace();
         var episode = TraceEpisode(1540, 10);
 
         new Player(this, user, episode, "first evening", "phone").Start("14 23:56:56.194", 0).PlayTo("15 00:04:57.184", 481);
+        if (restarts)
+            await Restart();
         var second = new Player(this, user, episode, "second evening", "phone").Start("15 15:18:10.900", 0)
             .Report("15 15:18:16.032", 194).Report("15 15:18:16.040", 194, true)
             .Report("15 15:18:18.049", 270).Report("15 15:18:19.775", 340).Report("15 15:18:21.892", 415)
             .PlayTo("15 15:20:11.810", 524).Report("15 15:20:11.816", 524, true).Report("15 15:20:25.988", 524)
-            .PlayTo("15 15:33:11.295", 1304);
+            .PlayTo("15 15:31:46.000", 1220);
         await _runner.Drain();
-        Assert.That(Operations(user), Is.Zero, "80% of 1540 s is 1232 s, and 96 s of the seek are still not forgiven");
+        Assert.That(Operations(user), Is.Zero, "80% of 1540 s is 1232 s");
 
-        second.PlayTo("15 15:33:56.900", 1349).Report("15 15:33:57.901", 1539).Stop("15 15:33:58.008");
+        second.PlayTo("15 15:32:06.000", 1240);
         await _runner.Drain();
+        Assert.That(Operations(user), Is.EqualTo(1), "live, as the 80% passes");
+
+        second.PlayTo("15 15:33:11.295", 1304).PlayTo("15 15:33:56.900", 1349).Report("15 15:33:57.901", 1539).Stop("15 15:33:58.008");
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.EqualTo(1));
+        Assert.That(Rejections(), Is.Zero);
+    }
+
+    /// <summary>
+    /// The abandoned tab, 19–21 December: paused at 618 s in a browser for days, while the episode is finished on a tablet from
+    /// there. The tablet goes on from what the tab covered; the tab never counts, before or after a restart.
+    /// </summary>
+    [Test]
+    public async Task TheTabletGoesOnFromTheAbandonedTabWhichNeverCounts([Values] bool restartsBefore) {
+        var user = await StartTrace();
+        var episode = TraceEpisode(1420);
+        var tab = new Player(this, user, episode, null, "web").Start("19 01:45:00", 0).PlayTo("19 01:55:18", 618).Report("19 01:55:19", 618, true);
+        for (int hour = 2; hour < 24; hour++)
+            tab.Report($"19 {hour:00}:00:00", 618, true).Stop($"19 {hour:00}:30:00", completed: false);
+        if (restartsBefore)
+            await Restart();
+        tab.Report("20 02:28:00", 618, true);
+
+        var tablet = new Player(this, user, episode, "tablet play", "tablet").Start("20 02:28:37", 618).PlayTo("20 02:37:07", 1128);
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.Zero, "80% of 1420 s is 1136 s");
+        tab.Report("20 02:37:08", 618, true);
+        tablet.PlayTo("20 02:37:27", 1147);
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.EqualTo(1));
+
+        tab.Report("20 02:37:28", 618, true).Stop("20 02:38:37");
+        tablet.PlayTo("20 02:42:00", 1410).Stop("20 02:42:01");
+        await Restart();
+        tab.Report("20 21:01:00", 618, true).Stop("20 21:31:00").Report("21 09:00:00", 618, true).Stop("21 09:30:00", completed: false);
+        await Restart();
+        tab.Report("21 10:00:00", 618, true);
+        await _runner.Drain();
+        await _checkpoints.Flush();
 
         Assert.That(Operations(user), Is.EqualTo(1));
         Assert.That(Rejections(), Is.Zero);
+        Assert.That(_checkpoints.Load(user.Id, episode.Id).Select(row => row.State), Is.All.EqualTo(CheckpointState.Closed), "nothing is left unfinished");
+    }
+
+    /// <summary>Day of Atonement with two server restarts while the finished episode stays paused, then played to its end.</summary>
+    [Test]
+    public async Task AFinishedWatchStaysClosedAcrossRestarts([Values] TraceItem kind, [Values(TrackerThreshold.PlayerExit, 80)] int percent, [Values(null, "play")] string? play) {
+        var user = await StartTrace(TraceProviders);
+        Threshold(user, percent);
+        var item = Seed(kind, 1430);
+        var player = new Player(this, user, item, play, "web").Start("17 06:35:15", 0).PlayTo("17 06:56:31", 1276).Report("17 06:56:32", 1276, true).Stop("17 07:22:52");
+        await _runner.Drain();
+
+        await Restart();
+        player.Report("17 09:00:00", 1276, true).Stop("17 09:30:00");
+        await Restart();
+        player.Report("17 14:01:09", 1276, true).Report("17 14:38:10", 1276).PlayTo("17 14:40:40", 1426).Stop("17 14:40:45");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(1));
+        AssertFalseRewatches(0);
+        Assert.That(Rejections(), Is.Zero);
+    }
+
+    /// <summary>The server restarts: what is in memory is gone, and the players go on reporting.</summary>
+    private async Task Restart() {
+        await _host!.StopAsync(CancellationToken.None);
+        _checkpoints = WatchTrackerTests.Checkpoints(Path.Combine(_directory, "anidoki.db"));
+        await StartPlayback();
     }
 
     /// <summary>The log has no report between 1304 s and the ending, so the trace above assumes the playing in between. It counts without it too.</summary>

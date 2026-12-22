@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace jellyfin_anidoki.Playback;
 
@@ -22,8 +23,8 @@ public sealed record WatchRules(long? RuntimeTicks, int MaxResumePct, int MinRes
 
 /// <summary>
 /// What is known about one watch so far. <see cref="Restored"/>, <see cref="Played"/> and <see cref="Skipped"/> are parts of the
-/// item and never overlap: what was watched before this watch, what could have been played in it, and what was only jumped
-/// over. A part that is played later leaves <see cref="Skipped"/>, and one played twice counts once.
+/// item and never overlap: what was watched before this watch (with the few seconds <see cref="WatchEvaluator.SeekGrace"/> adds to
+/// it), what could have been played in it, and what was only jumped over. A part that is played later leaves <see cref="Skipped"/>, and one played twice counts once.
 /// <see cref="SlackTicks"/> is playable time not yet used (at most <see cref="WatchEvaluator.MaxSlack"/>), so a client report
 /// that catches up with Jellyfin's own estimate is not lost. <see cref="ShowsViewing"/> is false while every progress report was
 /// paused at one position, as from a forgotten tab.
@@ -79,6 +80,12 @@ public static class WatchEvaluator {
     public static readonly TimeSpan ResumeTolerance = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Going back to where one stopped is imprecise, so a jump that lands past the end of what was covered is given this much of
+    /// the gap (D5). The rest of the gap is an ordinary skip.
+    /// </summary>
+    public static readonly TimeSpan SeekGrace = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Skips are credited at most this many times what was watched, so an item that was only jumped through never counts,
     /// whatever its allowance and markers add up to.
     /// </summary>
@@ -96,6 +103,31 @@ public static class WatchEvaluator {
         TickRanges before = TickRanges.Of(new TickRange(0, position));
         return new WatchState(resumed ? before : TickRanges.Empty, TickRanges.Empty, resumed ? TickRanges.Empty : before, position, first.IsPaused, first.At,
             isProgress ? 1 : 0, false, ShowsViewing: isProgress && !first.IsPaused);
+    }
+
+    /// <summary>
+    /// Adds what an earlier, unfinished watch of the item covered. Only that is added, not everything before its last position. A
+    /// jump this watch already made from there gets the <see cref="SeekGrace"/>.
+    /// </summary>
+    public static WatchState Restore(WatchState state, WatchCoverage earlier) {
+        TickRanges covered = earlier.Watched.Union(earlier.Skipped);
+        TickRange gap = state.Skipped.Except(covered).Ranges.LastOrDefault(gap => covered.Ranges.Any(range => range.End == gap.Start));
+        TickRanges restored = state.Restored.Union(earlier.Watched).Union(Grace(gap));
+        TickRanges played = state.Played.Except(restored);
+        return state with { Restored = restored, Played = played, Skipped = state.Skipped.Union(earlier.Skipped).Except(restored).Except(played) };
+    }
+
+    /// <summary>The start of a gap that costs nothing.</summary>
+    private static TickRanges Grace(TickRange gap) => TickRanges.Of(gap with { End = Math.Min(gap.End, gap.Start + SeekGrace.Ticks) });
+
+    /// <summary>
+    /// The gap between the end of what was covered and where a jump landed, or an empty one. Only a jump from well before that end
+    /// returns to it; one from the end itself, like a press of a skip button while watching, is an ordinary skip.
+    /// </summary>
+    private static TickRange GapAfterReturn(WatchState state, long position) {
+        TickRanges covered = state.Restored.Union(state.Played).Union(state.Skipped);
+        TickRange last = covered.Ranges.LastOrDefault(range => range.Start <= position);
+        return last.End < position && last.End - state.LastTicks >= SeekGrace.Ticks ? new TickRange(last.End, position) : default;
     }
 
     /// <summary>Adds a progress report.</summary>
@@ -183,10 +215,12 @@ public static class WatchEvaluator {
         // that could have been played is taken from outside the markers first.
         TickRanges playedHere = crossed.Except(marked).First(used);
         playedHere = playedHere.Union(crossed.Intersect(marked).First(used - playedHere.Length));
-        TickRanges played = state.Played.Union(playedHere).Except(state.Restored);
+        TickRanges restored = state.Restored.Union(Grace(GapAfterReturn(state, position)));
+        TickRanges played = state.Played.Union(playedHere).Except(restored);
         return moved with {
+            Restored = restored,
             Played = played,
-            Skipped = state.Skipped.Union(crossed).Except(played).Except(state.Restored),
+            Skipped = state.Skipped.Union(crossed).Except(played).Except(restored),
             SlackTicks = state.LastPaused ? state.SlackTicks : Math.Min(MaxSlack.Ticks, playable - used)
         };
     }

@@ -35,6 +35,12 @@ internal class KnownWatch(DateTimeOffset beganAt) {
     public string? DeviceId { get; private set; }
     public string? MediaSourceId { get; private set; }
 
+    /// <summary>For a watch read from the database: its <see cref="PlaybackFingerprint.Player"/>, until the player reports again.</summary>
+    public string? StoredPlayer { get; init; }
+
+    /// <summary>For a watch read from the database: its <see cref="PlaybackFingerprint.Source"/>, until the player reports again.</summary>
+    public string? StoredSource { get; init; }
+
     /// <summary>Jellyfin's start event was seen, not only later reports.</summary>
     public bool StartSeen { get; set; }
 
@@ -91,7 +97,7 @@ internal static class WatchIdentity {
         if (samePlayer.Count == 0)
             return new WatchMatch(null, seen.Strongest, WatchMatchReason.NewPlayback);
         KnownWatch newest = samePlayer[0];
-        WatchIdentitySource player = newest.SessionId != null && seen.SessionId != null ? WatchIdentitySource.JellyfinSession
+        WatchIdentitySource player = (newest.SessionId ?? newest.StoredPlayer) != null && seen.SessionId != null ? WatchIdentitySource.JellyfinSession
             : seen.DeviceId != null ? WatchIdentitySource.Device : WatchIdentitySource.None;
         if (seen.PlaySessionId == null)
             return Among(samePlayer, seen, now, player);
@@ -99,7 +105,8 @@ internal static class WatchIdentity {
         // A play session no watch has: the same playback under a new one, or a new playback.
         bool joins = seen.Kind switch {
             PlaybackEventKind.Start => AwaitsStart(newest, now) && newest.PlaySessions.Count == 0,
-            PlaybackEventKind.Stop => !newest.Stopped && GoesOn(newest, seen, now),
+            // A watch from the database has lost its play sessions, so a tab that was open across a restart is found by its place.
+            PlaybackEventKind.Stop => (!newest.Stopped || newest is { StoredPlayer: not null, PlaySessions.Count: 0 }) && GoesOn(newest, seen, now),
             _ => GoesOn(newest, seen, now)
         };
         return joins ? new WatchMatch(newest, player, WatchMatchReason.SessionChanged)
@@ -119,6 +126,8 @@ internal static class WatchIdentity {
 
     /// <summary>Whether both came from one player. Without any identifier an event can only be matched to a watch that has none either.</summary>
     public static bool SamePlayer(KnownWatch watch, PlaybackObservation seen) {
+        if (watch is { SessionId: null, DeviceId: null, StoredPlayer: { } stored })
+            return stored.Length > 0 && stored == PlaybackFingerprint.Player(seen.SessionId, seen.DeviceId);
         if (watch.SessionId != null && seen.SessionId != null)
             return watch.SessionId == seen.SessionId;
         if (watch.DeviceId != null && seen.DeviceId != null)
@@ -172,6 +181,7 @@ internal static class WatchIdentity {
         return step >= -PositionTolerance.Ticks && step <= PositionTolerance.Ticks + playable;
     }
 
-    private static bool SameSource(KnownWatch watch, PlaybackObservation seen) =>
-        watch.MediaSourceId == null || seen.MediaSourceId == null || watch.MediaSourceId == seen.MediaSourceId;
+    private static bool SameSource(KnownWatch watch, PlaybackObservation seen) => seen.MediaSourceId == null
+        || (watch.MediaSourceId != null ? watch.MediaSourceId == seen.MediaSourceId
+            : watch.StoredSource == null || watch.StoredSource == PlaybackFingerprint.Source(seen.MediaSourceId, Guid.Empty));
 }
