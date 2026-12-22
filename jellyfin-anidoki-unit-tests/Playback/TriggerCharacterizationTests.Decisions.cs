@@ -37,7 +37,7 @@ public partial class TriggerCharacterizationTests {
         Assert.That(ProgressLines().Count(line => line.Contains("it reached the target", StringComparison.Ordinal)), Is.EqualTo(1));
         Assert.That(WithoutId(ProgressLines().Single(line => line.Contains("it reached the target", StringComparison.Ordinal))), Is.EqualTo(
             $"Playback of Episode 5 is at 1140 s, paused False, for user {user.Id}: it reached the target; credited 1140 s of the 1136 s needed "
-            + "(played 1140 s, skipped 0 s with 180 s allowed, recognised 0 s, restored 0 s), 114 progress reports, watch # by play session, target 80%, the user's choice"));
+            + "(played 1140 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 114 progress reports, watch # by play session, target 80%, the user's choice"));
     }
 
     [Test]
@@ -62,7 +62,7 @@ public partial class TriggerCharacterizationTests {
 
         Assert.That(StopLines().Select(WithoutId), Is.EqualTo(new[] {
             $"Playback of Episode 5 stopped at 300 s, last reported at 300 s, for user {user.Id}: Jellyfin did not count it as finished; credited 300 s of the 1207 s needed "
-            + "(played 300 s, skipped 0 s with 180 s allowed, recognised 0 s, restored 0 s), 30 progress reports judged by NotPlayedToCompletion, watch # by play session, "
+            + "(played 300 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 30 progress reports judged by NotPlayedToCompletion, watch # by play session, "
             + "target player exit, not the chosen 80%"
         }));
         Assert.That(WatchId(StopLines().Single()), Is.EqualTo(WatchId(ProgressLines()[0])));
@@ -79,8 +79,8 @@ public partial class TriggerCharacterizationTests {
             .Report("17 05:05:01", 1000).PlayTo("17 05:10:01", 1300).Report("17 05:10:01.500", 1300).Stop("17 05:10:02");
 
         Assert.That(WithoutId(StopLines().Single()), Does.StartWith(
-            $"Playback of Episode 10 stopped at 1300 s, last reported at 1300 s, for user {user.Id}: it stayed below the target; credited 872 s of the 1309 s needed "
-            + "(played 632 s, skipped 607 s with 180 s allowed, recognised 0 s, restored 60 s)"));
+            $"Playback of Episode 10 stopped at 1300 s, last reported at 1300 s, for user {user.Id}: it stayed below the target; credited 1000 s of the 1309 s needed "
+            + "(played 632 s, skipped 607 s with 308 s allowed, recognised 0 s, restored 60 s)"));
     }
 
     [Test]

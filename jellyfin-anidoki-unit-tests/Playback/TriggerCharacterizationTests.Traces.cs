@@ -166,25 +166,42 @@ public partial class TriggerCharacterizationTests {
     private IEnumerable<int> RewatchCounts(ApiName provider) =>
         _harness.Tracker(provider).Writes.Where(write => write.RewatchCount != null).Select(write => write.RewatchCount.GetValueOrDefault());
 
-    /// <summary>Episode 10, 14–15 December: finished on the second evening, and never counted.</summary>
+    /// <summary>
+    /// Episode 10, 14–15 December: finished on the second evening, and never counted then. The seek back to 415 s now fits
+    /// Balanced's allowance, so it counts, but only shortly before the ending; H8.5 brings that forward to 80%.
+    /// </summary>
     [Test]
-    public async Task TodayEpisode10IsLostToItsReSeek() {
+    public async Task Episode10CountsNearItsEndDespiteItsReSeek() {
         var user = await StartTrace();
         var episode = TraceEpisode(1540, 10);
 
         new Player(this, user, episode, "first evening", "phone").Start("14 23:56:56.194", 0).PlayTo("15 00:04:57.184", 481);
-        new Player(this, user, episode, "second evening", "phone").Start("15 15:18:10.900", 0)
+        var second = new Player(this, user, episode, "second evening", "phone").Start("15 15:18:10.900", 0)
             .Report("15 15:18:16.032", 194).Report("15 15:18:16.040", 194, true)
             .Report("15 15:18:18.049", 270).Report("15 15:18:19.775", 340).Report("15 15:18:21.892", 415)
             .PlayTo("15 15:20:11.810", 524).Report("15 15:20:11.816", 524, true).Report("15 15:20:25.988", 524)
-            .PlayTo("15 15:33:11.295", 1304).PlayTo("15 15:33:56.900", 1349)
-            .Report("15 15:33:57.901", 1539).Stop("15 15:33:58.008");
+            .PlayTo("15 15:33:11.295", 1304);
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.Zero, "80% of 1540 s is 1232 s, and 96 s of the seek are still not forgiven");
+
+        second.PlayTo("15 15:33:56.900", 1349).Report("15 15:33:57.901", 1539).Stop("15 15:33:58.008");
         await _runner.Drain();
 
-        Assert.That(Operations(user), Is.Zero);
-        Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] {
-            "Did not count Episode 10 as watched; playback reached 1168 s of the 1309 s needed"
-        }), "the line in the log of 15 December, to the second");
+        Assert.That(Operations(user), Is.EqualTo(1));
+        Assert.That(Rejections(), Is.Zero);
+    }
+
+    /// <summary>The log has no report between 1304 s and the ending, so the trace above assumes the playing in between. It counts without it too.</summary>
+    [Test]
+    public async Task Episode10CountsWithoutTheAssumedReports() {
+        var user = await StartTrace();
+
+        new Player(this, user, TraceEpisode(1540, 10), "second evening", "phone").Start("15 15:18:10.900", 0)
+            .Report("15 15:18:16.032", 194).Report("15 15:18:18.049", 270).Report("15 15:18:19.775", 340).Report("15 15:18:21.892", 415)
+            .PlayTo("15 15:33:11.295", 1304).Report("15 15:33:57.901", 1539).Stop("15 15:33:58.008");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(1));
     }
 
     /// <summary>New Hope, 15–16 December: watched over three sessions without a play session, then stopped twice 38 ms apart.</summary>

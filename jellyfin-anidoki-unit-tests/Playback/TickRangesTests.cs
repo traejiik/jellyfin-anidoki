@@ -65,4 +65,26 @@ public class TickRangesTests {
         Assert.That(skipped.Intersect(marked).Length, Is.EqualTo(95));
         Assert.That(skipped.Length - skipped.Intersect(marked).Length, Is.EqualTo(35));
     }
+
+    [Test]
+    public void WhatAnotherCoversIsTakenOut() {
+        TickRanges ranges = TickRanges.Of(Ranges((0, 50), (100, 200), (300, 400)));
+
+        Assert.That(ranges.Except(TickRanges.Of(Ranges((10, 20), (40, 120), (150, 160), (300, 400)))).Ranges,
+            Is.EqualTo(Ranges((0, 10), (20, 40), (120, 150), (160, 200))));
+        Assert.That(ranges.Except(TickRanges.Empty).Ranges, Is.EqualTo(ranges.Ranges));
+        Assert.That(ranges.Except(TickRanges.Of(Ranges((0, 500)))).Ranges, Is.Empty);
+    }
+
+    [TestCase(0, 0)]
+    [TestCase(30, 30)]
+    [TestCase(70, 70)]
+    [TestCase(1000, 150)]
+    public void TheFirstTicksAreTakenAcrossGaps(long ticks, long length) {
+        TickRanges first = TickRanges.Of(Ranges((0, 50), (100, 200))).First(ticks);
+
+        Assert.That(first.Length, Is.EqualTo(length));
+        if (ticks == 70)
+            Assert.That(first.Ranges, Is.EqualTo(Ranges((0, 50), (100, 120))));
+    }
 }

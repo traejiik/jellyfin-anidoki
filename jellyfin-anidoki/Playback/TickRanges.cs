@@ -46,4 +46,30 @@ public sealed class TickRanges {
     /// <summary>What both cover.</summary>
     public TickRanges Intersect(TickRanges other) => Of(_ranges.SelectMany(_ => other._ranges,
         (mine, theirs) => new TickRange(Math.Max(mine.Start, theirs.Start), Math.Min(mine.End, theirs.End))));
+
+    /// <summary>What this covers and <paramref name="other"/> does not.</summary>
+    public TickRanges Except(TickRanges other) {
+        var left = new List<TickRange>();
+        foreach (TickRange range in _ranges) {
+            long from = range.Start;
+            foreach (TickRange taken in other._ranges.Where(taken => taken.End > range.Start && taken.Start < range.End)) {
+                left.Add(new TickRange(from, taken.Start));
+                from = taken.End;
+            }
+            left.Add(new TickRange(from, range.End));
+        }
+        return Of(left);
+    }
+
+    /// <summary>The first <paramref name="ticks"/> of what is covered, across the gaps, or all of it when there is less.</summary>
+    public TickRanges First(long ticks) {
+        var first = new List<TickRange>();
+        foreach (TickRange range in _ranges) {
+            if (ticks <= 0)
+                break;
+            first.Add(range with { End = range.Start + Math.Min(ticks, range.Length) });
+            ticks -= range.Length;
+        }
+        return Of(first);
+    }
 }

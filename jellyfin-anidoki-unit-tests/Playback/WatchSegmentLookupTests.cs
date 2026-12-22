@@ -20,7 +20,7 @@ using NUnit.Framework;
 
 namespace jellyfin_anidoki_unit_tests.Playback;
 
-/// <summary>When a watch asks Jellyfin for its item's segments (H8.3). They change no credit yet.</summary>
+/// <summary>When a watch asks Jellyfin for its item's segments (H8.3), and what it does with them (H8.4).</summary>
 [TestFixture]
 public class WatchSegmentLookupTests {
     private static readonly long Second = TimeSpan.TicksPerSecond;
@@ -41,9 +41,11 @@ public class WatchSegmentLookupTests {
         _episode = new Episode { Id = Guid.NewGuid(), Name = "Episode 5", RunTimeTicks = 1440 * Second };
         _asked = [];
         Answer(item => [new MediaSegmentDto { ItemId = item.Id, Type = MediaSegmentType.Intro, StartTicks = 60 * Second, EndTicks = 150 * Second }]);
-        _tracker = WatchTrackerTests.Tracker(_clock, new Mock<IUserDataManager>(),
-            segments: new PlaybackSegmentReader(_segments.Object, _library.Object, NullLogger<PlaybackSegmentReader>.Instance));
+        Use(SeekPolicy.Default);
     }
+
+    private void Use(SeekPolicy policy) => _tracker = WatchTrackerTests.Tracker(_clock, new Mock<IUserDataManager>(),
+        segments: new PlaybackSegmentReader(_segments.Object, _library.Object, NullLogger<PlaybackSegmentReader>.Instance), policy: policy);
 
     private void Answer(Func<BaseItem, IEnumerable<MediaSegmentDto>> answer) => _segments
         .Setup(manager => manager.GetSegmentsAsync(It.IsAny<BaseItem>(), It.IsAny<IEnumerable<MediaSegmentType>>(), It.IsAny<LibraryOptions>(), It.IsAny<bool>()))
@@ -183,13 +185,82 @@ public class WatchSegmentLookupTests {
     }
 
     [Test]
-    public async Task MarkersChangeNoCreditYet() {
+    public async Task ASkippedOpeningIsRecognised() {
         See(PlaybackEventKind.Start, 0);
         await Asked(See(PlaybackEventKind.Progress, 10));
 
         PlaybackDecision jumped = See(PlaybackEventKind.Progress, 400);
 
-        Assert.That(jumped.RecognisedTicks, Is.Zero);
-        Assert.That(jumped.SkippedTicks, Is.GreaterThan(300 * Second));
+        Assert.That(jumped.RecognisedTicks, Is.EqualTo(90 * Second));
+        // Ten seconds of the wait before the jump pass as playing, 2.5 times over, and 15 s were left from the report before.
+        Assert.That(jumped.SkippedTicks, Is.EqualTo((390 - 90 - 40) * Second));
+        Assert.That(jumped.AllowanceTicks, Is.EqualTo(288 * Second));
+        Assert.That(jumped.PlayedTicks + jumped.RecognisedTicks + jumped.SkippedTicks, Is.EqualTo(400 * Second));
+        Assert.That(jumped.CreditedTicks, Is.EqualTo(400 * Second));
+    }
+
+    [Test]
+    public async Task MarkersThatArriveAfterTheSkipStillCount() {
+        using var release = new ManualResetEventSlim();
+        Answer(item => {
+            release.Wait(TimeSpan.FromSeconds(10));
+            return [new MediaSegmentDto { ItemId = item.Id, Type = MediaSegmentType.Intro, StartTicks = 60 * Second, EndTicks = 150 * Second }];
+        });
+        See(PlaybackEventKind.Start, 0);
+        PlaybackDecision before = See(PlaybackEventKind.Progress, 200);
+
+        release.Set();
+        await Asked(before);
+        PlaybackDecision after = See(PlaybackEventKind.Progress, 200, paused: true);
+
+        Assert.That(before.RecognisedTicks, Is.Zero);
+        Assert.That(after.RecognisedTicks, Is.EqualTo(90 * Second));
+    }
+
+    [Test]
+    public async Task MarkersStayWhileAResumedWatchAsksAgain() {
+        See(PlaybackEventKind.Start, 0);
+        await Asked(See(PlaybackEventKind.Progress, 200));
+        Leave(200);
+        using var release = new ManualResetEventSlim();
+        Answer(_ => {
+            release.Wait(TimeSpan.FromSeconds(10));
+            throw new InvalidOperationException("the database is locked");
+        });
+
+        PlaybackDecision asking = See(PlaybackEventKind.Progress, 201, "p2");
+        release.Set();
+        await Asked(asking);
+        PlaybackDecision failed = See(PlaybackEventKind.Progress, 202, "p2");
+
+        Assert.That(asking.RecognisedTicks, Is.EqualTo(90 * Second), "while the second lookup runs");
+        Assert.That(failed.RecognisedTicks, Is.EqualTo(90 * Second), "after it failed");
+    }
+
+    [Test]
+    public async Task AnotherVersionNeverUsesTheFirstOnesMarkers() {
+        await Asked(See(PlaybackEventKind.Start, 0));
+        PlaybackDecision first = See(PlaybackEventKind.Progress, 200);
+        var version = new Episode { Id = Guid.NewGuid(), RunTimeTicks = 1500 * Second };
+        version.SetPrimaryVersionId(_episode.Id);
+        _library.Setup(library => library.GetItemById(version.Id)).Returns(version);
+        Answer(_ => []);
+
+        PlaybackDecision switched = See(PlaybackEventKind.Progress, 210, source: version.Id.ToString("N"));
+
+        Assert.That(first.RecognisedTicks, Is.EqualTo(90 * Second));
+        Assert.That(switched.RecognisedTicks, Is.Zero);
+    }
+
+    [TestCase(SeekProtection.Off, true)]
+    [TestCase(SeekProtection.Balanced, false)]
+    public async Task NothingIsAskedWhenMarkersAreNotUsed(SeekProtection protection, bool recognise) {
+        Use(SeekPolicy.For(protection, null, recognise));
+
+        See(PlaybackEventKind.Start, 0);
+        PlaybackDecision decision = See(PlaybackEventKind.Progress, 200);
+
+        Assert.That(await Asked(decision), Is.Zero);
+        Assert.That(decision.RecognisedTicks, Is.Zero);
     }
 }

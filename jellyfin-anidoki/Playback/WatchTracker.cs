@@ -38,6 +38,9 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// <summary>The most watches of one item kept for one user, so a client that keeps starting cannot fill the memory.</summary>
     internal const int MaxPerItem = 16;
 
+    /// <summary>How a user's next watch treats skips. Everyone has the default until it is a setting (H8.8).</summary>
+    internal Func<Guid, SeekPolicy> PolicyFor { get; init; } = _ => SeekPolicy.Default;
+
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(1);
     private readonly ConcurrentDictionary<(Guid User, Guid Item), ItemWatches> _items = new();
     private readonly object _sweepLock = new();
@@ -62,7 +65,7 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             return Unmeasured(DecisionReason.NoPosition);
         return Locked(user, item, now, watches => {
             WatchMatch match = WatchIdentity.Resolve(seen, now, watches.NewestFirst);
-            Watch watch = match.Watch as Watch ?? Open(watches, seen, now, match.Reason);
+            Watch watch = match.Watch as Watch ?? Open(watches, PolicyFor(user.Id), seen, now, match.Reason);
             bool resumed = watch.Stopped && (seen.Kind == PlaybackEventKind.Start || seen.PlaySessionId is { } play && !watch.PlaySessions.Contains(play));
             watch.Learn(seen);
             watch.LastSeen = now;
@@ -74,10 +77,11 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             int? percent = item.RunTimeTicks is > 0 && match.Source != WatchIdentitySource.Device
                 ? TrackerThreshold.Effective(thresholdPercent, configuration.Configuration.MaxResumePct) : null;
             WatchState? before = watch.State;
+            SkipRules skips = watch.SkipsNow();
             DecisionReason reason = watch.CountedElsewhere ? DecisionReason.CountedElsewhere
                 : watch is { Finished: true, Stopped: true } ? DecisionReason.AfterStop : Measure(position, percent);
             watch.ReportedSinceStop = true;
-            return Explain(watch, before, watch.State, reason, item, percent) with {
+            return Explain(watch, before, watch.State, reason, item, skips, percent) with {
                 PositionTicks = position,
                 IsPaused = seen.IsPaused,
                 Identity = match.Source,
@@ -91,7 +95,7 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
                     // What was watched before an item counted is spent: the rest of it, or a replay, has to be watched itself.
                     watch.State = WatchEvaluator.Begin(report, watch.FollowsFinished ? null : SavedPosition(user, item), seen.Kind == PlaybackEventKind.Progress);
                 else if (seen.Kind == PlaybackEventKind.Progress)
-                    (watch.State, crossed) = WatchEvaluator.Report(before, report, item.RunTimeTicks, target);
+                    (watch.State, crossed) = WatchEvaluator.Report(before, report, item.RunTimeTicks, target, skips);
                 watch.Moved |= before?.LastTicks != watch.State!.LastTicks;
                 watch.LastTicks = watch.State.LastTicks;
                 watch.LastPaused = seen.IsPaused;
@@ -120,22 +124,23 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         Sweep(now);
         return Locked(user, item, now, watches => {
             WatchMatch match = WatchIdentity.Resolve(seen, now, watches.NewestFirst);
-            Watch watch = match.Watch as Watch ?? Open(watches, seen, now, match.Reason);
+            Watch watch = match.Watch as Watch ?? Open(watches, PolicyFor(user.Id), seen, now, match.Reason);
             watch.Learn(seen);
             watch.LastSeen = now;
             WatchState? before = watch.State;
-            WatchState? ended = before == null ? null : WatchEvaluator.End(before, seen.PositionTicks, now);
+            SkipRules skips = watch.SkipsNow();
+            WatchState? ended = before == null ? null : WatchEvaluator.End(before, seen.PositionTicks, now, skips);
             bool moved = watch.Moved || ended?.LastTicks > before?.LastTicks;
             bool repeats = watch.Verdict != null && (watch.Finished || !moved && watch.StoppedCompleted == seen.PlayedToCompletion);
             WatchVerdict verdict = repeats ? watch.Verdict!
-                : WatchEvaluator.Stop(before, seen.PositionTicks, now, seen.PlayedToCompletion, Rules(item), !watch.FollowsWatchOnPlayer);
+                : WatchEvaluator.Stop(before, seen.PositionTicks, now, seen.PlayedToCompletion, Rules(item, skips), !watch.FollowsWatchOnPlayer);
             DecisionReason reason = watch.CountedElsewhere ? DecisionReason.CountedElsewhere
                 : repeats ? DecisionReason.RepeatedStop
                 : watch.Finished ? DecisionReason.AlreadyCounted
                 : verdict.Counts ? DecisionReason.Counted
                 : verdict.Rule == WatchRule.NotPlayedToCompletion ? DecisionReason.Unfinished
                 : DecisionReason.BelowTarget;
-            PlaybackDecision decision = Explain(watch, before, ended, reason, item, null, verdict) with {
+            PlaybackDecision decision = Explain(watch, before, ended, reason, item, skips, null, verdict) with {
                 PositionTicks = seen.PositionTicks,
                 Identity = match.Source,
                 Match = match.Reason
@@ -185,20 +190,23 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// </summary>
     /// <param name="resumed">The player had stopped, and this report starts it again or comes from a new play session.</param>
     private void AskForSegments(Watch watch, BaseItem item, bool resumed) {
-        if (watch.Finished || item is not Video || item.RunTimeTicks is not > 0)
+        if (watch.Finished || !watch.Policy.RecogniseSegments || item is not Video || item.RunTimeTicks is not > 0)
             return;
         Guid? version = Guid.TryParse(watch.MediaSourceId, out Guid source) && source != item.Id ? source : null;
         if (watch.Segments != null && !resumed && watch.SegmentVersion == version)
             return;
+        if (watch.SegmentVersion != version)
+            watch.Marked = TickRanges.Empty;
         watch.SegmentVersion = version;
         watch.Segments = Task.Run(() => segments.ReadAsync(item, version));
     }
 
-    private static Watch Open(ItemWatches watches, PlaybackObservation seen, DateTimeOffset now, WatchMatchReason reason) {
+    private static Watch Open(ItemWatches watches, SeekPolicy policy, PlaybackObservation seen, DateTimeOffset now, WatchMatchReason reason) {
         List<Watch> known = watches.NewestFirst;
         // The play session is the key of its first watch, so a server restart in the middle of that watch still finds its row.
         string? play = reason == WatchMatchReason.StartedAgain ? null : seen.PlaySessionId;
         var opened = new Watch(now, play) {
+            Policy = policy,
             FollowsFinished = known.Count > 0 && known[0].Finished && !watches.ForgotPartial,
             FollowsWatchOnPlayer = known.Exists(watch => watch is { Finished: true, State: not null } && WatchIdentity.SamePlayer(watch, seen))
         };
@@ -225,27 +233,28 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
 
     /// <summary>The numbers behind a decision, from the watch as it was before the event and as it is after it.</summary>
     /// <param name="verdict">A stop's verdict. Its credit replaces the measured one when the stop position stood in for it.</param>
-    private PlaybackDecision Explain(Watch watch, WatchState? before, WatchState? after, DecisionReason reason, BaseItem item, int? percent, WatchVerdict? verdict = null) {
+    private PlaybackDecision Explain(Watch watch, WatchState? before, WatchState? after, DecisionReason reason, BaseItem item, SkipRules skips, int? percent, WatchVerdict? verdict = null) {
         long? runtime = item.RunTimeTicks is long ticks and > 0 ? ticks : null;
         return new PlaybackDecision(watch.Id, reason) {
             LedgerKey = watch.Key,
             Recorded = watch.Recorded,
             LastPositionTicks = before?.LastTicks,
             ProgressReports = after?.ProgressReports ?? 0,
-            PlayedTicks = after?.PlayedTicks ?? 0,
-            SkippedTicks = after?.SkippedTicks ?? 0,
-            RestoredTicks = after?.StartTicks ?? 0,
-            AllowanceTicks = runtime is long allowed ? WatchEvaluator.Allowance(allowed) : 0,
+            PlayedTicks = after?.Played.Length ?? 0,
+            SkippedTicks = after?.Skipped.Except(skips.Marked).Length ?? 0,
+            RecognisedTicks = after?.Skipped.Intersect(skips.Marked).Length ?? 0,
+            RestoredTicks = after?.Restored.Length ?? 0,
+            AllowanceTicks = runtime is long allowed ? skips.Policy.Allowance(allowed) : 0,
             CreditedTicks = verdict is { Rule: WatchRule.StopPosition } ? verdict.CreditedTicks
-                : after != null && runtime is long whole ? WatchEvaluator.Credited(after, whole) : 0,
+                : after != null && runtime is long whole ? WatchEvaluator.Credited(after, whole, skips) : 0,
             TargetTicks = runtime is long needed ? WatchEvaluator.Required(needed, percent ?? configuration.Configuration.MaxResumePct) : 0,
             AppliedPercent = percent
         };
     }
 
-    private WatchRules Rules(BaseItem item) {
+    private WatchRules Rules(BaseItem item, SkipRules skips) {
         var server = configuration.Configuration;
-        return new WatchRules(item.RunTimeTicks, server.MaxResumePct, server.MinResumeDurationSeconds);
+        return new WatchRules(item.RunTimeTicks, server.MaxResumePct, server.MinResumeDurationSeconds, skips);
     }
 
     private long? SavedPosition(User user, BaseItem item) => userData.GetUserData(user, item)?.PlaybackPositionTicks;
@@ -337,7 +346,19 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
 
         public WatchState? State { get; set; }
 
-        /// <summary>The segments of what is playing, or null before they were asked for. Nothing uses them until H8.4.</summary>
+        /// <summary>How this watch treats skips, from when it began.</summary>
+        public required SeekPolicy Policy { get; init; }
+
+        /// <summary>The policy with the markers known by now. Those from an earlier lookup stay until a newer one succeeds.</summary>
+        public SkipRules SkipsNow() {
+            if (Segments is { IsCompletedSuccessfully: true } read && !ReferenceEquals(read.Result, PlaybackSegments.Unread))
+                Marked = read.Result.Ranges;
+            return new SkipRules(Policy, Marked);
+        }
+
+        public TickRanges Marked { get; set; } = TickRanges.Empty;
+
+        /// <summary>The segments of what is playing, or null before they were asked for.</summary>
         public Task<PlaybackSegments>? Segments { get; set; }
 
         /// <summary>The version <see cref="Segments"/> belongs to; null is the item itself.</summary>

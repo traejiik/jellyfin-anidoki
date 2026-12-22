@@ -61,7 +61,7 @@ public sealed record PlaybackDecision(Guid WatchId, DecisionReason Reason) {
 
     public int ProgressReports { get; init; }
 
-    /// <summary>Time that could have been played. Today a part played twice is counted twice.</summary>
+    /// <summary>Time that could have been played. A part played twice counts once.</summary>
     public long PlayedTicks { get; init; }
 
     /// <summary>Time jumped over, outside any recognised segment.</summary>
@@ -70,7 +70,7 @@ public sealed record PlaybackDecision(Guid WatchId, DecisionReason Reason) {
     /// <summary>How much of <see cref="SkippedTicks"/> is forgiven; 0 when the item has no runtime.</summary>
     public long AllowanceTicks { get; init; }
 
-    /// <summary>Time jumped over inside a recognised segment, such as an opening. Always 0 until credit uses segments (H8.4).</summary>
+    /// <summary>Time jumped over inside a recognised segment, such as an opening.</summary>
     public long RecognisedTicks { get; init; }
 
     /// <summary>Time credited from before this watch, because it resumed a saved position.</summary>

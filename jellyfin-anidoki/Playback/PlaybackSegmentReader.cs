@@ -20,6 +20,9 @@ public sealed record PlaybackSegment(MediaSegmentType Type, TickRange Range);
 /// <param name="Ignored">How many markers were not usable.</param>
 public sealed record PlaybackSegments(TickRanges Ranges, IReadOnlyList<PlaybackSegment> Markers, int Ignored) {
     public static readonly PlaybackSegments None = new(TickRanges.Empty, [], 0);
+
+    /// <summary>The lookup failed, so nothing is known, not even that there are none.</summary>
+    public static readonly PlaybackSegments Unread = new(TickRanges.Empty, [], 0);
 }
 
 /// <summary>
@@ -33,7 +36,7 @@ public sealed class PlaybackSegmentReader(IMediaSegmentManager segments, ILibrar
     private static readonly MediaSegmentType[] Types =
         [MediaSegmentType.Intro, MediaSegmentType.Outro, MediaSegmentType.Recap, MediaSegmentType.Preview, MediaSegmentType.Commercial];
 
-    /// <summary>Reads the segments of the version that is playing. A failure is logged and gives none, so it never stops a watch.</summary>
+    /// <summary>Reads the segments of the version that is playing. A failure is logged and gives <see cref="PlaybackSegments.Unread"/>, so it never stops a watch.</summary>
     /// <param name="versionId">The version of <paramref name="item"/> being played, or null for the item itself.</param>
     public async Task<PlaybackSegments> ReadAsync(BaseItem item, Guid? versionId = null) {
         try {
@@ -49,7 +52,7 @@ public sealed class PlaybackSegmentReader(IMediaSegmentManager segments, ILibrar
         } catch (Exception exception) {
             logger.LogWarning("Could not read the media segments of {ItemName}: {ErrorMessage}", item.Name, exception.Message);
         }
-        return PlaybackSegments.None;
+        return PlaybackSegments.Unread;
     }
 
     /// <summary>

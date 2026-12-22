@@ -52,11 +52,11 @@ public class WatchEvaluatorTests {
 
     [Test]
     public void ASkipToTheCreditsIsCreditedTheAllowanceOnly() {
-        // Worked timeline E: 164 s played and 180 s of the skip forgiven. The seek may also use the 30 s of playable
+        // Worked timeline E: 164 s played and 288 s of the skip forgiven, a fifth of the runtime. The seek may also use the 30 s of playable
         // time carried over and the 2.5 s of the second before its report.
         WatchVerdict verdict = new Timeline(Episode).Start(0).Play(144).Seek(1380).Play(1400).Stop(1400);
 
-        Assert.That(verdict.CreditedTicks, Is.EqualTo(Seconds(344) + TimeSpan.FromSeconds(32.5).Ticks));
+        Assert.That(verdict.CreditedTicks, Is.EqualTo(Seconds(164 + 288) + TimeSpan.FromSeconds(32.5).Ticks));
         Assert.That(verdict.RequiredTicks, Is.EqualTo(Seconds(1296)));
     }
 
@@ -91,12 +91,6 @@ public class WatchEvaluatorTests {
     }
 
     [Test]
-    public void TheAllowanceIsTenPercentOrThreeMinutes() {
-        Assert.That(WatchEvaluator.Allowance(Seconds(1440)), Is.EqualTo(Seconds(180)));
-        Assert.That(WatchEvaluator.Allowance(Seconds(7200)), Is.EqualTo(Seconds(720)));
-    }
-
-    [Test]
     public void AThresholdIsCrossedOnce() {
         var at = new DateTimeOffset(2026, 11, 21, 20, 0, 0, TimeSpan.Zero);
         WatchState state = WatchEvaluator.Begin(new WatchReport(0, false, at), 0);
@@ -111,16 +105,21 @@ public class WatchEvaluatorTests {
     }
 
     /// <summary>
-    /// Episode 10's second evening (15 December 2026, runtime assumed at 1540 s): seeking back to 415 s cost more than the
-    /// allowance, so playing on to the credits never earned the 1232 s that 80% needs.
+    /// Episode 10's second evening (15 December 2026, runtime assumed at 1540 s): the seek back to 415 s cost more than the
+    /// former allowance, so 80% (1232 s) was never credited. Balanced allows it, but only near the end, because nothing yet
+    /// remembers the first evening (H8.5).
     /// </summary>
     [Test]
-    public void TodayASeekBackToASavedPlaceCostsTheWholeWatch() {
-        var timeline = new Timeline(1540).Start(0).Seek(194).Seek(270).Seek(340).Seek(415).Play(1349);
+    public void ASeekBackToASavedPlaceNoLongerCostsTheWholeWatch() {
+        var timeline = new Timeline(1540, percent: 80).Start(0).Seek(194).Seek(270).Seek(340).Seek(415).Play(1349);
 
-        Assert.That(timeline.Credited, Is.LessThan(Seconds(1232)));
-        Assert.That(timeline.Stop(1539).Counts, Is.False);
+        Assert.That(FormerCredit(timeline.State, Seconds(1540)), Is.LessThan(Seconds(1232)));
+        Assert.That(timeline.CrossedAt, Is.InRange(1300, 1349));
     }
+
+    /// <summary>The credit before H8.4, for a watch that replayed nothing: max(3 minutes, 10%) for every skip.</summary>
+    internal static long FormerCredit(WatchState state, long runtimeTicks) =>
+        Math.Min(runtimeTicks, state.WatchedTicks + Math.Min(state.Skipped.Length, Math.Max(runtimeTicks / 10, TimeSpan.FromMinutes(3).Ticks)));
 
     [Test]
     public void NoThresholdIsNeverCrossed() {
@@ -138,15 +137,35 @@ public class WatchEvaluatorTests {
     private static long Seconds(long seconds) => TimeSpan.FromSeconds(seconds).Ticks;
 
     /// <summary>Plays a timeline of reports into the evaluator, the way a client reports to Jellyfin.</summary>
-    public sealed class Timeline(long? runtimeSeconds) {
+    /// <param name="percent">A completion percentage to watch for.</param>
+    public sealed class Timeline(long? runtimeSeconds, SkipRules? skips = null, int? percent = null) {
+        private SkipRules _skips = skips ?? SkipRules.Default;
         private readonly long? _runtime = runtimeSeconds is long seconds ? Seconds(seconds) : null;
         private DateTimeOffset _now = new(2026, 11, 21, 20, 0, 0, TimeSpan.Zero);
         private WatchState? _state;
         private long _position;
 
-        public long Played => _state!.PlayedTicks;
+        public WatchState State => _state!;
 
-        public long Credited => WatchEvaluator.Credited(_state!, _runtime ?? Seconds(Episode));
+        public long Position => _position;
+
+        /// <summary>The position whose report crossed the percentage, or null.</summary>
+        public long? CrossedAt { get; private set; }
+
+        public long Played => _state!.Played.Length;
+
+        public long Recognised => _state!.Skipped.Intersect(_skips.Marked).Length;
+
+        /// <summary>What was skipped outside every marker.</summary>
+        public long Unmarked => _state!.Skipped.Except(_skips.Marked).Length;
+
+        public long Credited => WatchEvaluator.Credited(_state!, _runtime ?? Seconds(Episode), _skips);
+
+        /// <summary>The item's markers arrive, or change.</summary>
+        public Timeline Know(SkipRules skips) {
+            _skips = skips;
+            return this;
+        }
 
         public Timeline Start(long position, long saved = 0) {
             _position = position;
@@ -206,8 +225,11 @@ public class WatchEvaluatorTests {
         }
 
         /// <summary>Jumps to <paramref name="to"/>; the player reports the new position a second later.</summary>
-        public Timeline Seek(long to) {
-            _now = _now.AddSeconds(1);
+        public Timeline Seek(long to) => Jump(to, 1);
+
+        /// <summary>The next report is <paramref name="seconds"/> later, at <paramref name="to"/>.</summary>
+        public Timeline Jump(long to, int seconds) {
+            _now = _now.AddSeconds(seconds);
             _position = to;
             Report(to, false);
             return this;
@@ -225,13 +247,17 @@ public class WatchEvaluatorTests {
         public WatchVerdict Stop(long? position, bool completed = true) {
             _now = _now.AddSeconds(1);
             return WatchEvaluator.Stop(_state, position is long stop ? Seconds(stop) : null, _now, completed,
-                new WatchRules(_runtime, 90, 300));
+                new WatchRules(_runtime, 90, 300, _skips));
         }
 
-        private void Report(long position, bool paused) =>
-            _state = WatchEvaluator.Report(_state!, new WatchReport(Seconds(position), paused, _now), _runtime).State;
+        private void Report(long position, bool paused) => Send(position, paused, _now);
 
-        private void Deliver(long position, DateTimeOffset at) =>
-            _state = WatchEvaluator.Report(_state!, new WatchReport(Seconds(position), false, at), _runtime).State;
+        private void Deliver(long position, DateTimeOffset at) => Send(position, false, at);
+
+        private void Send(long position, bool paused, DateTimeOffset at) {
+            (_state, bool crossed) = WatchEvaluator.Report(_state!, new WatchReport(Seconds(position), paused, at), _runtime, percent, _skips);
+            if (crossed)
+                CrossedAt = position;
+        }
     }
 }

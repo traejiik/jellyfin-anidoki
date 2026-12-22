@@ -36,11 +36,13 @@ public class WatchTrackerTests {
     }
 
     /// <summary>A tracker on a server with Jellyfin's default resume settings (90%, 300 s), or its own played percentage.</summary>
-    internal static WatchTracker Tracker(TimeProvider clock, Mock<IUserDataManager> userData, int maxResumePct = 90, PlaybackSegmentReader? segments = null) {
+    internal static WatchTracker Tracker(TimeProvider clock, Mock<IUserDataManager> userData, int maxResumePct = 90, PlaybackSegmentReader? segments = null, SeekPolicy? policy = null) {
         var configuration = new Mock<IServerConfigurationManager>();
         configuration.Setup(manager => manager.Configuration).Returns(new ServerConfiguration { MaxResumePct = maxResumePct, MinResumeDurationSeconds = 300 });
         return new WatchTracker(clock, configuration.Object, userData.Object, segments
-            ?? new PlaybackSegmentReader(new Mock<IMediaSegmentManager>().Object, new Mock<ILibraryManager>().Object, NullLogger<PlaybackSegmentReader>.Instance));
+            ?? new PlaybackSegmentReader(new Mock<IMediaSegmentManager>().Object, new Mock<ILibraryManager>().Object, NullLogger<PlaybackSegmentReader>.Instance)) {
+            PolicyFor = _ => policy ?? SeekPolicy.Default
+        };
     }
 
     private static User NewUser(string name = "viewer") => new(name, "authentication", "password-reset") { Id = Guid.NewGuid() };

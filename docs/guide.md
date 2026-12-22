@@ -58,7 +58,8 @@ The popup needs File Transformation, and the administrator's user authentication
 
 When you stop playing an episode or movie, AniDōki updates your trackers only if Jellyfin marked it played **and** you actually played it to Jellyfin's resume percentage (90% by default, set by the administrator under **Playback → Resume**).
 
-- Skipping up to 3 minutes or 10% of the runtime, whichever is longer, still counts, so skipping an opening or ending is fine.
+- Skipping up to 20% of the runtime still counts: almost 5 minutes of a 24-minute episode, in all. Going back to watch a part you skipped gives its time back.
+- Skipping an opening, ending, recap, preview or commercial costs none of that when Jellyfin has a media segment for it, whichever plugin found it. No such plugin is needed; without segments these skips use the 20% like any other.
 - Seeking to the credits does not count, even though Jellyfin marks the episode played.
 - Resuming from where you left off counts the part you watched before.
 - Watching an episode again counts as a rewatch only when you play it through.
