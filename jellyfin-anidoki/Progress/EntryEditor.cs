@@ -258,7 +258,7 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
         list?.StartedOn?.ToIsoString(), list?.FinishedOn?.ToIsoString(), true, list?.Rewatching == true, list?.RewatchCount);
 
     private static ProviderWriteOutcome Outcome(ITrackerProvider tracker, string targetId, string title, OutcomeKind kind, string step, WriteReceipt? receipt) =>
-        new(tracker.Name, targetId, title, kind, receipt?.Progress, receipt?.Status is { } status ? TrackerProvider.ToClientStatus(status) : null, false, step,
+        new(tracker.Name, targetId, title, kind, receipt?.Progress, TrackerProvider.ConfirmedStatus(receipt), false, step,
             kind == OutcomeKind.Confirmed);
 
     private static OutcomeDetail Detail(EntryChange change, EntryState? against) => new(null, null, change.Progress, null, null, change, against);

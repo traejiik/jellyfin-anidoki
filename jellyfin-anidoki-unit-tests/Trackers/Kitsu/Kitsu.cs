@@ -417,6 +417,23 @@ public class Kitsu {
             Assert.That(attributes.TryGetProperty(key, out _), Is.False);
     }
 
+    /// <summary>Kitsu keeps a rewatch under "current", like watching, so only its rewatch flag tells them apart.</summary>
+    [TestCase(RewatchTransition.Start, TrackerStatus.Completed, true)]
+    [TestCase(RewatchTransition.Continue, TrackerStatus.Completed, true)]
+    [TestCase(RewatchTransition.None, TrackerStatus.Watching, false)]
+    public async Task AConfirmedWriteSaysWhetherKitsuIsRewatching(RewatchTransition action, TrackerStatus status, bool rewatching) {
+        string saved = $$$$"""{"data":{"id":"9","type":"libraryEntries","attributes":{"status":"current","progress":3,"reconsuming":{{{{(rewatching ? "true" : "false")}}}}}}}""";
+        var client = new KitsuTrackerClient(Api(Helpers.Sequence((HttpStatusCode.OK, LibraryEntry("17")), (HttpStatusCode.OK, saved)), KitsuUser));
+        var provider = new TrackerProvider(ApiName.Kitsu, client, TimeProvider.System);
+        var entry = new EntryState(new EntryRef(ApiName.Kitsu, 500, null), 12,
+            new ListState(status, 2, action == RewatchTransition.Continue, 2), DateTimeOffset.UtcNow);
+
+        var receipt = await provider.Apply(entry, new EntryChange(3, status, action), default);
+
+        Assert.That(receipt?.Status, Is.EqualTo(status));
+        Assert.That(receipt?.Rewatching, Is.EqualTo(rewatching));
+    }
+
     [TestCase("17", 85)]
     [TestCase("null", null)]
     public async Task TheRatingIsReadFromRatingTwenty(string rating, int? raw) {

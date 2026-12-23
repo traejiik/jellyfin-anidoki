@@ -93,7 +93,10 @@ public sealed class KitsuTrackerClient(KitsuApiCalls api) : ITrackerClient, ITra
         return new UpdateAnimeStatusResponse {
             UsesAcknowledgementFields = true,
             AcknowledgedProgress = numberOfWatchedEpisodes,
-            AcknowledgedStatus = kitsuStatus == KitsuUpdate.Status.current ? Status.Watching : status == Status.Rewatching ? Status.Completed : status,
+            // Kitsu keeps a rewatch under "current", so its own flag says which of the two it is.
+            AcknowledgedStatus = kitsuStatus == KitsuUpdate.Status.current ? acknowledged.Reconsuming == true ? Status.Rewatching : Status.Watching
+                : status == Status.Rewatching ? Status.Completed : status,
+            AcknowledgedRewatching = acknowledged.Reconsuming,
             AcknowledgedScoreRaw = clearScore ? (acknowledged.RatingTwenty == null ? 0 : null)
                 : ratingTwenty != null ? acknowledged.RatingTwenty * 5 : null
         };

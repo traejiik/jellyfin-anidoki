@@ -34,6 +34,9 @@ internal static class MutationAcknowledgement {
         value = 0;
         return parent.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out value);
     }
+    /// <summary>The flag as the reply has it, or null when it has none.</summary>
+    internal static bool? Flag(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var field) && field.ValueKind is JsonValueKind.True or JsonValueKind.False ? field.GetBoolean() : null;
     internal static bool Text(JsonElement parent, string name, string value) =>
         parent.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && field.GetString() == value;
     internal static bool Id(JsonElement parent) => parent.TryGetProperty("id", out var id) &&
