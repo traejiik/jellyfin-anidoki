@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
@@ -63,6 +64,12 @@ public class SyncPipeline {
     /// <summary>The one linked tracker to sync, or null for every linked tracker. Only manual sync sets it.</summary>
     internal ApiName? OnlyProvider { get; set; }
 
+    /// <summary>What earlier runs of this update did, when it runs again.</summary>
+    internal EarlierRuns? Earlier { get; init; }
+
+    /// <summary>Told before a tracker may be written to (false), and when it needs nothing more (true).</summary>
+    internal Action<ApiName, bool>? TrackerProgress { get; init; }
+
     public SyncPipeline(ILibraryManager libraryManager,
         ILoggerFactory loggerFactory,
         IHttpContextAccessor httpContextAccessor,
@@ -90,7 +97,10 @@ public class SyncPipeline {
             }
 
             long started = Stopwatch.GetTimestamp();
+            TrackerProgress?.Invoke(pass.Tracker.Name, false);
             await pass.Executor.Execute(pass.Resolution!, cancellationToken);
+            if (collector?.Outcomes.Any(outcome => outcome.Provider == pass.Tracker.Name && outcome.Kind is OutcomeKind.Failed or OutcomeKind.Unconfirmed) != true)
+                TrackerProgress?.Invoke(pass.Tracker.Name, true);
             if (_logger.IsEnabled(LogLevel.Debug))
                 _logger.LogDebug("({Provider}) Planned and applied {ItemName} in {ElapsedMs} ms", pass.Tracker.Name, e.Name, LogText.ElapsedMs(started));
         }, cancellationToken);
@@ -155,7 +165,7 @@ public class SyncPipeline {
             foreach (UserApiAuth userApiAuth in userConfig.UserApiAuth) {
                 if (OnlyProvider is { } only && userApiAuth.Name != only)
                     continue;
-                if (skip?.Invoke(userApiAuth.Name) == true)
+                if (skip?.Invoke(userApiAuth.Name) == true || Earlier?.Finished.Contains(userApiAuth.Name) == true)
                     continue;
                 _logger.LogDebug("({Provider}) Syncing {ItemName}", userApiAuth.Name, e.Name);
                 // continue, not return: an unconfigured provider must not skip the providers after it
@@ -163,7 +173,8 @@ public class SyncPipeline {
                 if (client == null)
                     continue;
                 ITrackerProvider tracker = _clients.Adapt(userApiAuth.Name, client);
-                var executor = new Executor(tracker, rules, policy, collector, _clock, _logger, new ActionSource(video.Id, syncSource.EpisodeNumber));
+                var executor = new Executor(tracker, rules, policy, collector, _clock, _logger, new ActionSource(video.Id, syncSource.EpisodeNumber),
+                    Earlier?.Unfinished.GetValueOrDefault(userApiAuth.Name));
                 SourceResolution resolution;
                 long resolveStarted = Stopwatch.GetTimestamp();
                 try {

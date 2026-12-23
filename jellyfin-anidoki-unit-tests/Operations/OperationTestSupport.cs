@@ -28,6 +28,18 @@ internal static class OperationTestSupport {
     public static CompletionLedger Ledger(string directory, TimeProvider? clock = null) =>
         new(new AniDokiDatabase(Path.Combine(directory, "anidoki.db")), clock ?? TimeProvider.System);
 
+    /// <summary>Makes every new row in <paramref name="table"/> fail, as a busy or full database does, without the wait.</summary>
+    public static void Refuse(string directory, string table) => Run(directory, $"CREATE TRIGGER refuse_{table} BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT, 'fixture refusal'); END");
+
+    public static void Accept(string directory, string table) => Run(directory, $"DROP TRIGGER refuse_{table}");
+
+    public static void Run(string directory, string sql) {
+        using var connection = new AniDokiDatabase(Path.Combine(directory, "anidoki.db")).Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
     public static ProviderWriteOutcome Outcome(OutcomeKind kind, bool meaningful = false) =>
         new(ApiName.AniList, "500", "Fixture Show", kind, null, null, false, "progress", meaningful);
 

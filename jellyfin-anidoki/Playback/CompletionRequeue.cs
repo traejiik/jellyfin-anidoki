@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using jellyfin_anidoki.Execution;
 using jellyfin_anidoki.Operations;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -11,9 +13,10 @@ using Microsoft.Extensions.Logging;
 namespace jellyfin_anidoki.Playback;
 
 /// <summary>
-/// At startup, enqueues once more every completion whose operation the last restart interrupted. Re-running is safe:
-/// the planner re-reads each tracker and finds nothing to change where the first run already wrote. Registered after
-/// <see cref="OperationRunner"/>, which marks those operations interrupted when it starts.
+/// At startup, enqueues once more every completion whose operation the last restart interrupted, and every watch that counted
+/// while the database could not record it. Running an update again asks only the trackers that had not finished, plans from what
+/// they hold now, and never repeats a rewatch that may have been counted. Registered after <see cref="OperationRunner"/>, which
+/// marks those operations interrupted when it starts.
 /// </summary>
 public sealed class CompletionRequeue(
     CompletionLedger ledger,
@@ -25,13 +28,12 @@ public sealed class CompletionRequeue(
 
     public Task StartAsync(CancellationToken cancellationToken) {
         try {
-            int count = 0;
-            foreach (WatchCompletion completion in ledger.Interrupted()) {
-                if (Requeue(completion))
-                    count++;
-            }
-            if (count > 0)
-                _logger.LogInformation("Requeued {Count} watch updates interrupted by the last restart", count);
+            int interrupted = ledger.Interrupted().Count(Requeue);
+            if (interrupted > 0)
+                _logger.LogInformation("Requeued {Count} watch updates interrupted by the last restart", interrupted);
+            int unrecorded = ledger.Unrecorded().Count(Recover);
+            if (unrecorded > 0)
+                _logger.LogInformation("Queued {Count} watch updates that could not be recorded before the last restart", unrecorded);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
             _logger.LogWarning("Could not requeue watch updates interrupted by the last restart: {ErrorMessage}", error.Message);
         }
@@ -41,11 +43,9 @@ public sealed class CompletionRequeue(
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     private bool Requeue(WatchCompletion completion) {
-        BaseItem? item = libraryManager.GetItemById(completion.ItemId);
-        if (item == null || SyncHelper.MediaShouldBeIgnored(item)) {
-            // Marked anyway, so it is not looked at again on every start.
-            ledger.MarkRequeued(completion.Id, null);
-            _logger.LogDebug("Did not requeue an interrupted watch update, because its item is gone or ignored");
+        if (Find(completion.ItemId) is not { } item) {
+            // Not looked at again on every start.
+            ledger.Abandon(completion.Id);
             return false;
         }
         OperationKind kind = completion.Trigger switch {
@@ -53,18 +53,37 @@ public sealed class CompletionRequeue(
             CompletionTrigger.ConfirmedManual => OperationKind.ConfirmedManual,
             _ => OperationKind.Playback,
         };
-        Guid operationId = Guid.NewGuid();
-        // Before enqueuing, so a second restart can never run it a third time.
-        ledger.MarkRequeued(completion.Id, operationId);
-        Guid userId = completion.UserId;
-        // As the trigger ran it, without a toast: the player session it belonged to ended with the restart.
-        var handle = runner.Enqueue(userId, kind, OperationSources.Describe(item), operation => replay.Run(item, userId, kind, null, operation), operationId,
-            retry: new RetrySubject(item.Id, kind));
-        if (handle == null) {
-            _logger.LogWarning("Interrupted update for {ItemName} was not requeued because AniDoki storage is unavailable", item.Name);
-            return false;
+        return Enqueue(item, completion.UserId, kind, ledger.Again(completion), ledger.Earlier(completion));
+    }
+
+    private bool Recover(UnrecordedWatch watch) {
+        if (Find(watch.ItemId) is { } item)
+            return Enqueue(item, watch.UserId, OperationKind.Playback, ledger.Late(watch), EarlierRuns.None, () => ledger.Close(watch.WatchId));
+        ledger.Close(watch.WatchId);
+        return false;
+    }
+
+    private BaseItem? Find(Guid itemId) {
+        BaseItem? item = libraryManager.GetItemById(itemId);
+        if (item != null && !SyncHelper.MediaShouldBeIgnored(item))
+            return item;
+        _logger.LogDebug("Did not requeue a watch update, because its item is gone or ignored");
+        return null;
+    }
+
+    /// <summary>As the trigger ran it, without a toast: the player session it belonged to ended with the restart.</summary>
+    private bool Enqueue(BaseItem item, Guid userId, OperationKind kind, OperationClaim claim, EarlierRuns earlier, Action? duplicate = null) {
+        switch (runner.EnqueueOnce(userId, kind, OperationSources.Describe(item), operation => replay.Run(item, userId, kind, null, operation, earlier), claim,
+            retry: new RetrySubject(item.Id, kind))) {
+            case OperationRunner.Admission.Started:
+                _logger.LogDebug("Requeued the {OperationKind} update for {ItemName}", kind, item.Name);
+                return true;
+            case OperationRunner.Admission.Unavailable(var error):
+                _logger.LogWarning("Update for {ItemName} was not requeued because AniDoki storage is unavailable, so the next restart tries again: {ErrorMessage}", item.Name, error);
+                return false;
+            default:
+                duplicate?.Invoke();
+                return false;
         }
-        _logger.LogDebug("Requeued the interrupted {OperationKind} update for {ItemName}", kind, item.Name);
-        return true;
     }
 }

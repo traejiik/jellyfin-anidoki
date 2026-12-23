@@ -82,6 +82,15 @@ public sealed class OperationContext {
             _retrying ??= new HashSet<ApiName>();
     }
 
+    /// <summary>Notes that a tracker is about to be written to, or that it needs nothing more, so a restart repeats only what is left.</summary>
+    public void NoteTracker(ApiName provider, bool finished) {
+        try {
+            _store.NoteTracker(OperationId, provider, finished);
+        } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
+            _logger.LogWarning("({Provider}) Could not record the tracker's progress for operation {OperationId}: {ErrorMessage}", provider, OperationId, error.Message);
+        }
+    }
+
     public void ReportProgress(int done, int? total) {
         try {
             _store.SetProgress(OperationId, done, total);

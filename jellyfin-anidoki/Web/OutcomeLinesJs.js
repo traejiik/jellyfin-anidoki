@@ -9,6 +9,7 @@ const reasons = {
     'already-watched': 'Episode already watched',
     'manual-forward-only': 'Already at or past this episode',
     'rewatch-disabled': 'Completed, and rewatching is off',
+    'rewatch-unclear': 'This rewatch may already be counted',
     'rewatch-unsupported': 'Rewatching is not supported',
     'plan-to-watch-only': 'Not on Plan to Watch',
     'match-ignored': 'Ignored by a saved match',

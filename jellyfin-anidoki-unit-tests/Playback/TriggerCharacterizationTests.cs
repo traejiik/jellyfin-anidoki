@@ -118,7 +118,8 @@ public partial class TriggerCharacterizationTests {
         _watches = WatchTrackerTests.Tracker(_clock, _userData, checkpoints: _checkpoints, segments: _segments,
             server: _configuration = new ServerConfiguration { MaxResumePct = _maxResumePct, MinResumeDurationSeconds = 300 }), _marks) {
         ClientOverride = (provider, _) => _harness.Tracker(provider),
-        SegmentWait = _segmentWait
+        SegmentWait = _segmentWait,
+        Clock = _clock
     };
 
     private IHostedService ToggleHost() => new UserDataServerEntry(_userData.Object, _harness.Library.Library.Object, _loggerFactory,

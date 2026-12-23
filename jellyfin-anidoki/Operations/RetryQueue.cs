@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using jellyfin_anidoki.Execution;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
@@ -143,6 +144,14 @@ public sealed class RetryQueue(AniDokiDatabase database, TimeProvider clock, Fun
         if (rateLimitedUntil?.Invoke(row.Provider) is { } until && until > clock.GetUtcNow())
             return new RetryRun.Refused(RetryRun.RateLimited, until > row.DueUtc ? until : row.DueUtc);
         return new RetryRun.Ready(row);
+    }
+
+    /// <summary>What the attempts before this retry sent to its tracker. Call it before <see cref="Lease"/> replaces the row's operation.</summary>
+    public EarlierRuns Earlier(RetryRow row) {
+        using var connection = database.Open();
+        return EarlierRuns.None with {
+            Unfinished = new Dictionary<ApiName, EarlierRun> { [row.Provider] = OperationStore.Sent(connection, row.LastOperationId, row.Provider, false) }
+        };
     }
 
     /// <summary>Holds a retry back while <paramref name="operationId"/> runs it, and ties the row to that operation.</summary>

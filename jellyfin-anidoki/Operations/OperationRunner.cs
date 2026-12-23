@@ -42,6 +42,39 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
             logger.LogWarning("{OperationKind} for user {UserId} was not started because AniDoki storage is unavailable: {ErrorMessage}", kind, userId, error.Message);
             return null;
         }
+        return Launch(id, userId, kind, run, retry);
+    }
+
+    /// <summary>What became of <see cref="EnqueueOnce"/>.</summary>
+    public abstract record Admission {
+        public sealed record Started(Handle Handle) : Admission;
+
+        /// <summary>The claim refused: the work is already recorded.</summary>
+        public sealed record Duplicate : Admission;
+
+        /// <summary>Nothing was recorded, so it can be tried again.</summary>
+        public sealed record Unavailable(string Error) : Admission;
+
+        private Admission() { }
+    }
+
+    /// <summary>
+    /// As <see cref="Enqueue"/>, but only if <paramref name="claim"/> allows it. What the operation is for and the operation itself are
+    /// recorded in one transaction, so a crash or a busy database leaves both or neither. The caller logs a failure.
+    /// </summary>
+    public Admission EnqueueOnce(Guid userId, OperationKind kind, string source, Func<OperationContext, Task> run, OperationClaim claim, Guid? operationId = null,
+        RetrySubject? retry = null) {
+        Guid id = operationId ?? Guid.NewGuid();
+        try {
+            if (!store.CreateClaimed(id, userId, kind, source, claim))
+                return new Admission.Duplicate();
+        } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
+            return new Admission.Unavailable(error.Message);
+        }
+        return new Admission.Started(Launch(id, userId, kind, run, retry));
+    }
+
+    private Handle Launch(Guid id, Guid userId, OperationKind kind, Func<OperationContext, Task> run, RetrySubject? retry) {
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
         // Joining the gate's queue here, before returning, keeps one user's operations in the order they were enqueued.
         Task<IDisposable> gate = SyncExecutionGate.Shared.Enter(userId, cancellation.Token);

@@ -22,7 +22,6 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -56,10 +55,22 @@ public sealed class PlaybackListener(
     private readonly IAsyncDelayer _delayer = new Delayer();
     private readonly ProgressLogGate _progressLines = new();
     private readonly ConcurrentDictionary<Task, byte> _settling = new();
+    private readonly ConcurrentDictionary<Guid, Refusal> _refused = new();
+    private int _retrying;
     private bool _started;
 
     /// <summary>How long a stop waits for the item's segments, when they could make it count.</summary>
     internal TimeSpan SegmentWait { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>The wait after the first refusal to record a watch. It doubles each time, so all the tries take about 85 minutes.</summary>
+    internal static readonly TimeSpan RefusalWait = TimeSpan.FromSeconds(10);
+
+    internal const int MaxRefusals = 10;
+
+    /// <summary>The most watches kept waiting for the database.</summary>
+    internal const int MaxRefused = 100;
+
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     /// <summary>Test seam: the tracker clients the pipelines use.</summary>
     internal Func<ApiName, UserConfig, ITrackerClient>? ClientOverride { get; init; }
@@ -82,12 +93,15 @@ public sealed class PlaybackListener(
         }
         _started = false;
         try {
-            await Task.WhenAll(_settling.Keys).WaitAsync(cancellationToken);
+            await Settled().WaitAsync(cancellationToken);
             await watches.Flush().WaitAsync(cancellationToken);
         } catch (OperationCanceledException) {
             _logger.LogDebug("Stopped before every unfinished watch was stored");
         }
     }
+
+    /// <summary>Completes when the stops and refused watches being worked on have been judged or tried.</summary>
+    internal Task Settled() => Task.WhenAll(_settling.Keys);
 
     private void PlaybackStarted(object? sender, PlaybackProgressEventArgs e) {
         if (e.Item != null && _logger.IsEnabled(LogLevel.Debug))
@@ -150,6 +164,7 @@ public sealed class PlaybackListener(
         } catch (Exception exception) {
             _logger.LogDebug(exception, "Could not measure the playback report for {ItemName}", e.Item?.Name);
         }
+        RetryRefused();
     }
 
     /// <summary>Where the watch is and why it counted or not yet: when that changes, and once a minute while it plays.</summary>
@@ -202,21 +217,82 @@ public sealed class PlaybackListener(
     internal static Guid RunId(PlaybackNotificationContext context, Guid userId) =>
         context.UserId == userId && context.OperationId != Guid.Empty ? context.OperationId : Guid.NewGuid();
 
-    /// <summary>Starts the update for a watch that counted, unless the ledger already has it.</summary>
-    private void Start(BaseItem item, Guid userId, PlaybackDecision decision, CompletionTrigger trigger, PlaybackNotificationContext shared, long counted) {
-        PlaybackNotificationContext context = shared with { WatchId = decision.WatchId };
-        Guid operationId = RunId(context, userId);
-        if (!Admit(userId, item, decision.LedgerKey ?? decision.WatchId.ToString("N"), trigger, operationId)) {
-            watches.MarkRecorded(userId, item.Id, decision.WatchId);
+    private void Start(BaseItem item, Guid userId, PlaybackDecision decision, CompletionTrigger trigger, PlaybackNotificationContext shared, long counted) =>
+        Admit(new CountedWatch(item, userId, decision.WatchId, decision.LedgerKey ?? decision.WatchId.ToString("N"), trigger, shared with { WatchId = decision.WatchId }, counted));
+
+    /// <summary>
+    /// Starts the update for a watch that counted, unless the ledger already has it. The ledger decides, so tries that overlap start
+    /// one update. A watch the database refused stays unrecorded and is tried again (<see cref="RetryRefused"/>).
+    /// </summary>
+    private void Admit(CountedWatch watch) {
+        (BaseItem item, Guid userId, Guid watchId, string cycle, CompletionTrigger trigger, PlaybackNotificationContext context, long counted) = watch;
+        var admission = runner.EnqueueOnce(userId, OperationKind.Playback, OperationSources.Describe(item), operation => RunPlayback(item, userId, context, counted, operation),
+            ledger.Once(userId, item.Id, cycle, trigger, watchId: watchId), RunId(context, userId), new RetrySubject(item.Id, OperationKind.Playback));
+        if (admission is OperationRunner.Admission.Unavailable(var error)) {
+            Refuse(watch, error);
             return;
         }
-        var handle = runner.Enqueue(userId, OperationKind.Playback, OperationSources.Describe(item),
-            operation => RunPlayback(item, userId, context, counted, operation), operationId, retry: new RetrySubject(item.Id, OperationKind.Playback));
-        if (handle == null)
-            _logger.LogWarning("Playback update for {ItemName} was not started because AniDoki storage is unavailable", item.Name);
-        else
-            watches.MarkRecorded(userId, item.Id, decision.WatchId);
+        if (admission is OperationRunner.Admission.Duplicate)
+            LogDuplicate(item, trigger);
+        watches.MarkRecorded(userId, item.Id, watchId);
+        if (_refused.TryRemove(watchId, out Refusal? refusal))
+            _logger.LogInformation("Recorded the watch of {ItemName} after AniDoki storage had refused it {Count} times", item.Name, refusal.Count);
     }
+
+    /// <summary>
+    /// Keeps a watch the database refused, in memory only, and says so once. A stored watch is also found at the next start
+    /// (<see cref="CompletionRequeue"/>); one the database never took cannot survive a restart.
+    /// </summary>
+    private void Refuse(CountedWatch watch, string error) {
+        bool kept = _refused.ContainsKey(watch.WatchId);
+        if (!kept && (_refused.Count >= MaxRefused || !watches.AwaitsRecording(watch.UserId, watch.Item.Id, watch.WatchId))) {
+            _logger.LogWarning("Playback update for {ItemName} was not started because AniDoki storage is unavailable: {ErrorMessage}", watch.Item.Name, error);
+            return;
+        }
+        DateTimeOffset now = Clock.GetUtcNow();
+        Refusal refusal = _refused.AddOrUpdate(watch.WatchId, _ => new Refusal(watch, 1, now + RefusalWait),
+            (_, before) => new Refusal(watch, before.Count + 1, now + RefusalWait * (1 << Math.Min(before.Count, MaxRefusals))));
+        if (refusal.Count >= MaxRefusals) {
+            _refused.TryRemove(watch.WatchId, out _);
+            _logger.LogWarning("Gave up starting the playback update for {ItemName} after {Count} tries, because AniDoki storage is unavailable: {ErrorMessage}", watch.Item.Name, refusal.Count, error);
+        } else if (refusal.Count == 1)
+            _logger.LogWarning("Playback update for {ItemName} was not started because AniDoki storage is unavailable, so it is tried again during playback: {ErrorMessage}", watch.Item.Name, error);
+        else
+            _logger.LogDebug("Could not start the playback update for {ItemName} on try {Count}: {ErrorMessage}", watch.Item.Name, refusal.Count, error);
+    }
+
+    /// <summary>
+    /// Tries the refused watches that are due, whichever item's event this is, since the user may have gone on to the next episode.
+    /// On another thread, because a busy database can hold a try up for seconds and playback events must not wait.
+    /// </summary>
+    private void RetryRefused() {
+        if (_refused.IsEmpty)
+            return;
+        DateTimeOffset now = Clock.GetUtcNow();
+        List<CountedWatch> due = [.. _refused.Values.Where(refusal => refusal.DueUtc <= now).Select(refusal => refusal.Watch)];
+        if (due.Count == 0 || Interlocked.Exchange(ref _retrying, 1) == 1)
+            return;
+        Track(Task.Run(() => {
+            try {
+                foreach (CountedWatch watch in due) {
+                    if (watches.AwaitsRecording(watch.UserId, watch.Item.Id, watch.WatchId))
+                        Admit(watch);
+                    else
+                        _refused.TryRemove(watch.WatchId, out _);
+                }
+            } catch (Exception exception) {
+                _logger.LogError(exception, "Could not start a playback update that was waiting for AniDoki storage");
+            } finally {
+                Volatile.Write(ref _retrying, 0);
+            }
+        }));
+    }
+
+    /// <summary>A watch that counted, with what its update needs.</summary>
+    private sealed record CountedWatch(BaseItem Item, Guid UserId, Guid WatchId, string Cycle, CompletionTrigger Trigger, PlaybackNotificationContext Context, long Counted);
+
+    /// <param name="Count">How often the database refused it.</param>
+    private sealed record Refusal(CountedWatch Watch, int Count, DateTimeOffset DueUtc);
 
     private void PlaybackStopped(object? sender, PlaybackStopEventArgs e) {
         try {
@@ -237,6 +313,7 @@ public sealed class PlaybackListener(
         } catch (Exception exception) {
             _logger.LogError(exception, "Could not start the playback update");
         }
+        RetryRefused();
     }
 
     /// <summary>
@@ -310,22 +387,6 @@ public sealed class PlaybackListener(
         return false;
     }
 
-    /// <summary>
-    /// Asks the ledger; false drops a duplicate, such as the stop after the completion percentage was passed. Storage
-    /// errors let it through, and enqueuing then reports them.
-    /// </summary>
-    private bool Admit(Guid userId, BaseItem item, string cycle, CompletionTrigger trigger, Guid operationId) {
-        try {
-            if (ledger.TryRecord(userId, item.Id, cycle, trigger, operationId))
-                return true;
-            LogDuplicate(item, trigger);
-            return false;
-        } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            _logger.LogDebug("Could not check the completion ledger for {ItemName}: {ErrorMessage}", item.Name, error.Message);
-            return true;
-        }
-    }
-
     private void LogDuplicate(BaseItem item, CompletionTrigger trigger) {
         if (trigger == CompletionTrigger.Stop)
             _logger.LogDebug("Dropped a duplicate stop for {ItemName}, because this watch is already recorded", item.Name);
@@ -340,7 +401,8 @@ public sealed class PlaybackListener(
         var collector = new PlaybackOutcomeCollector(operation.Record, OperationKind.Playback);
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, _delayer) {
             WatchState = watchState,
-            ClientOverride = ClientOverride
+            ClientOverride = ClientOverride,
+            TrackerProgress = operation.NoteTracker
         };
         bool finished = false;
         try {

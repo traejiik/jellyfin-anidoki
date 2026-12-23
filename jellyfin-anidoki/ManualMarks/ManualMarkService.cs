@@ -44,7 +44,10 @@ public sealed class ManualMarkService(ManualMarkStore store, IUserManager users,
                 return;
             }
             operation.CancellationToken.ThrowIfCancellationRequested();
-            var updater = new SyncPipeline(library, loggers, context, host, clients, arm, animeList, cache, new Delayer()) { WatchState = new Matching.JellyfinSeasonWatchState(users, data) };
+            var updater = new SyncPipeline(library, loggers, context, host, clients, arm, animeList, cache, new Delayer()) {
+                WatchState = new Matching.JellyfinSeasonWatchState(users, data),
+                TrackerProgress = operation.NoteTracker
+            };
             await updater.Run(item, request.UserId, true, collector, SyncUpdateSource.ConfirmedManual, operation.CancellationToken);
             collector.NoteRetries(operation.SettleRetries());
             discord.Enqueue(SyncOperationSummary.Capture(item, request.UserId, operationId, SyncNotificationTrigger.ConfirmedManual, collector));

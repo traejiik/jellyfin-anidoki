@@ -275,6 +275,17 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         }
     }
 
+    /// <summary>
+    /// Whether the watch counted and its completion is still not in the ledger. False once the user marked the item unwatched, or
+    /// when the watch is no longer in memory.
+    /// </summary>
+    public bool AwaitsRecording(Guid userId, Guid itemId, Guid watchId) {
+        if (!_items.TryGetValue((userId, itemId), out ItemWatches? watches))
+            return false;
+        lock (watches)
+            return watches.NewestFirst.Exists(watch => watch.Id == watchId && watch is { Finished: true, Recorded: false });
+    }
+
     /// <summary>The user marked the item unwatched: what they had seen of it is forgotten, except by a player that is playing it now.</summary>
     public void ForgetUnfinished(Guid userId, Guid itemId) {
         var change = new CheckpointChange.ForgetUnfinished(userId, itemId);
@@ -286,6 +297,11 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         lock (watches) {
             watches.NewestFirst.RemoveAll(watch => !watch.Finished && !watch.IsPlaying(now));
             checkpoints.Add(change);
+            // One that counted but could not be recorded yet must not update the trackers after this.
+            foreach (Watch watch in watches.NewestFirst.Where(watch => watch is { Finished: true, Recorded: false })) {
+                watch.Recorded = true;
+                Save(watches, watch, now);
+            }
             foreach (Watch watch in watches.NewestFirst.Where(watch => watch is { Finished: false, Covered: not null }))
                 Save(watches, watch, now);
         }

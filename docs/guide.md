@@ -87,7 +87,11 @@ Administrators set a **Default completion percentage** under **Sync Behaviour** 
 
 ### Retries, history and attention
 
-When a tracker is busy or unreachable, AniDōki tries the update again 2 minutes, 10 minutes, 1 hour and 6 hours later, and stops after the fourth try. A restart in the middle of an update runs it again once Jellyfin is back.
+When a tracker is busy or unreachable, AniDōki tries the update again 2 minutes, 10 minutes, 1 hour and 6 hours later, and stops after the fourth try. A restart in the middle of an update runs it again once Jellyfin is back, for the trackers that were not done yet; an update that restarts keep cutting off is run again three times at most.
+
+If AniDōki's own database is busy when you finish an episode, the update is tried again as you go on watching, or at the next restart. The log says so, and says when it gives up.
+
+A rewatch is never counted twice on a guess. When AniDōki cannot tell whether a tracker already counted one, because the connection failed or Jellyfin stopped at that moment, your Sync History shows it as skipped with "This rewatch may already be counted", and you can check the count on the tracker.
 
 A settings page left open while AniDōki was updated cannot save: it says "AniDōki was updated. Reload this page to see the new settings.", so an old page never resets a setting it does not know. Reload the browser tab, then save again.
 

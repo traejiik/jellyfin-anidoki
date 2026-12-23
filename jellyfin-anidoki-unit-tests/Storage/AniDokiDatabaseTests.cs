@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
@@ -335,6 +336,37 @@ public class AniDokiDatabaseTests {
         Assert.That(reader.Read(), Is.True);
         Assert.That(reader.GetInt32(0), Is.EqualTo(1));
         Assert.That(reader.IsDBNull(1), Is.True);
+    }
+
+    /// <summary>Upgrading must not run old updates again, except the one the upgrade itself cut off.</summary>
+    [Test]
+    public void VersionElevenDatabaseTreatsItsReplayedUpdatesAndCountedWatchesAsDone() {
+        string path = Path.Combine(_directory, "anidoki.db");
+        CreateAtVersion(path, 11);
+        using (var connection = Connect(path))
+            Execute(connection, """
+                INSERT INTO operations (id, user_id, kind, state, source, created_utc, started_utc) VALUES
+                    ('replayed', 'u', 'Playback', 'Interrupted', 'x', 'now', 'now'), ('cut-off', 'u', 'Playback', 'Interrupted', 'x', 'now', 'now'), ('waiting', 'u', 'Playback', 'Queued', 'x', 'now', NULL);
+                INSERT INTO watch_completions (id, user_id, item_id, cycle_key, trigger, completed_utc, operation_id, requeued) VALUES
+                    ('a', 'u', 'i', '1', 'Stop', 'now', 'replayed', 1), ('b', 'u', 'i', '2', 'Stop', 'now', 'cut-off', 0), ('c', 'u', 'i', '3', 'Stop', 'now', 'waiting', 0);
+                INSERT INTO watch_checkpoints (id, user_id, item_id, player, source, position_ticks, coverage, last_played_utc, state, revision) VALUES
+                    ('w', 'u', 'i', '', '', 0, '{}', 'now', 'Finished', 1), ('p', 'u', 'i', '', '', 0, '{}', 'now', 'Partial', 1)
+                """);
+
+        var database = new AniDokiDatabase(path);
+
+        Assert.That(database.IsAvailable, Is.True, database.Failure);
+        using var open = database.Open();
+        using var command = open.CreateCommand();
+        command.CommandText = """
+            SELECT (SELECT group_concat(id || requeued || (trackers IS NOT NULL), ' ') FROM (SELECT * FROM watch_completions ORDER BY id)),
+                (SELECT group_concat(id || state, ' ') FROM (SELECT * FROM watch_checkpoints ORDER BY id)), (SELECT MAX(min_reader) FROM schema_compat)
+            """;
+        using var reader = command.ExecuteReader();
+        Assert.That(reader.Read(), Is.True);
+        Assert.That(reader.GetString(0), Is.EqualTo($"a{CompletionLedger.MaxReplays}0 b01 c00"), "only the update that had started may have reached a tracker");
+        Assert.That(reader.GetString(1), Is.EqualTo("pPartial wClosed"));
+        Assert.That(reader.GetInt32(2), Is.EqualTo(4), "only columns were added, so 2.5.0 can still use the database after a downgrade");
     }
 
     [Test]
