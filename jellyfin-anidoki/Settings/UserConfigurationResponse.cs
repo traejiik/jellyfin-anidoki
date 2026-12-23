@@ -15,7 +15,6 @@ public sealed class UserConfigurationResponse {
         ShowAttentionNotifications = config?.ShowAttentionNotifications ?? true;
         TrackerThresholdPercent = config?.TrackerThresholdPercent;
         SeekProtection = config?.SeekProtection;
-        CustomSkipPercent = config?.CustomSkipPercent;
         RecogniseSegments = config?.RecogniseSegments;
         DefaultTracker = config?.DefaultTracker;
         ConnectedProviders = config?.UserApiAuth?
@@ -30,7 +29,6 @@ public sealed class UserConfigurationResponse {
     public bool ShowAttentionNotifications { get; }
     public int? TrackerThresholdPercent { get; }
     public SeekProtection? SeekProtection { get; }
-    public int? CustomSkipPercent { get; }
     public bool? RecogniseSegments { get; }
     public ApiName? DefaultTracker { get; }
     public ApiName[] ConnectedProviders { get; }

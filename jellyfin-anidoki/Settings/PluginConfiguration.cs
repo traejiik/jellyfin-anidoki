@@ -79,9 +79,6 @@ public class PluginConfiguration : BasePluginConfiguration {
     /// <summary>How much skipping a watch may hold and still count, for users who have not chosen their own. A configuration saved before 3.0.0 has the default too.</summary>
     public SeekProtection DefaultSeekProtection { get; set; } = SeekProtection.Balanced;
 
-    /// <summary>The share of the runtime that may be skipped under <see cref="SeekProtection.Custom"/>, 0 to <see cref="SeekPolicy.MaxCustomPercent"/>.</summary>
-    public int DefaultCustomSkipPercent { get; set; } = SeekPolicy.DefaultCustomPercent;
-
     /// <summary>Whether skipping an opening, ending or other media segment costs none of the allowance, for users who have not chosen.</summary>
     public bool DefaultRecogniseSegments { get; set; } = true;
 

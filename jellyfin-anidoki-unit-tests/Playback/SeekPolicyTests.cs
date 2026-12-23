@@ -17,27 +17,9 @@ public class SeekPolicyTests {
         Assert.That(SeekPolicy.For(protection).Allowance(Runtime), Is.EqualTo(TimeSpan.FromSeconds(seconds).Ticks));
     }
 
-    [TestCase(0, 0)]
-    [TestCase(25, 360)]
-    [TestCase(50, 720)]
-    public void ACustomShareIsUsedAsGiven(int percent, int seconds) {
-        Assert.That(SeekPolicy.For(SeekProtection.Custom, percent).Allowance(Runtime), Is.EqualTo(TimeSpan.FromSeconds(seconds).Ticks));
-    }
-
-    [TestCase(-1, false)]
-    [TestCase(0, true)]
-    [TestCase(50, true)]
-    [TestCase(51, false)]
-    public void ACustomShareIsFromNothingToHalf(int percent, bool valid) {
-        Assert.That(SeekPolicy.IsValidCustom(percent), Is.EqualTo(valid));
-    }
-
-    [TestCase(SeekProtection.Custom, null)]
-    [TestCase(SeekProtection.Custom, 51)]
-    [TestCase(SeekProtection.Custom, -1)]
-    [TestCase((SeekProtection)99, null)]
-    public void AChoiceThatIsNotValidGivesTheDefaultAndKeepsRecognition(SeekProtection protection, int? percent) {
-        Assert.That(SeekPolicy.For(protection, percent, false), Is.EqualTo(SeekPolicy.For(SeekProtection.Balanced, null, false)));
+    [Test]
+    public void AChoiceThatIsNotValidGivesTheDefaultAndKeepsRecognition() {
+        Assert.That(SeekPolicy.For((SeekProtection)99, false), Is.EqualTo(SeekPolicy.For(SeekProtection.Balanced, false)));
     }
 
     [Test]
@@ -48,7 +30,7 @@ public class SeekPolicyTests {
 
     [Test]
     public void OffHasNoUseForSegments() {
-        Assert.That(SeekPolicy.For(SeekProtection.Off, null, true).RecogniseSegments, Is.False);
+        Assert.That(SeekPolicy.For(SeekProtection.Off).RecogniseSegments, Is.False);
     }
 
     [Test]
@@ -59,12 +41,11 @@ public class SeekPolicyTests {
 
     [Test]
     public void EachSettingIsTheUsersOwnOrTheAdminsDefault() {
-        var defaults = new PluginConfiguration { DefaultSeekProtection = SeekProtection.Custom, DefaultCustomSkipPercent = 30, DefaultRecogniseSegments = false };
+        var defaults = new PluginConfiguration { DefaultSeekProtection = SeekProtection.Relaxed, DefaultRecogniseSegments = false };
 
-        Assert.That(SeekPolicy.Resolve(new UserConfig(), defaults), Is.EqualTo(SeekPolicy.For(SeekProtection.Custom, 30, false)));
-        Assert.That(SeekPolicy.Resolve(new UserConfig { SeekProtection = SeekProtection.Strict }, defaults), Is.EqualTo(SeekPolicy.For(SeekProtection.Strict, null, false)));
-        Assert.That(SeekPolicy.Resolve(new UserConfig { CustomSkipPercent = 0 }, defaults), Is.EqualTo(SeekPolicy.For(SeekProtection.Custom, 0, false)));
-        Assert.That(SeekPolicy.Resolve(new UserConfig { RecogniseSegments = true }, defaults), Is.EqualTo(SeekPolicy.For(SeekProtection.Custom, 30, true)));
+        Assert.That(SeekPolicy.Resolve(new UserConfig(), defaults), Is.EqualTo(SeekPolicy.For(SeekProtection.Relaxed, false)));
+        Assert.That(SeekPolicy.Resolve(new UserConfig { SeekProtection = SeekProtection.Strict }, defaults), Is.EqualTo(SeekPolicy.For(SeekProtection.Strict, false)));
+        Assert.That(SeekPolicy.Resolve(new UserConfig { RecogniseSegments = true }, defaults), Is.EqualTo(SeekPolicy.For(SeekProtection.Relaxed)));
     }
 
     /// <summary>A user who switched recognition off keeps it off; one who never chose follows the admin.</summary>
@@ -79,12 +60,10 @@ public class SeekPolicyTests {
     /// <summary>Someone edited the file by hand. The next valid value applies.</summary>
     [Test]
     public void AStoredValueThatIsNotValidCountsAsNoChoice() {
-        var admin = new PluginConfiguration { DefaultSeekProtection = SeekProtection.Relaxed, DefaultCustomSkipPercent = 30 };
-        var broken = new PluginConfiguration { DefaultSeekProtection = (SeekProtection)99, DefaultCustomSkipPercent = 51 };
+        var admin = new PluginConfiguration { DefaultSeekProtection = SeekProtection.Relaxed };
+        var broken = new PluginConfiguration { DefaultSeekProtection = (SeekProtection)99 };
 
         Assert.That(SeekPolicy.Resolve(new UserConfig { SeekProtection = (SeekProtection)99 }, admin).Protection, Is.EqualTo(SeekProtection.Relaxed));
-        Assert.That(SeekPolicy.Resolve(new UserConfig { SeekProtection = SeekProtection.Custom, CustomSkipPercent = 51 }, admin).AllowancePercent, Is.EqualTo(30));
         Assert.That(SeekPolicy.Resolve(new UserConfig(), broken), Is.EqualTo(SeekPolicy.Default));
-        Assert.That(SeekPolicy.Resolve(new UserConfig { SeekProtection = SeekProtection.Custom }, broken).AllowancePercent, Is.EqualTo(20));
     }
 }

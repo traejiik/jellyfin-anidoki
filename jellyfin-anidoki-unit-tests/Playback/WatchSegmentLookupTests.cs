@@ -259,7 +259,7 @@ public class WatchSegmentLookupTests {
     [TestCase(SeekProtection.Off, true)]
     [TestCase(SeekProtection.Balanced, false)]
     public async Task NothingIsAskedWhenMarkersAreNotUsed(SeekProtection protection, bool recognise) {
-        Use(SeekPolicy.For(protection, null, recognise));
+        Use(SeekPolicy.For(protection, recognise));
 
         See(PlaybackEventKind.Start, 0);
         PlaybackDecision decision = See(PlaybackEventKind.Progress, 200);

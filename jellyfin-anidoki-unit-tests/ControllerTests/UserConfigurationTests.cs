@@ -291,19 +291,19 @@ public partial class UserConfigurationTests {
         Assert.That((_requesterConfig.TrackerThresholdPercent, _requesterConfig.AddUnlistedAnime), Is.EqualTo((95, true)));
     }
 
-    [TestCase(SeekProtection.Off, null, false)]
-    [TestCase(SeekProtection.Custom, 0, true)]
-    [TestCase(SeekProtection.Custom, 50, null)]
-    [TestCase(null, null, null)]
-    public void SeekSettingsAreSavedAndReadBack(SeekProtection? protection, int? percent, bool? recognise) {
-        (_requesterConfig.SeekProtection, _requesterConfig.CustomSkipPercent, _requesterConfig.RecogniseSegments) = (SeekProtection.Strict, 5, true);
+    [TestCase(SeekProtection.Off, false)]
+    [TestCase(SeekProtection.Strict, null)]
+    [TestCase(null, true)]
+    [TestCase(null, null)]
+    public void SeekSettingsAreSavedAndReadBack(SeekProtection? protection, bool? recognise) {
+        (_requesterConfig.SeekProtection, _requesterConfig.RecogniseSegments) = (SeekProtection.Balanced, true);
         _targetConfig.SeekProtection = SeekProtection.Relaxed;
 
-        var result = (OkObjectResult)_settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = protection, CustomSkipPercent = percent, RecogniseSegments = recognise });
+        var result = (OkObjectResult)_settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = protection, RecogniseSegments = recognise });
 
         var response = (UserConfigurationResponse)result.Value!;
-        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.CustomSkipPercent, _requesterConfig.RecogniseSegments), Is.EqualTo((protection, percent, recognise)));
-        Assert.That((response.SeekProtection, response.CustomSkipPercent, response.RecogniseSegments), Is.EqualTo((protection, percent, recognise)));
+        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.RecogniseSegments), Is.EqualTo((protection, recognise)));
+        Assert.That((response.SeekProtection, response.RecogniseSegments), Is.EqualTo((protection, recognise)));
         Assert.That(_targetConfig.SeekProtection, Is.EqualTo(SeekProtection.Relaxed));
     }
 
@@ -311,32 +311,29 @@ public partial class UserConfigurationTests {
     public void AUsersFirstSaveKeepsTheirSeekSettings() {
         _plugin.Configuration.UserConfig = [];
 
-        _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = SeekProtection.Custom, CustomSkipPercent = 15, RecogniseSegments = false });
+        _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = SeekProtection.Strict, RecogniseSegments = false });
 
         UserConfig saved = _plugin.Configuration.UserConfig!.Single();
-        Assert.That((saved.SeekProtection, saved.CustomSkipPercent, saved.RecogniseSegments), Is.EqualTo((SeekProtection.Custom, 15, false)));
+        Assert.That((saved.SeekProtection, saved.RecogniseSegments), Is.EqualTo((SeekProtection.Strict, false)));
     }
 
-    [TestCase((SeekProtection)99, null)]
-    [TestCase(SeekProtection.Custom, 51)]
-    [TestCase(SeekProtection.Custom, -1)]
-    [TestCase(SeekProtection.Balanced, 51)]
-    public void SeekSettingsThatAreNotValidAreRefused(SeekProtection protection, int? percent) {
-        var result = _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = protection, CustomSkipPercent = percent, AddUnlistedAnime = true });
+    [Test]
+    public void ASeekProtectionThatIsNotValidIsRefused() {
+        var result = _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = (SeekProtection)99, AddUnlistedAnime = true });
 
         Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
-        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.CustomSkipPercent, _requesterConfig.AddUnlistedAnime), Is.EqualTo(((SeekProtection?)null, (int?)null, false)));
+        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.AddUnlistedAnime), Is.EqualTo(((SeekProtection?)null, false)));
     }
 
     [Test]
     public void ThePageIsToldWhichSeekDefaultsApply() {
-        (_plugin.Configuration.DefaultSeekProtection, _plugin.Configuration.DefaultCustomSkipPercent, _plugin.Configuration.DefaultRecogniseSegments) = (SeekProtection.Off, 35, false);
+        (_plugin.Configuration.DefaultSeekProtection, _plugin.Configuration.DefaultRecogniseSegments) = (SeekProtection.Off, false);
         var parameters = (Parameters)_settings.GetFrontendParametersUser(null);
-        Assert.That((parameters.defaultSeekProtection, parameters.defaultCustomSkipPercent, parameters.defaultRecogniseSegments), Is.EqualTo((SeekProtection.Off, 35, false)));
+        Assert.That((parameters.defaultSeekProtection, parameters.defaultRecogniseSegments), Is.EqualTo((SeekProtection.Off, false)));
 
-        (_plugin.Configuration.DefaultSeekProtection, _plugin.Configuration.DefaultCustomSkipPercent) = ((SeekProtection)99, 51);
+        _plugin.Configuration.DefaultSeekProtection = (SeekProtection)99;
         parameters = (Parameters)_settings.GetFrontendParametersUser(null);
-        Assert.That((parameters.defaultSeekProtection, parameters.defaultCustomSkipPercent), Is.EqualTo((SeekProtection.Balanced, 20)));
+        Assert.That(parameters.defaultSeekProtection, Is.EqualTo(SeekProtection.Balanced));
     }
 
     [TestCase(ApiName.Mal)]

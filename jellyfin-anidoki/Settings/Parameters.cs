@@ -16,9 +16,8 @@ public class Parameters {
     /// <summary>The admin's default completion percentage as it applies on this server, or null for player exit.</summary>
     public int? defaultThresholdPercent { get; set; }
 
-    /// <summary>The admin's default seek protection, custom allowance and segment recognition, as they apply to a user without their own.</summary>
+    /// <summary>The admin's default seek protection and segment recognition, as they apply to a user without their own.</summary>
     public SeekProtection defaultSeekProtection { get; set; }
-    public int defaultCustomSkipPercent { get; set; }
     public bool defaultRecogniseSegments { get; set; }
 
     /// <summary>Phase 8 D8: whether users set up their own notifications; false while the admin manages them.</summary>

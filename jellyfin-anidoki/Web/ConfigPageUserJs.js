@@ -148,11 +148,11 @@ export default function (view, host = view) {
         if (cache.busy) find('#thresholdSetting select').disabled = true;
     }
     function renderSeekSettings(signal) {
-        const { defaultSeekProtection, defaultCustomSkipPercent, defaultRecogniseSegments } = cache.parameters ?? {};
+        const { defaultSeekProtection, defaultRecogniseSegments } = cache.parameters ?? {};
         find('#seekSettings').replaceChildren(...common.seekSettings({ signal,
-            value: { protection: cache.draft.SeekProtection, percent: cache.draft.CustomSkipPercent, recognise: cache.draft.RecogniseSegments },
-            defaults: { protection: defaultSeekProtection ?? 'Balanced', percent: defaultCustomSkipPercent ?? 20, recognise: defaultRecogniseSegments ?? true },
-            onChange: next => { Object.assign(cache.draft, { SeekProtection: next.protection, CustomSkipPercent: next.percent, RecogniseSegments: next.recognise }); updateDirty(); } }));
+            value: { protection: cache.draft.SeekProtection, recognise: cache.draft.RecogniseSegments },
+            defaults: { protection: defaultSeekProtection ?? 'Balanced', recognise: defaultRecogniseSegments ?? true },
+            onChange: next => { Object.assign(cache.draft, { SeekProtection: next.protection, RecogniseSegments: next.recognise }); updateDirty(); } }));
         if (cache.busy) find('#seekSettings').querySelectorAll('input, select').forEach(node => node.disabled = true);
     }
     function renderAccounts(signal) {

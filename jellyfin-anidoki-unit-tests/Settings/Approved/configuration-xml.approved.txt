@@ -10,7 +10,6 @@
       <ShowAttentionNotifications>true</ShowAttentionNotifications>
       <TrackerThresholdPercent xsi:nil="true" />
       <SeekProtection>Off</SeekProtection>
-      <CustomSkipPercent>0</CustomSkipPercent>
       <RecogniseSegments>false</RecogniseSegments>
       <DefaultTracker xsi:nil="true" />
       <UserId>11111111-1111-1111-1111-111111111111</UserId>
@@ -47,7 +46,6 @@
       <ShowAttentionNotifications>true</ShowAttentionNotifications>
       <TrackerThresholdPercent xsi:nil="true" />
       <SeekProtection xsi:nil="true" />
-      <CustomSkipPercent xsi:nil="true" />
       <RecogniseSegments xsi:nil="true" />
       <DefaultTracker xsi:nil="true" />
       <UserId>33333333-3333-3333-3333-333333333333</UserId>
@@ -82,8 +80,7 @@
   <simklUpdateAllHonoured>false</simklUpdateAllHonoured>
   <applySavedMatches>false</applySavedMatches>
   <DefaultTrackerThresholdPercent>70</DefaultTrackerThresholdPercent>
-  <DefaultSeekProtection>Custom</DefaultSeekProtection>
-  <DefaultCustomSkipPercent>35</DefaultCustomSkipPercent>
+  <DefaultSeekProtection>Relaxed</DefaultSeekProtection>
   <DefaultRecogniseSegments>false</DefaultRecogniseSegments>
   <SettingsVersion>1</SettingsVersion>
   <ToastSeconds>5</ToastSeconds>
@@ -109,7 +106,6 @@
       <ShowAttentionNotifications>true</ShowAttentionNotifications>
       <TrackerThresholdPercent xsi:nil="true" />
       <SeekProtection>Off</SeekProtection>
-      <CustomSkipPercent>0</CustomSkipPercent>
       <RecogniseSegments>false</RecogniseSegments>
       <DefaultTracker xsi:nil="true" />
       <UserId>11111111-1111-1111-1111-111111111111</UserId>
@@ -146,7 +142,6 @@
       <ShowAttentionNotifications>true</ShowAttentionNotifications>
       <TrackerThresholdPercent xsi:nil="true" />
       <SeekProtection xsi:nil="true" />
-      <CustomSkipPercent xsi:nil="true" />
       <RecogniseSegments xsi:nil="true" />
       <DefaultTracker xsi:nil="true" />
       <UserId>33333333-3333-3333-3333-333333333333</UserId>
@@ -182,8 +177,7 @@
   <simklUpdateAllHonoured>false</simklUpdateAllHonoured>
   <applySavedMatches>false</applySavedMatches>
   <DefaultTrackerThresholdPercent>70</DefaultTrackerThresholdPercent>
-  <DefaultSeekProtection>Custom</DefaultSeekProtection>
-  <DefaultCustomSkipPercent>35</DefaultCustomSkipPercent>
+  <DefaultSeekProtection>Relaxed</DefaultSeekProtection>
   <DefaultRecogniseSegments>false</DefaultRecogniseSegments>
   <SettingsVersion>1</SettingsVersion>
   <ToastSeconds>5</ToastSeconds>
@@ -209,7 +203,6 @@
   <applySavedMatches>true</applySavedMatches>
   <DefaultTrackerThresholdPercent xsi:nil="true" />
   <DefaultSeekProtection>Balanced</DefaultSeekProtection>
-  <DefaultCustomSkipPercent>20</DefaultCustomSkipPercent>
   <DefaultRecogniseSegments>true</DefaultRecogniseSegments>
   <SettingsVersion>0</SettingsVersion>
   <ToastSeconds>5</ToastSeconds>
@@ -233,7 +226,6 @@
   <applySavedMatches>true</applySavedMatches>
   <DefaultTrackerThresholdPercent xsi:nil="true" />
   <DefaultSeekProtection>Balanced</DefaultSeekProtection>
-  <DefaultCustomSkipPercent>20</DefaultCustomSkipPercent>
   <DefaultRecogniseSegments>true</DefaultRecogniseSegments>
   <SettingsVersion>0</SettingsVersion>
   <ToastSeconds>5</ToastSeconds>

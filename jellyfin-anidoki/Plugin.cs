@@ -163,11 +163,10 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
     }
 
     private void RefuseInvalidSeekSettings(PluginConfiguration incoming) {
-        string? problem = SeekPolicy.Problem(incoming.DefaultSeekProtection, incoming.DefaultCustomSkipPercent,
-            Configuration.DefaultSeekProtection, Configuration.DefaultCustomSkipPercent);
+        string? problem = SeekPolicy.Problem(incoming.DefaultSeekProtection, Configuration.DefaultSeekProtection);
         foreach (UserConfig user in incoming.UserConfig ?? []) {
             UserConfig? stored = Configuration.UserConfig?.FirstOrDefault(config => config.UserId == user.UserId);
-            problem ??= SeekPolicy.Problem(user.SeekProtection, user.CustomSkipPercent, stored?.SeekProtection, stored?.CustomSkipPercent);
+            problem ??= SeekPolicy.Problem(user.SeekProtection, stored?.SeekProtection);
         }
         if (problem != null)
             throw new ArgumentException(problem, nameof(incoming));

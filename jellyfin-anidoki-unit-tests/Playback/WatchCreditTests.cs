@@ -19,6 +19,9 @@ public class WatchCreditTests {
     private static readonly SeekPolicy Balanced = SeekPolicy.For(SeekProtection.Balanced);
     private static readonly SeekPolicy Strict = SeekPolicy.For(SeekProtection.Strict);
 
+    /// <summary>Another share of the runtime than the choices offer, to test the arithmetic at its ends.</summary>
+    private static SeekPolicy Allowing(int percent) => Strict with { AllowancePercent = percent };
+
     private static long Seconds(double seconds) => TimeSpan.FromSeconds(seconds).Ticks;
 
     private static TickRanges Marks(params (long Start, long End)[] marks) =>
@@ -31,18 +34,18 @@ public class WatchCreditTests {
         Seconds(1152), false, DateTimeOffset.UnixEpoch, 100, false, 0, true);
 
     private static IEnumerable<TestCaseData> Modes() {
-        yield return new TestCaseData(SeekProtection.Off, null, 1152);
-        yield return new TestCaseData(SeekProtection.Relaxed, null, 1152);
-        yield return new TestCaseData(SeekProtection.Balanced, null, 1152);
-        yield return new TestCaseData(SeekProtection.Strict, null, 1056);
-        yield return new TestCaseData(SeekProtection.Custom, 0, 912);
-        yield return new TestCaseData(SeekProtection.Custom, 15, 1128);
-        yield return new TestCaseData(SeekProtection.Custom, 50, 1152);
+        yield return new TestCaseData(Off, 1152);
+        yield return new TestCaseData(Relaxed, 1152);
+        yield return new TestCaseData(Balanced, 1152);
+        yield return new TestCaseData(Strict, 1056);
+        yield return new TestCaseData(Allowing(0), 912);
+        yield return new TestCaseData(Allowing(15), 1128);
+        yield return new TestCaseData(Allowing(50), 1152);
     }
 
     [TestCaseSource(nameof(Modes))]
-    public void TheWorkedExampleIsCreditedByMode(SeekProtection protection, int? custom, int expected) {
-        var rules = Rules(SeekPolicy.For(protection, custom), (0, 30), (60, 150), (1320, 1410));
+    public void TheWorkedExampleIsCreditedByMode(SeekPolicy policy, int expected) {
+        var rules = Rules(policy, (0, 30), (60, 150), (1320, 1410));
 
         Assert.That(WatchEvaluator.Credited(WorkedExample(), Seconds(Episode), rules), Is.EqualTo(Seconds(expected)));
     }
@@ -55,7 +58,7 @@ public class WatchCreditTests {
 
     [Test]
     public void WithRecognitionOffEverySkipSharesTheAllowance() {
-        var rules = Rules(SeekPolicy.For(SeekProtection.Balanced, null, false), (0, 30), (60, 150));
+        var rules = Rules(SeekPolicy.For(SeekProtection.Balanced, false), (0, 30), (60, 150));
 
         Assert.That(WatchEvaluator.Credited(WorkedExample(), Seconds(Episode), rules), Is.EqualTo(Seconds(792 + 288)));
     }
@@ -75,7 +78,7 @@ public class WatchCreditTests {
         WatchState state = WatchEvaluator.Begin(new WatchReport(0, false, at), 0);
 
         var (_, crossed) = WatchEvaluator.Report(state, new WatchReport(required + ticks, false, at.AddSeconds(Episode)), Seconds(Episode), percent,
-            Rules(SeekPolicy.For(protection, 0)));
+            Rules(SeekPolicy.For(protection) with { AllowancePercent = 0 }));
 
         Assert.That(crossed, Is.EqualTo(ticks >= 0));
     }
@@ -100,7 +103,7 @@ public class WatchCreditTests {
 
     [Test]
     public void ARecapAndAnOpeningAreEachRecognised() {
-        var timeline = new Timeline(Episode, Rules(SeekPolicy.For(SeekProtection.Custom, 0), (0, 30), (60, 150))).Start(0).Seek(30).Play(60).Seek(150).Play(400);
+        var timeline = new Timeline(Episode, Rules(Allowing(0), (0, 30), (60, 150))).Start(0).Seek(30).Play(60).Seek(150).Play(400);
 
         Assert.That(timeline.Credited, Is.EqualTo(Seconds(400)));
     }
@@ -117,7 +120,7 @@ public class WatchCreditTests {
 
     [Test]
     public void APostCreditsSceneAfterASkippedEndingIsWatched() {
-        var timeline = new Timeline(Episode, Rules(SeekPolicy.For(SeekProtection.Custom, 0), (1300, 1390))).Start(0).Play(1300).Seek(1390).Play(1440);
+        var timeline = new Timeline(Episode, Rules(Allowing(0), (1300, 1390))).Start(0).Play(1300).Seek(1390).Play(1440);
 
         Assert.That(timeline.Credited, Is.EqualTo(Seconds(1440)));
     }
@@ -135,7 +138,7 @@ public class WatchCreditTests {
 
     [Test]
     public void ASeekStraightToTheCreditsCountsOnlyWithProtectionOff([Values] SeekProtection protection) {
-        var timeline = new Timeline(Episode, Rules(SeekPolicy.For(protection, 50), (60, 150), (1320, 1410)), 80).Start(0).Play(20).Seek(1330).Play(1360);
+        var timeline = new Timeline(Episode, Rules(SeekPolicy.For(protection), (60, 150), (1320, 1410)), 80).Start(0).Play(20).Seek(1330).Play(1360);
 
         Assert.That(timeline.CrossedAt, protection == SeekProtection.Off ? Is.EqualTo(1330) : Is.Null);
     }
@@ -144,7 +147,7 @@ public class WatchCreditTests {
     [TestCase(1440)]
     [TestCase(400)]
     public void SkipsAloneNeverCount(long runtime) {
-        var rules = Rules(SeekPolicy.For(SeekProtection.Custom, 50), (0, runtime / 2), (runtime / 2, runtime));
+        var rules = Rules(Allowing(50), (0, runtime / 2), (runtime / 2, runtime));
         var timeline = new Timeline(runtime, rules, 60).Start(0).Seek(runtime - 20).Pause(600);
 
         Assert.That(timeline.CrossedAt, Is.Null);
@@ -182,7 +185,7 @@ public class WatchCreditTests {
 
     [Test]
     public void SkippingBackToWhereYouWereCostsNothing() {
-        var timeline = new Timeline(Episode, Rules(SeekPolicy.For(SeekProtection.Custom, 0))).Start(0).Play(800).Seek(10).Play(20).Seek(800).Play(900);
+        var timeline = new Timeline(Episode, Rules(Allowing(0))).Start(0).Play(800).Seek(10).Play(20).Seek(800).Play(900);
 
         Assert.That(timeline.Credited, Is.EqualTo(Seconds(900)));
         Assert.That(timeline.Unmarked, Is.Zero);
@@ -210,9 +213,9 @@ public class WatchCreditTests {
     [TestCase(1.5)]
     [TestCase(2)]
     public void EverySpeedIsCreditedForWhatItShowed(double speed) {
-        Assert.That(new Timeline(Episode, Rules(SeekPolicy.For(SeekProtection.Custom, 0))).Start(0).Play(600, speed).Credited, Is.EqualTo(Seconds(600)));
+        Assert.That(new Timeline(Episode, Rules(Allowing(0))).Start(0).Play(600, speed).Credited, Is.EqualTo(Seconds(600)));
         // Between a slow client's reports Jellyfin's estimate runs up to 5 s ahead of the player.
-        Assert.That(new Timeline(Episode, Rules(SeekPolicy.For(SeekProtection.Custom, 0))).Start(0).PlayWithServerTicks(600, speed).Credited,
+        Assert.That(new Timeline(Episode, Rules(Allowing(0))).Start(0).PlayWithServerTicks(600, speed).Credited,
             Is.InRange(Seconds(600), Seconds(605)));
     }
 
@@ -252,10 +255,10 @@ public class WatchCreditTests {
 
     [Test]
     public void ALateMarkerIsCreditedOnceKnown() {
-        var timeline = new Timeline(Episode, Rules(SeekPolicy.For(SeekProtection.Custom, 0))).Start(0).Play(60).Seek(150).Play(200);
+        var timeline = new Timeline(Episode, Rules(Allowing(0))).Start(0).Play(60).Seek(150).Play(200);
         long before = timeline.Credited;
 
-        timeline.Know(Rules(SeekPolicy.For(SeekProtection.Custom, 0), (60, 150)));
+        timeline.Know(Rules(Allowing(0), (60, 150)));
 
         Assert.That(before, Is.LessThan(Seconds(200)));
         Assert.That(timeline.Credited, Is.EqualTo(Seconds(200)));

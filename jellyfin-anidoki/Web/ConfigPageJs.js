@@ -191,7 +191,7 @@ export default function (view) {
         renderProviders(signal); renderAnimeLibraries(signal); renderDefaultThreshold(signal); renderDefaultSeekSettings(signal); renderMessageTimings(signal); renderUsers(signal); if (selectedUser) renderUser(signal);
         updateDirty(); schedulePreview(signal);
     }
-    // The admin's default completion percentage; a change shows straight away as "(default)" in the open user's choices.
+    // The admin's default completion percentage; a change shows straight away as "(Default)" in the open user's choices.
     function renderDefaultThreshold(signal) {
         const maxResumePct = parameters?.maxResumePct ?? 90;
         find('#defaultThreshold').replaceChildren(common.thresholdSetting({ server: true, value: draft.DefaultTrackerThresholdPercent ?? null, maxResumePct,
@@ -199,11 +199,11 @@ export default function (view) {
             onChange: percent => { draft.DefaultTrackerThresholdPercent = percent; updateDirty(); if (selectedUser) renderUser(signal); } }));
     }
     // The defaults for skipped parts; a change shows straight away in the open user's choices, like the percentage's.
-    const seekDefaults = () => ({ protection: draft.DefaultSeekProtection ?? 'Balanced', percent: draft.DefaultCustomSkipPercent ?? 20, recognise: draft.DefaultRecogniseSegments ?? true });
+    const seekDefaults = () => ({ protection: draft.DefaultSeekProtection ?? 'Balanced', recognise: draft.DefaultRecogniseSegments ?? true });
     function renderDefaultSeekSettings(signal) {
         find('#defaultSeekSettings').replaceChildren(...common.seekSettings({ server: true, value: seekDefaults(), signal,
             onChange: next => {
-                Object.assign(draft, { DefaultSeekProtection: next.protection, DefaultCustomSkipPercent: next.percent, DefaultRecogniseSegments: next.recognise });
+                Object.assign(draft, { DefaultSeekProtection: next.protection, DefaultRecogniseSegments: next.recognise });
                 updateDirty(); if (selectedUser) renderUser(signal);
             } }));
     }
@@ -222,7 +222,7 @@ export default function (view) {
             select.id = `doki-${field}`; select.setAttribute('aria-labelledby', heading.id); select.setAttribute('aria-describedby', note.id);
             const choices = [3, 4, 5, 6, 8, 10, 15, 20, 30];
             select.append(...choices.map(seconds => {
-                const option = common.element('option', '', `${seconds} seconds${seconds === fallback ? ' (default)' : ''}`);
+                const option = common.element('option', '', `${seconds} seconds${seconds === fallback ? ' (Default)' : ''}`);
                 option.value = String(seconds);
                 return option;
             }));
@@ -492,8 +492,8 @@ export default function (view) {
             onChange: percent => { prefs.TrackerThresholdPercent = percent; updateDirty(); } }));
         const seek = common.element('div', 'doki-seek-settings');
         seek.append(...common.seekSettings({ userName: user.Name, defaults: seekDefaults(), signal,
-            value: { protection: prefs.SeekProtection, percent: prefs.CustomSkipPercent, recognise: prefs.RecogniseSegments },
-            onChange: next => { Object.assign(prefs, { SeekProtection: next.protection, CustomSkipPercent: next.percent, RecogniseSegments: next.recognise }); updateDirty(); } }));
+            value: { protection: prefs.SeekProtection, recognise: prefs.RecogniseSegments },
+            onChange: next => { Object.assign(prefs, { SeekProtection: next.protection, RecogniseSegments: next.recognise }); updateDirty(); } }));
         find('#userPreferences').append(seek);
         const nested = {};
         for (const [field, title, help] of [['PlanToWatchOnly', 'Only update anime on Plan to watch', 'Limit changes to titles already on the user’s plan-to-watch list.'], ['AddUnlistedAnime', 'Also add anime that isn’t on their list', 'A title they watch that isn’t on their list at all is added as Watching. Titles already on another list are still left alone.'], ['RewatchCompleted', 'Rewatch completed anime', 'Automatically treat completed titles as rewatches. Simkl and Annict do not support this option.'], ['ShowLogNotifications', 'Show tracker update toasts', 'Show confirmed updates after playback stops in the originating Jellyfin web session. Requires compatible File Transformation and a web refresh.'], ['ShowAttentionNotifications', 'Also tell them when a tracker wasn’t updated', 'Show a toast when an update was skipped, failed or found no match.']]) {

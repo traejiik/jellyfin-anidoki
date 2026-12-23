@@ -34,7 +34,6 @@ public class PluginConfigurationDefaultsTests {
     public void AnUpgradedConfigurationHasTheSeekDefaultsOfANewOne() {
         foreach (PluginConfiguration config in new[] { new PluginConfiguration(), Read("<PluginConfiguration />") }) {
             Assert.That(config.DefaultSeekProtection, Is.EqualTo(SeekProtection.Balanced));
-            Assert.That(config.DefaultCustomSkipPercent, Is.EqualTo(20));
             Assert.That(config.DefaultRecogniseSegments, Is.True);
             Assert.That(config.SettingsVersion, Is.Zero, "the first start notes the version");
         }
@@ -42,9 +41,9 @@ public class PluginConfigurationDefaultsTests {
 
     [Test]
     public void ExplicitSeekSettingsAreRead() {
-        var config = Read("<PluginConfiguration><DefaultSeekProtection>Off</DefaultSeekProtection><DefaultCustomSkipPercent>0</DefaultCustomSkipPercent><DefaultRecogniseSegments>false</DefaultRecogniseSegments></PluginConfiguration>");
+        var config = Read("<PluginConfiguration><DefaultSeekProtection>Off</DefaultSeekProtection><DefaultRecogniseSegments>false</DefaultRecogniseSegments></PluginConfiguration>");
 
-        Assert.That((config.DefaultSeekProtection, config.DefaultCustomSkipPercent, config.DefaultRecogniseSegments), Is.EqualTo((SeekProtection.Off, 0, false)));
+        Assert.That((config.DefaultSeekProtection, config.DefaultRecogniseSegments), Is.EqualTo((SeekProtection.Off, false)));
     }
 
     private static PluginConfiguration Read(string xml) {

@@ -306,16 +306,16 @@ test('the not-updated switch is disabled while toasts are off, keeping its value
 });
 
 test('a changed server default for skips shows in the open user’s choices, and Off disables the segment switch', async t => {
-    const page = await setupAdmin(t, [{ Id: 'u1', Name: 'test user' }], undefined, { configuration: { DefaultSeekProtection: 'Balanced', DefaultCustomSkipPercent: 20, DefaultRecogniseSegments: true } });
+    const page = await setupAdmin(t, [{ Id: 'u1', Name: 'test user' }], undefined, { configuration: { DefaultSeekProtection: 'Balanced', DefaultRecogniseSegments: true } });
     page.nodes.userRows.children[0].children[3].children[0].emit('click');
     const user = () => {
-        const [row, , segments] = page.nodes.userPreferences.children[1].children;
+        const [row, segments] = page.nodes.userPreferences.children[1].children;
         return { select: row.children[1], segments: segments.children[0] };
     };
     assert.deepEqual([user().select.value, user().segments.disabled], ['Balanced', false]);
     const server = page.nodes.defaultSeekSettings.children[0].children[1];
     server.value = 'Off'; server.emit('change');
-    assert.deepEqual([user().select.value, user().select.children[0].textContent, user().segments.disabled], ['Off', 'Off (default)', true]);
+    assert.deepEqual([user().select.value, user().select.children[0].textContent, user().segments.disabled], ['Off', 'Off (Default)', true]);
     await waitFor(() => page.nodes.adminHistory.children.length > 0);
 });
 

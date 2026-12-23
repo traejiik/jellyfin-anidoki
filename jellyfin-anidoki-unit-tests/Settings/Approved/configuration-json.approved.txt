@@ -33,7 +33,6 @@
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "SeekProtection": 0,
-      "CustomSkipPercent": 0,
       "RecogniseSegments": false,
       "DefaultTracker": null
     },
@@ -51,7 +50,6 @@
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "SeekProtection": null,
-      "CustomSkipPercent": null,
       "RecogniseSegments": null,
       "DefaultTracker": null
     }
@@ -83,8 +81,7 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": false,
   "DefaultTrackerThresholdPercent": 70,
-  "DefaultSeekProtection": 4,
-  "DefaultCustomSkipPercent": 35,
+  "DefaultSeekProtection": 1,
   "DefaultRecogniseSegments": false,
   "SettingsVersion": 1,
   "ToastSeconds": 5,
@@ -133,7 +130,6 @@
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "SeekProtection": 0,
-      "CustomSkipPercent": 0,
       "RecogniseSegments": false,
       "DefaultTracker": null
     },
@@ -151,7 +147,6 @@
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
       "SeekProtection": null,
-      "CustomSkipPercent": null,
       "RecogniseSegments": null,
       "DefaultTracker": null
     }
@@ -183,8 +178,7 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": false,
   "DefaultTrackerThresholdPercent": 70,
-  "DefaultSeekProtection": 4,
-  "DefaultCustomSkipPercent": 35,
+  "DefaultSeekProtection": 1,
   "DefaultRecogniseSegments": false,
   "SettingsVersion": 1,
   "ToastSeconds": 5,
@@ -215,7 +209,6 @@
   "applySavedMatches": true,
   "DefaultTrackerThresholdPercent": null,
   "DefaultSeekProtection": 2,
-  "DefaultCustomSkipPercent": 20,
   "DefaultRecogniseSegments": true,
   "SettingsVersion": 0,
   "ToastSeconds": 5,
@@ -246,7 +239,6 @@
   "applySavedMatches": true,
   "DefaultTrackerThresholdPercent": null,
   "DefaultSeekProtection": 2,
-  "DefaultCustomSkipPercent": 20,
   "DefaultRecogniseSegments": true,
   "SettingsVersion": 0,
   "ToastSeconds": 5,

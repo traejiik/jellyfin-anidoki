@@ -77,7 +77,7 @@ By default your trackers are updated when the player exits, as above. Under **Sy
 - A change to your percentage applies from the next thing you play, not to what is playing now. If an administrator lowers the server's resume percentage below yours, that applies at once, and your trackers wait for the player to exit.
 - The update comes with the first report from your player that shows enough viewing, so it can be a few seconds late. A player that reports no session is judged when it stops, and an item with no known length follows Jellyfin's own played mark.
 
-Administrators set a **Default completion percentage** under **Sync Behaviour** for users who have not chosen their own; in each user's choices it is marked **(default)**. It starts at Jellyfin's own, on player exit.
+Administrators set a **Default completion percentage** under **Sync Behaviour** for users who have not chosen their own; in each user's choices it is marked **(Default)**. It starts at Jellyfin's own, on player exit.
 
 #### Seek protection
 
@@ -89,11 +89,10 @@ Administrators set a **Default completion percentage** under **Sync Behaviour** 
 | Relaxed | 40%, about 10 minutes of a 24-minute episode |
 | Balanced | 20%, about 5 minutes |
 | Strict | 10%, about 2 minutes |
-| Custom | The percentage you enter, from 0 to 50; at 0 nothing you skip counts |
 
-**Recognise skippable media segments** is on by default and keeps skipped openings, endings, recaps, previews and commercials out of that allowance. Turned off, they count like any other skip. It has no effect while seek protection is off, and keeps its value for when you turn protection back on.
+**Recognise skippable media segments** is on by default and keeps skipped openings, endings, recaps, previews and commercials out of that allowance. It needs media segments in Jellyfin. Turned off, they count like any other skip. It has no effect while seek protection is off, and keeps its value for when you turn protection back on.
 
-Administrators set the defaults for both under **Sync Behaviour**: Balanced and on, for new and upgraded servers alike. Your own choice stays when an administrator changes a default; picking the option marked **(default)**, or setting the switch to the server's default, follows the administrator again. A change applies from the next thing you play.
+Administrators set the defaults for both under **Sync Behaviour**: Balanced and on, for new and upgraded servers alike. Your own choice stays when an administrator changes a default; picking the option marked **(Default)**, or setting the switch to the server's default, follows the administrator again. A change applies from the next thing you play.
 
 #### Which titles are updated
 

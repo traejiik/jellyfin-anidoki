@@ -95,12 +95,6 @@ public class UserEditableConfig {
     public SeekProtection? SeekProtection { get; set; }
 
     /// <summary>
-    /// The share of the runtime that may be skipped under <see cref="Playback.SeekProtection.Custom"/>; null follows the admin's
-    /// <see cref="PluginConfiguration.DefaultCustomSkipPercent"/>. Kept while another protection is chosen.
-    /// </summary>
-    public int? CustomSkipPercent { get; set; }
-
-    /// <summary>
     /// Whether skipping a media segment costs none of the allowance; null follows the admin's
     /// <see cref="PluginConfiguration.DefaultRecogniseSegments"/>. Kept, without effect, while the protection is off.
     /// </summary>

@@ -1,12 +1,12 @@
 // Only editable fields enter a draft. Credentials refreshed by account actions
 // and fields from newer plugin versions stay in the freshly loaded configuration.
 const serverFields = ['callbackUrl', 'callbackRedirectUrl', 'animeListSaveLocation',
-    'watchedTickboxUpdatesProvider', 'shikimoriAppName', 'simklUpdateAll', 'updateNsfw', 'applySavedMatches', 'LogFileDebug', 'DefaultTrackerThresholdPercent', 'DefaultSeekProtection', 'DefaultCustomSkipPercent', 'DefaultRecogniseSegments', 'ToastSeconds', 'NotificationSeconds',
+    'watchedTickboxUpdatesProvider', 'shikimoriAppName', 'simklUpdateAll', 'updateNsfw', 'applySavedMatches', 'LogFileDebug', 'DefaultTrackerThresholdPercent', 'DefaultSeekProtection', 'DefaultRecogniseSegments', 'ToastSeconds', 'NotificationSeconds',
     'authenticationLinkExpireTimeMinutes', 'armServerBaseUrl', 'enableUserPages', 'shikimoriDomain', 'AnimeLibraries', 'AnimeLibrarySeeds', 'AllowUserNotifications'];
 const providerFields = ['ClientId'];
 // Client secrets are write-only: the server never returns them, so a draft holds only a replacement or a clear request.
 const secretDefaults = { ClientSecret: '', ClearClientSecret: false };
-const preferenceFields = ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'ShowAttentionNotifications', 'TrackerThresholdPercent', 'SeekProtection', 'CustomSkipPercent', 'RecogniseSegments', 'DefaultTracker'];
+const preferenceFields = ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'ShowAttentionNotifications', 'TrackerThresholdPercent', 'SeekProtection', 'RecogniseSegments', 'DefaultTracker'];
 const clone = value => value === undefined ? undefined : structuredClone(value);
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -21,9 +21,8 @@ export function userPreferences(saved = {}) {
         ShowAttentionNotifications: saved.ShowAttentionNotifications ?? true,
         // Null updates trackers on player exit at Jellyfin's own percentage, the default.
         TrackerThresholdPercent: saved.TrackerThresholdPercent ?? null,
-        // Null follows the admin's default; Off, 0 and false are choices of their own.
+        // Null follows the admin's default; Off and false are choices of their own.
         SeekProtection: saved.SeekProtection ?? null,
-        CustomSkipPercent: saved.CustomSkipPercent ?? null,
         RecogniseSegments: saved.RecogniseSegments ?? null,
         // Null leads with the first tracker linked.
         DefaultTracker: saved.DefaultTracker ?? null

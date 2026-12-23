@@ -206,18 +206,15 @@ public class PluginCredentialTests {
         Assert.That(NewPlugin().Configuration.DefaultSeekProtection, Is.EqualTo(SeekProtection.Balanced));
     }
 
-    [TestCase((SeekProtection)99, 20, null, null)]
-    [TestCase(SeekProtection.Custom, 51, null, null)]
-    [TestCase(SeekProtection.Balanced, 20, (SeekProtection)99, null)]
-    [TestCase(SeekProtection.Balanced, 20, SeekProtection.Custom, -1)]
-    public void AnAdminSaveWithASeekSettingThatIsNotValidIsRefused(SeekProtection protection, int percent, SeekProtection? userProtection, int? userPercent) {
+    [TestCase((SeekProtection)99, null)]
+    [TestCase(SeekProtection.Balanced, (SeekProtection)99)]
+    public void AnAdminSaveWithASeekSettingThatIsNotValidIsRefused(SeekProtection protection, SeekProtection? userProtection) {
         var plugin = NewPlugin();
         var before = plugin.Configuration;
 
         Assert.Throws<ArgumentException>(() => plugin.UpdateConfiguration(new PluginConfiguration {
             DefaultSeekProtection = protection,
-            DefaultCustomSkipPercent = percent,
-            UserConfig = [new UserConfig { UserId = _user, SeekProtection = userProtection, CustomSkipPercent = userPercent }]
+            UserConfig = [new UserConfig { UserId = _user, SeekProtection = userProtection }]
         }));
 
         Assert.That(plugin.Configuration, Is.SameAs(before));
@@ -227,15 +224,13 @@ public class PluginCredentialTests {
     [Test]
     public void AStoredSeekSettingThatIsNotValidDoesNotBlockAnAdminSave() {
         var plugin = NewPlugin();
-        plugin.Configuration.DefaultCustomSkipPercent = 51;
         plugin.Configuration.DefaultSeekProtection = (SeekProtection)99;
-        plugin.Configuration.UserConfig![0].CustomSkipPercent = 80;
+        plugin.Configuration.UserConfig![0].SeekProtection = (SeekProtection)98;
 
         plugin.UpdateConfiguration(new PluginConfiguration {
-            DefaultCustomSkipPercent = 51,
             DefaultSeekProtection = (SeekProtection)99,
             updateNsfw = true,
-            UserConfig = [new UserConfig { UserId = _user, CustomSkipPercent = 80 }]
+            UserConfig = [new UserConfig { UserId = _user, SeekProtection = (SeekProtection)98 }]
         });
 
         Assert.That(plugin.Configuration.updateNsfw, Is.True);

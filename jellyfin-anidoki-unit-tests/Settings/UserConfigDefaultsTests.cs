@@ -59,9 +59,9 @@ public class UserConfigDefaultsTests {
     }
 
     // An explicit choice, Off and false included, must never read back as following the admin, nor the other way round.
-    [TestCase("<UserConfig />", null, null, null)]
-    [TestCase("<UserConfig><SeekProtection>Off</SeekProtection><CustomSkipPercent>0</CustomSkipPercent><RecogniseSegments>false</RecogniseSegments></UserConfig>", SeekProtection.Off, 0, false)]
-    public void SeekChoicesSurviveTheFile(string xml, SeekProtection? protection, int? percent, bool? recognise) {
+    [TestCase("<UserConfig />", null, null)]
+    [TestCase("<UserConfig><SeekProtection>Off</SeekProtection><RecogniseSegments>false</RecogniseSegments></UserConfig>", SeekProtection.Off, false)]
+    public void SeekChoicesSurviveTheFile(string xml, SeekProtection? protection, bool? recognise) {
         var serializer = new XmlSerializer(typeof(UserConfig));
         using var reader = new StringReader(xml);
         var config = (UserConfig)serializer.Deserialize(reader)!;
@@ -70,6 +70,6 @@ public class UserConfigDefaultsTests {
         using var again = new StringReader(written.ToString());
 
         foreach (UserConfig read in new[] { config, (UserConfig)serializer.Deserialize(again)! })
-            Assert.That((read.SeekProtection, read.CustomSkipPercent, read.RecogniseSegments), Is.EqualTo((protection, percent, recognise)));
+            Assert.That((read.SeekProtection, read.RecogniseSegments), Is.EqualTo((protection, recognise)));
     }
 }
