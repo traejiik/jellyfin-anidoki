@@ -69,7 +69,7 @@ When you stop playing an episode or movie, AniDōki updates your trackers only i
 - Items shorter than Jellyfin's minimum resume duration (5 minutes by default), and items with no known length, follow Jellyfin's own played mark.
 - Some players report too little to measure. See [When a player reports too little](#when-a-player-reports-too-little).
 
-Playback at up to 2× speed counts in full. A stop that did not count is written to the log as "Did not count … as watched"; [An episode did not count](#an-episode-did-not-count) shows how to read why.
+Playback at up to 2× speed counts in full. The log says why a stop did not count; [An episode did not count](#an-episode-did-not-count) shows how to read it.
 
 #### Completion percentage
 
@@ -191,7 +191,7 @@ Webhook URLs, like tracker tokens and client secrets, are kept in the AniDōki d
 - **Skipping:** everyone starts with [seek protection](#seek-protection) on Balanced and segment recognition on. Earlier versions allowed 10% of the runtime or 3 minutes, whichever was more, so more skipping counts now in anything longer than 15 minutes. Choose Strict for the nearest match.
 - **When trackers update:** completion percentages and player-exit choices are kept. A percentage now also counts when you stop past it, even if Jellyfin leaves the item unwatched, so some updates come earlier than they did.
 - **Unfinished episodes:** the parts you watch are stored from the first playback after the upgrade. An episode you began earlier goes on from Jellyfin's resume position.
-- **Going back:** the first start updates AniDōki's database, and 2.x cannot read it afterwards. To be able to go back, stop Jellyfin and copy the `AniDoki` folder in Jellyfin's data folder before you upgrade.
+- **Going back:** 2.x still opens the upgraded database, with your accounts, matches and history. It does not use the stored parts of unfinished episodes, and it drops the new skipping choices the next time its settings are saved. To return to exactly how it was, stop Jellyfin and copy the `AniDoki` folder in Jellyfin's data folder and `jellyfin-anidoki.xml` in its `plugins/configurations` folder before you upgrade, and put both back with the old version.
 
 ### To 2.0
 
@@ -217,11 +217,11 @@ By default the file also has AniDōki's **debug** lines: why each playback count
 
 ### An episode did not count
 
-Search the AniDōki log for the episode's name. A stop that did not count has two lines: the result, and with debug lines on, the reason:
+Search the AniDōki log for the episode's name. With debug lines on, every stop has a "Playback of … stopped at" line with the reason. When Jellyfin marked the episode played but AniDōki did not count it, a "Did not count" line follows, with debug lines off too:
 
 ```text
-Did not count Episode 4 as watched; playback reached 1067 s of the 1136 s needed
 Playback of Episode 4 stopped at 1410 s, last reported at 1410 s, for user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee: it stayed below the target; credited 1067 s of the 1136 s needed (played 783 s, skipped 627 s with 284 s allowed, recognised 0 s, restored 0 s), 85 progress reports judged by Measured, watch 07d0a21c-6464-42f8-bdc3-59672048f85b by Jellyfin session, target 80%, the user's choice, seek protection Balanced
+Did not count Episode 4 as watched; playback reached 1067 s of the 1136 s needed
 ```
 
 - **Position:** playback stopped at 1410 s of a 1420 s episode. That alone does not count.
