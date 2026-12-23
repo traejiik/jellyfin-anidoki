@@ -244,7 +244,7 @@ public class WatchCreditTests {
         Assert.That(timeline.CrossedAt, Is.EqualTo(1160));
 
         WatchVerdict end = timeline.Seek(1400).Stop(1400);
-        Assert.That(end, Is.EqualTo(new WatchVerdict(true, WatchRule.Position, Seconds(1400), Seconds(1296), 4)));
+        Assert.That(end, Is.EqualTo(new WatchVerdict(true, WatchRule.Position, Seconds(1400), Seconds(1152), 4, 80)), "the stop is held to the same 80%");
         Assert.That(new Timeline(Episode, Rules(Off)).Start(0).Play(20).Seek(1200).Stop(1200).Counts, Is.False);
         Assert.That(new Timeline(Episode, Rules(Off)).Start(0).Play(20).Seek(1400).Stop(1400, completed: false).Counts, Is.False,
             "on player exit, Jellyfin's own completion still decides first");

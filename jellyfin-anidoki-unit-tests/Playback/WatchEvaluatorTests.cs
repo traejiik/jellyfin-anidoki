@@ -50,6 +50,41 @@ public class WatchEvaluatorTests {
         Assert.That(verdict.Rule, Is.EqualTo(rule));
     }
 
+    private static readonly SkipRules Off = new(SeekPolicy.For(SeekProtection.Off), TickRanges.Empty);
+
+    /// <summary>Stops of a user at 80% (1152 s). The last two values are the rule and whether the percentage decided.</summary>
+    public static IEnumerable<TestCaseData> StopsAtAPercentage() {
+        yield return At("Unfinished, a second short", false, WatchRule.Measured, true, t => t.Start(0).Play(1140).Stop(1151, completed: false));
+        yield return At("Unfinished, exactly there", true, WatchRule.Measured, true, t => t.Start(0).Play(1140).Stop(1152, completed: false));
+        yield return At("Finished for Jellyfin below 90%", true, WatchRule.Measured, true, t => t.Start(0).Play(1140).Stop(1160));
+        yield return At("No stop position, what was reported is enough", true, WatchRule.Measured, true, t => t.Start(0).Play(1160).Stop(null, completed: false));
+        yield return At("The stop jumps to the end", false, WatchRule.Measured, true, t => t.Start(0).Play(144).Stop(1430, completed: false));
+        yield return At("Started there and left at once", false, WatchRule.NoEvidence, true, t => t.Start(1200, saved: 1200).Stop(1200, completed: false));
+        yield return At("Resumed there and stayed paused", false, WatchRule.OnlyPaused, true, t => t.Start(1200, saved: 1200).Pause(60).Stop(1200, completed: false));
+        yield return At("Only a stop, unfinished", false, WatchRule.NoEvidence, true, t => t.Stop(1200, completed: false));
+        yield return At("Only a stop, finished near the end", true, WatchRule.StopPosition, false, t => t.Stop(1400));
+        yield return At("Only a stop, finished with no position", true, WatchRule.JellyfinNoPosition, false, t => t.Stop(null));
+        yield return At("Only a stop, on a player that had finished it before", false, WatchRule.NoEvidence, true, t => t.Stop(1400, trustStopPosition: false));
+        yield return At("A short item Jellyfin counts", true, WatchRule.JellyfinShortItem, false, t => t.Start(0).Play(20).Seek(190).Stop(200), runtime: 240);
+        yield return At("A short item watched to 80%", true, WatchRule.Measured, true, t => t.Start(0).Play(190).Stop(195, completed: false), runtime: 240);
+        yield return At("No runtime, unfinished", false, WatchRule.NotPlayedToCompletion, false, t => t.Start(0).Play(1200).Stop(1200, completed: false), runtime: null);
+        yield return At("No runtime, finished", true, WatchRule.JellyfinUnknownRuntime, false, t => t.Start(0).Play(1200).Stop(1200), runtime: null);
+        yield return At("No protection, one jump there", true, WatchRule.Position, true, t => t.Start(0).Play(20).Stop(1160, completed: false), skips: Off);
+        yield return At("No protection, only a stop", true, WatchRule.Position, true, t => t.Stop(1160, completed: false), skips: Off);
+        yield return At("No protection, only a stop below it", false, WatchRule.Position, true, t => t.Stop(1100, completed: false), skips: Off);
+        yield return At("No protection, only a stop without a position", false, WatchRule.NoEvidence, true, t => t.Stop(null, completed: false), skips: Off);
+        yield return At("No protection, only a stop where it was finished before", false, WatchRule.NoEvidence, true,
+            t => t.Stop(1400, completed: false, trustStopPosition: false), skips: Off);
+        yield return At("No protection, a tab left paused there", false, WatchRule.OnlyPaused, true, t => t.Start(1200).Pause(60).Stop(1200, completed: false), skips: Off);
+    }
+
+    [TestCaseSource(nameof(StopsAtAPercentage))]
+    public void AStopIsHeldToTheUsersPercentage(Func<Timeline, WatchVerdict> run, long? runtime, SkipRules? skips, bool counts, WatchRule rule, bool byPercentage) {
+        WatchVerdict verdict = run(new Timeline(runtime, skips, 80));
+
+        Assert.That((verdict.Counts, verdict.Rule, verdict.Percent), Is.EqualTo((counts, rule, byPercentage ? 80 : (int?)null)));
+    }
+
     [Test]
     public void ASkipToTheCreditsIsCreditedTheAllowanceOnly() {
         // Worked timeline E: 164 s played and 288 s of the skip forgiven, a fifth of the runtime. The seek may also use the 30 s of playable
@@ -133,6 +168,9 @@ public class WatchEvaluatorTests {
 
     private static TestCaseData Case(string name, bool counts, WatchRule rule, Func<Timeline, WatchVerdict> run, long? runtime = Episode) =>
         new TestCaseData(run, runtime, counts, rule).SetName(name);
+
+    private static TestCaseData At(string name, bool counts, WatchRule rule, bool byPercentage, Func<Timeline, WatchVerdict> run, long? runtime = Episode, SkipRules? skips = null) =>
+        new TestCaseData(run, runtime, skips, counts, rule, byPercentage).SetName("At 80%: " + name);
 
     private static long Seconds(long seconds) => TimeSpan.FromSeconds(seconds).Ticks;
 
@@ -244,10 +282,10 @@ public class WatchEvaluatorTests {
             return this;
         }
 
-        public WatchVerdict Stop(long? position, bool completed = true) {
+        public WatchVerdict Stop(long? position, bool completed = true, bool trustStopPosition = true) {
             _now = _now.AddSeconds(1);
             return WatchEvaluator.Stop(_state, position is long stop ? Seconds(stop) : null, _now, completed,
-                new WatchRules(_runtime, 90, 300, _skips));
+                new WatchRules(_runtime, 90, 300, _skips, percent), trustStopPosition);
         }
 
         private void Report(long position, bool paused) => Send(position, paused, _now);

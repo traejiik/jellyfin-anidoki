@@ -55,10 +55,10 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     });
 
     /// <summary>Adds a start or progress report. A report with no position measures nothing, but a start still begins a new watch.</summary>
-    /// <param name="thresholdPercent">The user's chosen completion percentage (D3), or null for none; a choice the
-    /// server's <c>MaxResumePct</c> no longer allows is ignored, and so is any when only the device tells the player apart.</param>
+    /// <param name="target">When the user's trackers are updated now. A watch keeps the one it began with, except that a percentage the
+    /// server's <c>MaxResumePct</c> no longer allows is ignored. When only the device tells the player apart it waits for the stop.</param>
     /// <returns>What the report meant; <see cref="PlaybackDecision.Crossed"/> the one time it takes the watch past the user's percentage.</returns>
-    public PlaybackDecision Observe(User user, BaseItem item, PlaybackObservation seen, int? thresholdPercent = null) {
+    public PlaybackDecision Observe(User user, BaseItem item, PlaybackObservation seen, TrackerTarget? target = null) {
         DateTimeOffset now = clock.GetUtcNow();
         Sweep(now);
         if (seen.Strongest == WatchIdentitySource.None)
@@ -76,19 +76,18 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             watch.Learn(seen, item);
             watch.LastSeen = now;
             watch.StartSeen |= seen.Kind == PlaybackEventKind.Start;
+            watch.Target ??= target ?? TrackerTarget.OnExit;
             AskForSegments(watch, item, resumed);
             if (seen.PositionTicks is not long position)
-                return Unmeasured(DecisionReason.NoPosition) with { WatchId = watch.Id, Identity = match.Source, Match = match.Reason };
-            // Two players on one device could share a watch known only by that device, so its percentage waits for the stop.
-            int? percent = item.RunTimeTicks is > 0 && match.Source != WatchIdentitySource.Device
-                ? TrackerThreshold.Effective(thresholdPercent, configuration.Configuration.MaxResumePct) : null;
+                return Unmeasured(DecisionReason.NoPosition) with { WatchId = watch.Id, Identity = match.Source, Match = match.Reason, Target = watch.Target };
+            int? percent = item.RunTimeTicks is > 0 ? PercentOf(watch) : null;
             if (!seen.IsAutomated)
                 watch.DropGuesses();
             WatchState? before = watch.State;
             SkipRules skips = watch.SkipsNow();
             DecisionReason reason = watch.CountedElsewhere ? DecisionReason.CountedElsewhere
                 : watch is { Finished: true, Stopped: true } ? DecisionReason.AfterStop
-                : watch.HandedOff ? DecisionReason.HandedOff : Measure(position, percent);
+                : watch.HandedOff ? DecisionReason.HandedOff : Measure(position);
             watch.ReportedSinceStop = true;
             return Explain(watch, before, watch.State, reason, item, skips, percent) with {
                 PositionTicks = position,
@@ -97,7 +96,9 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
                 Match = match.Reason
             };
 
-            DecisionReason Measure(long ticks, int? target) {
+            DecisionReason Measure(long ticks) {
+                // Two players on one device could share a watch known only by that device, so its percentage waits for the stop.
+                int? live = match.Source != WatchIdentitySource.Device ? percent : null;
                 var report = new WatchReport(ticks, seen.IsPaused, now);
                 bool crossed = false;
                 if (before == null) {
@@ -112,21 +113,26 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
                 if (playing)
                     state = TakeOver(watches, watch, state, now);
                 if (before != null && seen.Kind == PlaybackEventKind.Progress)
-                    (state, crossed) = WatchEvaluator.Report(state, report, item.RunTimeTicks, target, skips);
+                    (state, crossed) = WatchEvaluator.Report(state, report, item.RunTimeTicks, seen.IsAutomated ? null : live, skips);
                 watch.State = state;
                 watch.Moved |= before?.LastTicks != state.LastTicks;
                 watch.LastTicks = state.LastTicks;
                 watch.LastPaused = seen.IsPaused;
                 if (!seen.IsAutomated)
                     Keep(watches, watch, state, playing, before is { LastPaused: false } && seen.IsPaused, now);
-                if (seen is { Kind: PlaybackEventKind.Progress, IsPaused: false })
+                // A report that crossed with the stop, or that Jellyfin made up, does not start the player again.
+                bool late = watch.StoppedAt is { } stopped && now - stopped < WatchEvaluator.OutOfOrderWindow && ticks <= watch.StopTicks;
+                if (playing && seen.Kind == PlaybackEventKind.Progress && !late) {
                     watch.Stopped = false;
+                    watch.Unsettled = null;
+                }
                 if (crossed)
                     Finish(watches, watch, now);
                 return crossed ? DecisionReason.ReachedTarget
                     : state.ThresholdCrossed ? DecisionReason.AlreadyCounted
                     : before == null ? DecisionReason.Began
-                    : target == null ? DecisionReason.WaitingForExit
+                    : live is not int needed ? DecisionReason.WaitingForExit
+                    : seen.IsAutomated && WatchEvaluator.Reaches(state, item.RunTimeTicks!.Value, needed, skips) ? DecisionReason.Unconfirmed
                     : DecisionReason.BelowTarget;
             }
         });
@@ -139,7 +145,9 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// Judges a stop. A repeated stop gets the first verdict again: always once the watch counted, and otherwise until the
     /// player has moved. A stop with no identifier at all is judged on its own, and remembered only to recognise its repeat.
     /// </summary>
-    public StopDecision Stop(User user, BaseItem item, PlaybackObservation seen) {
+    /// <param name="target">When the user's trackers are updated now, for a watch that only its stop shows.</param>
+    /// <returns>The decision. One with <see cref="StopDecision.Unsettled"/> is final only after <see cref="Settle"/>.</returns>
+    public StopDecision Stop(User user, BaseItem item, PlaybackObservation seen, TrackerTarget? target = null) {
         DateTimeOffset now = clock.GetUtcNow();
         Sweep(now);
         return Locked(user, item, now, watches => {
@@ -147,6 +155,8 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             Watch watch = match.Watch as Watch ?? Open(watches, PolicyFor(user.Id), seen, now, match.Reason);
             watch.Learn(seen, item);
             watch.LastSeen = now;
+            watch.Target ??= target ?? TrackerTarget.OnExit;
+            bool segmentsKnown = watch.Segments is { IsCompleted: true };
             SkipRules skips = watch.SkipsNow();
             if (watch is { HandedOff: true, Finished: false }) {
                 watch.Stopped = true;
@@ -168,16 +178,22 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             WatchState? ended = before == null ? null : WatchEvaluator.End(before, seen.PositionTicks, now, skips);
             bool moved = watch.Moved || ended?.LastTicks > before?.LastTicks;
             bool repeats = watch.Verdict != null && (watch.Finished || !moved && watch.StoppedCompleted == seen.PlayedToCompletion);
-            WatchVerdict verdict = repeats ? watch.Verdict!
-                : WatchEvaluator.Stop(before, seen.PositionTicks, now, seen.PlayedToCompletion, Rules(item, skips),
-                    !watch.FollowsWatchOnPlayer && !watch.GoesOnFromEarlier);
+            bool trusts = !watch.FollowsWatchOnPlayer && !watch.GoesOnFromEarlier;
+            WatchVerdict verdict = repeats ? watch.Verdict! : Judge(skips);
+            if (!repeats) {
+                watch.Unsettled = null;
+                // Everything skipped may yet turn out to be an opening or ending. Ask only when that would make the difference.
+                if (!verdict.Counts && !segmentsKnown && before != null && ended!.Skipped.Length > 0 && Judge(new SkipRules(watch.Policy, ended.Skipped)).Counts) {
+                    AskForSegments(watch, item, false);
+                    if (watch.Segments is { } reading)
+                        watch.Unsettled = new UnsettledStop(reading, before, seen, now, trusts);
+                }
+            }
             DecisionReason reason = watch.CountedElsewhere ? DecisionReason.CountedElsewhere
                 : repeats ? DecisionReason.RepeatedStop
                 : watch.Finished ? DecisionReason.AlreadyCounted
-                : verdict.Counts ? DecisionReason.Counted
-                : verdict.Rule == WatchRule.NotPlayedToCompletion ? DecisionReason.Unfinished
-                : DecisionReason.BelowTarget;
-            PlaybackDecision decision = Explain(watch, before, ended, reason, item, skips, null, verdict) with {
+                : Outcome(verdict);
+            PlaybackDecision decision = Explain(watch, before, ended, reason, item, skips, verdict.Percent, verdict) with {
                 PositionTicks = seen.PositionTicks,
                 Identity = match.Source,
                 Match = match.Reason
@@ -198,15 +214,51 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             watch.LastTicks = watch.State?.LastTicks ?? seen.PositionTicks;
             watch.LastPaused = true;
             watch.Stopped = true;
+            watch.StoppedAt = now;
+            watch.StopTicks = watch.LastTicks;
             watch.ReportedSinceStop = false;
             watch.Moved = false;
             if (verdict.Counts && !watch.Finished)
                 Finish(watches, watch, now);
             else if (watch.Unsaved)
                 Save(watches, watch, now);
-            return new StopDecision(verdict, decision);
+            return new StopDecision(verdict, decision, repeats ? null : watch.Unsettled);
+
+            WatchVerdict Judge(SkipRules rules) => WatchEvaluator.Stop(before, seen.PositionTicks, now, seen.PlayedToCompletion, Rules(watch, item, rules), trusts);
         });
     }
+
+    /// <summary>
+    /// Judges an unsettled stop for good, with the segments that are known by now. What the player did since does not matter,
+    /// unless the watch went on, was counted or was handed over: then this stop decides nothing any more.
+    /// </summary>
+    /// <returns>The final decision, or null when the stop no longer decides.</returns>
+    public StopDecision? Settle(User user, BaseItem item, StopDecision stop) {
+        DateTimeOffset now = clock.GetUtcNow();
+        return Locked(user, item, now, watches => {
+            if (stop.Unsettled is not { } end || watches.NewestFirst.Find(known => ReferenceEquals(known.Unsettled, end)) is not { } watch)
+                return null;
+            watch.Unsettled = null;
+            SkipRules skips = watch.SkipsNow();
+            WatchVerdict verdict = WatchEvaluator.Stop(end.Before, end.Seen.PositionTicks, end.At, end.Seen.PlayedToCompletion, Rules(watch, item, skips), end.TrustsPosition);
+            WatchState ended = WatchEvaluator.End(end.Before, end.Seen.PositionTicks, end.At, skips);
+            watch.Verdict = verdict;
+            if (verdict.Counts)
+                Finish(watches, watch, now);
+            return new StopDecision(verdict, Explain(watch, end.Before, ended, Outcome(verdict), item, skips, verdict.Percent, verdict) with {
+                PositionTicks = end.Seen.PositionTicks,
+                Identity = stop.Decision.Identity,
+                Match = stop.Decision.Match
+            });
+        });
+    }
+
+    private static DecisionReason Outcome(WatchVerdict verdict) => verdict.Counts ? DecisionReason.Counted
+        : verdict.Rule == WatchRule.NotPlayedToCompletion ? DecisionReason.Unfinished
+        : DecisionReason.BelowTarget;
+
+    /// <summary>The percentage the watch began with, or null when there was none or the server no longer allows it.</summary>
+    private int? PercentOf(Watch watch) => TrackerThreshold.Effective(watch.Target?.Percent, configuration.Configuration.MaxResumePct);
 
     /// <summary>
     /// Notes that the watch's completion is in the ledger, so nothing later in it asks again. Not left to the ledger alone,
@@ -326,6 +378,7 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         watch.Covered = WatchCoverage.Of(state);
         watch.Unsaved = true;
         earlier.HandedOff = true;
+        earlier.Unsettled = null;
         earlier.Covered = null;
         earlier.Unsaved = false;
         return state;
@@ -386,11 +439,13 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// <summary>The watch counted. The user's other watches of the item that are not playing are closed with it (D15).</summary>
     private void Finish(ItemWatches watches, Watch counted, DateTimeOffset now) {
         counted.Finished = true;
+        counted.Unsettled = null;
         Save(watches, counted, now);
         foreach (Watch other in watches.NewestFirst) {
             if (other.Finished || !(other.Stopped || other.LastPaused || now - other.LastSeen >= QuietPeriod))
                 continue;
             other.Finished = true;
+            other.Unsettled = null;
             other.Stopped = true;
             other.Recorded = true;
             other.CountedElsewhere = true;
@@ -405,6 +460,8 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         long? runtime = item.RunTimeTicks is long ticks and > 0 ? ticks : null;
         return new PlaybackDecision(watch.Id, reason) {
             LedgerKey = watch.Key,
+            Target = watch.Target,
+            Policy = watch.Policy,
             Recorded = watch.Recorded,
             LastPositionTicks = before?.LastTicks,
             ProgressReports = after?.ProgressReports ?? 0,
@@ -420,9 +477,9 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         };
     }
 
-    private WatchRules Rules(BaseItem item, SkipRules skips) {
+    private WatchRules Rules(Watch watch, BaseItem item, SkipRules skips) {
         var server = configuration.Configuration;
-        return new WatchRules(item.RunTimeTicks, server.MaxResumePct, server.MinResumeDurationSeconds, skips);
+        return new WatchRules(item.RunTimeTicks, server.MaxResumePct, server.MinResumeDurationSeconds, skips, PercentOf(watch));
     }
 
     private long? SavedPosition(User user, BaseItem item) => userData.GetUserData(user, item)?.PlaybackPositionTicks;
@@ -645,7 +702,18 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         /// <summary>The version <see cref="Segments"/> belongs to; null is the item itself.</summary>
         public Guid? SegmentVersion { get; set; }
 
+        /// <summary>When the trackers are updated, from the first event of the watch.</summary>
+        public TrackerTarget? Target { get; set; }
+
         public WatchVerdict? Verdict { get; set; }
+
+        /// <summary>The last stop, while it waits for the segments.</summary>
+        public UnsettledStop? Unsettled { get; set; }
+
+        public DateTimeOffset? StoppedAt { get; set; }
+
+        /// <summary>The position at the last stop.</summary>
+        public long? StopTicks { get; set; }
 
         /// <summary>Whether the last stop said Jellyfin counted the item as played.</summary>
         public bool StoppedCompleted { get; set; }

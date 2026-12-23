@@ -19,7 +19,8 @@ public sealed class SkipRules(SeekPolicy policy, TickRanges marked) {
 }
 
 /// <summary>The item's runtime, the server's resume settings and the rules for skips, read when a watch is judged.</summary>
-public sealed record WatchRules(long? RuntimeTicks, int MaxResumePct, int MinResumeDurationSeconds, SkipRules Skips);
+/// <param name="Percent">The user's completion percentage, or null when the player's exit decides.</param>
+public sealed record WatchRules(long? RuntimeTicks, int MaxResumePct, int MinResumeDurationSeconds, SkipRules Skips, int? Percent = null);
 
 /// <summary>
 /// What is known about one watch so far. <see cref="Restored"/>, <see cref="Played"/> and <see cref="Skipped"/> are parts of the
@@ -52,11 +53,14 @@ public enum WatchRule {
     /// <summary>Seek protection is off, so the position decided.</summary>
     Position,
     /// <summary>Every report was paused at one position, so nothing shows the item was watched.</summary>
-    OnlyPaused
+    OnlyPaused,
+    /// <summary>The client sent no more than a start or a stop, which cannot show that a percentage was watched.</summary>
+    NoEvidence
 }
 
 /// <summary>Whether a stop counts as a watch, with the numbers that decided it.</summary>
-public sealed record WatchVerdict(bool Counts, WatchRule Rule, long CreditedTicks, long RequiredTicks, int ProgressReports);
+/// <param name="Percent">The user's percentage when that decided, or null when the rules for the player's exit did.</param>
+public sealed record WatchVerdict(bool Counts, WatchRule Rule, long CreditedTicks, long RequiredTicks, int ProgressReports, int? Percent = null);
 
 /// <summary>
 /// Measures a watch from Jellyfin's playback reports (Phase 5 D2, D3). Pure: every function takes the state and a
@@ -143,12 +147,14 @@ public static class WatchEvaluator {
             ProgressReports = state.ProgressReports + 1,
             ShowsViewing = state.ShowsViewing || !report.IsPaused || Math.Abs(next.LastTicks - state.LastTicks) > TimeSpan.TicksPerSecond
         };
-        if (next.ThresholdCrossed || !next.ShowsViewing || thresholdPercent is not int percent || runtimeTicks is not > 0)
-            return (next, false);
-        if (Credited(next, runtimeTicks.Value, skips) < Required(runtimeTicks.Value, percent))
+        if (next.ThresholdCrossed || thresholdPercent is not int percent || runtimeTicks is not > 0 || !Reaches(next, runtimeTicks.Value, percent, skips))
             return (next, false);
         return (next with { ThresholdCrossed = true }, true);
     }
+
+    /// <summary>The one test for a completion percentage, whether a report or a stop asks (D8).</summary>
+    public static bool Reaches(WatchState state, long runtimeTicks, int percent, SkipRules skips) =>
+        state.ShowsViewing && Credited(state, runtimeTicks, skips) >= Required(runtimeTicks, percent);
 
     /// <summary>
     /// How far into the item the user is treated as having watched, never past its end: what was watched, the skipped parts of
@@ -162,19 +168,51 @@ public static class WatchEvaluator {
         return Math.Min(runtimeTicks, state.WatchedTicks + Math.Min(forgiven, state.WatchedTicks * MaxSkipCreditPerWatched));
     }
 
-    /// <summary>Judges a stop (D3): Jellyfin's completion, and, where a percentage can apply, a credited position past it.</summary>
+    /// <summary>
+    /// Judges a stop. A user's percentage applies as it does during playback, whatever Jellyfin makes of the stop (D8). Otherwise, or
+    /// when too little was reported to measure one, Jellyfin has to call the item played, and the rules for the player's exit decide (D3).
+    /// </summary>
     /// <param name="state">The watch, or null when no report was seen before the stop.</param>
     /// <param name="trustStopPosition">Whether the stop position may stand in for a watch with too few reports. Not once this
     /// player finished the item before: a stop at the end then says only where that watch was left.</param>
     public static WatchVerdict Stop(WatchState? state, long? stopTicks, DateTimeOffset at, bool playedToCompletion, WatchRules rules,
         bool trustStopPosition = true) {
         int reports = state?.ProgressReports ?? 0;
-        if (!playedToCompletion)
-            return new WatchVerdict(false, WatchRule.NotPlayedToCompletion, 0, 0, reports);
         WatchState? ended = state == null ? null : End(state, stopTicks, at, rules.Skips);
-        if (state is { ShowsViewing: false, ProgressReports: > 0 } && Math.Abs(ended!.LastTicks - state.LastTicks) <= TimeSpan.TicksPerSecond) {
+        if (ended != null && Math.Abs(ended.LastTicks - state!.LastTicks) > TimeSpan.TicksPerSecond)
+            ended = ended with { ShowsViewing = true };
+        WatchVerdict? atPercent = rules is { Percent: int percent, RuntimeTicks: long runtime and > 0 }
+            ? AtPercent(ended, trustStopPosition ? stopTicks : null, runtime, percent, rules.Skips) : null;
+        if (atPercent is { Counts: true })
+            return atPercent;
+        if (!playedToCompletion)
+            return atPercent ?? new WatchVerdict(false, WatchRule.NotPlayedToCompletion, 0, 0, reports);
+        WatchVerdict onExit = OnExit(ended, stopTicks, rules, trustStopPosition);
+        return onExit.Counts ? onExit : atPercent ?? onExit;
+    }
+
+    /// <summary>A stop against the user's percentage.</summary>
+    /// <param name="stopTicks">Where the player stopped, if that can be trusted on its own. Only a user without seek protection takes it.</param>
+    private static WatchVerdict AtPercent(WatchState? ended, long? stopTicks, long runtime, int percent, SkipRules skips) {
+        long required = Required(runtime, percent);
+        bool positionDecides = skips.Policy.Protection == SeekProtection.Off;
+        if (ended == null && positionDecides && stopTicks is long stop) {
+            long reached = Math.Clamp(stop, 0, runtime);
+            return new WatchVerdict(reached >= required, WatchRule.Position, reached, required, 0, percent);
+        }
+        if (ended == null)
+            return new WatchVerdict(false, WatchRule.NoEvidence, 0, required, 0, percent);
+        WatchRule rule = ended.ShowsViewing ? positionDecides ? WatchRule.Position : WatchRule.Measured
+            : ended.ProgressReports > 0 ? WatchRule.OnlyPaused : WatchRule.NoEvidence;
+        return new WatchVerdict(Reaches(ended, runtime, percent, skips), rule, Credited(ended, runtime, skips), required, ended.ProgressReports, percent);
+    }
+
+    /// <summary>A stop that Jellyfin counts as played, against Jellyfin's own percentage.</summary>
+    private static WatchVerdict OnExit(WatchState? ended, long? stopTicks, WatchRules rules, bool trustStopPosition) {
+        int reports = ended?.ProgressReports ?? 0;
+        if (ended is { ShowsViewing: false, ProgressReports: > 0 }) {
             return rules.RuntimeTicks is long whole and > 0
-                ? new WatchVerdict(false, WatchRule.OnlyPaused, Credited(state, whole, rules.Skips), Required(whole, rules.MaxResumePct), reports)
+                ? new WatchVerdict(false, WatchRule.OnlyPaused, Credited(ended, whole, rules.Skips), Required(whole, rules.MaxResumePct), reports)
                 : new WatchVerdict(false, WatchRule.OnlyPaused, 0, 0, reports);
         }
         if (rules.RuntimeTicks is not long runtime || runtime <= 0)

@@ -8,6 +8,7 @@ internal static class PlaybackDecisionText {
         DecisionReason.NoPosition => "the report had no position",
         DecisionReason.NoSession => "it is not measured, because the client sent no session",
         DecisionReason.WaitingForExit => "it is waiting for the player to exit",
+        DecisionReason.Unconfirmed => "it is waiting for the player to confirm the position",
         DecisionReason.BelowTarget => "it stayed below the target",
         DecisionReason.ReachedTarget => "it reached the target",
         DecisionReason.AlreadyCounted => "it was already counted during playback",
@@ -32,6 +33,10 @@ internal static class PlaybackDecisionText {
         WatchMatchReason.StartedAgain => " (it started again)",
         _ => ""
     };
+
+    /// <summary>How the watch treats skips.</summary>
+    public static string Protection(PlaybackDecision decision) => decision.Policy is not { } policy ? "not applied"
+        : policy.RecogniseSegments || policy.Protection == SeekProtection.Off ? policy.Protection.ToString() : $"{policy.Protection} without segments";
 
     /// <summary>What the event was measured against, and the setting it came from or set aside.</summary>
     public static string Target(PlaybackDecision decision, TrackerTarget chosen) {

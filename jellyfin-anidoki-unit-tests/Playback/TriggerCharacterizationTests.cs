@@ -25,6 +25,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
@@ -64,11 +65,17 @@ public partial class TriggerCharacterizationTests {
     private WatchCheckpointWriter _checkpoints = null!;
     private WatchTracker _watches = null!;
     private int _maxResumePct = 90;
+    /// <summary>The server's settings once playback started, so a test can change them while it goes on.</summary>
+    private ServerConfiguration _configuration = null!;
+    private PlaybackSegmentReader? _segments;
+    private TimeSpan _segmentWait = TimeSpan.FromSeconds(30);
 
     [SetUp]
     public void SetUp() {
         _directory = NewDirectory();
         _maxResumePct = 90;
+        _segments = null;
+        _segmentWait = TimeSpan.FromSeconds(30);
         _logs = new CapturedLogs();
         _store = new OperationStore(new AniDokiDatabase(Path.Combine(_directory, "anidoki.db")), TimeProvider.System);
         _runner = new OperationRunner(_store, _logs.For<OperationRunner>());
@@ -88,8 +95,9 @@ public partial class TriggerCharacterizationTests {
 
     [TearDown]
     public async Task TearDown() {
+        // Bounded, so a stop that never settles fails its test instead of hanging the whole run.
         if (_host != null)
-            await _host.StopAsync(CancellationToken.None);
+            await _host.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
         if (_second != null)
             await _second.StopAsync(CancellationToken.None);
         // Bounded, so a test that reintroduces a hang fails instead of hanging the whole run.
@@ -107,8 +115,10 @@ public partial class TriggerCharacterizationTests {
     private IHostedService PlaybackHost(OperationRunner runner) => new PlaybackListener(_sessions.Object, _loggerFactory,
         new Mock<IHttpClientFactory>().Object, _harness.Library.Library.Object, new Mock<IServerApplicationHost>().Object,
         _http, IdServices.Arm(), IdServices.AnimeList(), new MemoryCache(new MemoryCacheOptions()), _notifications, runner, _ledger,
-        _watches = WatchTrackerTests.Tracker(_clock, _userData, _maxResumePct, checkpoints: _checkpoints), _marks) {
-        ClientOverride = (provider, _) => _harness.Tracker(provider)
+        _watches = WatchTrackerTests.Tracker(_clock, _userData, checkpoints: _checkpoints, segments: _segments,
+            server: _configuration = new ServerConfiguration { MaxResumePct = _maxResumePct, MinResumeDurationSeconds = 300 }), _marks) {
+        ClientOverride = (provider, _) => _harness.Tracker(provider),
+        SegmentWait = _segmentWait
     };
 
     private IHostedService ToggleHost() => new UserDataServerEntry(_userData.Object, _harness.Library.Library.Object, _loggerFactory,
@@ -496,10 +506,11 @@ public partial class TriggerCharacterizationTests {
         _clock.Now = _clock.Now.AddSeconds(1);
         Report("skipped", episode, 1380, false, user);
         StopAt("skipped", episode, 1400, user);
+        // The skip may have been an ending, so the stop waits for the segments.
+        await WaitUntil(() => _logs.At(LogLevel.Information).Any(line => line.Contains("Did not count Episode 5 as watched", StringComparison.Ordinal)));
         await _runner.Drain();
 
         Assert.That(_store.ReadForUser(user.Id), Is.Empty);
-        Assert.That(_logs.At(LogLevel.Information), Has.Some.Contains("Did not count Episode 5 as watched"));
     }
 
     [Test]
@@ -612,6 +623,16 @@ public partial class TriggerCharacterizationTests {
         Report(playSessionId, episode, 0, true, user);
 
         Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo($"Playback of Episode 5 updates the trackers for user {user.Id} {expected}"));
+    }
+
+    [Test]
+    public async Task AStartKnownOnlyByItsDeviceSaysThePercentageWaitsForTheStop() {
+        var user = await StartTrace();
+
+        new Player(this, user, TimedEpisode(), null, "box", deviceOnly: true).Start("17 05:00:00", 0);
+
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo(
+            $"Playback of Episode 5 updates the trackers for user {user.Id} at 80%, but not before the player exits, because the client sent no session"));
     }
 
     [Test]

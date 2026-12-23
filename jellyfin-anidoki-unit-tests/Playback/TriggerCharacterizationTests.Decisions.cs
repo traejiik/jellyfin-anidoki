@@ -10,6 +10,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging;
 using NUnit.Framework;
+using static jellyfin_anidoki_unit_tests.Operations.OperationTestSupport;
 
 namespace jellyfin_anidoki_unit_tests.Playback;
 
@@ -37,7 +38,7 @@ public partial class TriggerCharacterizationTests {
         Assert.That(ProgressLines().Count(line => line.Contains("it reached the target", StringComparison.Ordinal)), Is.EqualTo(1));
         Assert.That(WithoutId(ProgressLines().Single(line => line.Contains("it reached the target", StringComparison.Ordinal))), Is.EqualTo(
             $"Playback of Episode 5 is at 1140 s, paused False, for user {user.Id}: it reached the target; credited 1140 s of the 1136 s needed "
-            + "(played 1140 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 114 progress reports, watch # by play session, target 80%, the user's choice"));
+            + "(played 1140 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 114 progress reports, watch # by play session, target 80%, the user's choice, seek protection Balanced"));
     }
 
     [Test]
@@ -61,11 +62,22 @@ public partial class TriggerCharacterizationTests {
         new Player(this, user, TraceEpisode(1420), "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:05:00", 300).Stop("17 05:05:05", completed: false);
 
         Assert.That(StopLines().Select(WithoutId), Is.EqualTo(new[] {
-            $"Playback of Episode 5 stopped at 300 s, last reported at 300 s, for user {user.Id}: Jellyfin did not count it as finished; credited 300 s of the 1207 s needed "
-            + "(played 300 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 30 progress reports judged by NotPlayedToCompletion, watch # by play session, "
-            + "target player exit, not the chosen 80%"
+            $"Playback of Episode 5 stopped at 300 s, last reported at 300 s, for user {user.Id}: it stayed below the target; credited 300 s of the 1136 s needed "
+            + "(played 300 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 30 progress reports judged by Measured, watch # by play session, "
+            + "target 80%, the user's choice, seek protection Balanced"
         }));
         Assert.That(WatchId(StopLines().Single()), Is.EqualTo(WatchId(ProgressLines()[0])));
+    }
+
+    [Test]
+    public async Task AnUnfinishedStopOnPlayerExitSaysWhatIsMissing() {
+        var user = await StartTrace();
+        Threshold(user, TrackerThreshold.PlayerExit);
+
+        new Player(this, user, TraceEpisode(1420), "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:22:00", 1320).Stop("17 05:22:05", completed: false);
+
+        Assert.That(StopLines().Single(), Does.Contain("Jellyfin did not count it as finished").And.Contain("judged by NotPlayedToCompletion")
+            .And.Contain("target player exit, the user's choice"));
     }
 
     /// <summary>The line Episode 10 needed: the re-seek was charged, and only the allowance came back.</summary>
@@ -77,9 +89,11 @@ public partial class TriggerCharacterizationTests {
 
         new Player(this, user, episode, "play", "phone").Start("17 05:00:00", 60).PlayTo("17 05:05:00", 360)
             .Report("17 05:05:01", 1000).PlayTo("17 05:10:01", 1300).Report("17 05:10:01.500", 1300).Stop("17 05:10:02");
+        // The skip may have been an ending, so the stop waits for the segments.
+        await WaitUntil(() => StopLines().Length > 0);
 
         Assert.That(WithoutId(StopLines().Single()), Does.StartWith(
-            $"Playback of Episode 10 stopped at 1300 s, last reported at 1300 s, for user {user.Id}: it stayed below the target; credited 1000 s of the 1309 s needed "
+            $"Playback of Episode 10 stopped at 1300 s, last reported at 1300 s, for user {user.Id}: it stayed below the target; credited 1000 s of the 1232 s needed "
             + "(played 632 s, skipped 607 s with 308 s allowed, recognised 0 s, restored 60 s)"));
     }
 

@@ -4,7 +4,10 @@ namespace jellyfin_anidoki.Playback;
 public enum TargetOrigin { User, Admin }
 
 /// <summary>When the trackers are updated: at a percentage, or on player exit when <paramref name="Percent"/> is null.</summary>
-public sealed record TrackerTarget(int? Percent, TargetOrigin Origin);
+public sealed record TrackerTarget(int? Percent, TargetOrigin Origin) {
+    /// <summary>What applies when nobody has chosen anything.</summary>
+    public static readonly TrackerTarget OnExit = new(null, TargetOrigin.Admin);
+}
 
 /// <summary>
 /// D3: the completion percentage, from 60% up to the server's own (<c>MaxResumePct</c>) in steps of 5. Reached during

@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 
 namespace jellyfin_anidoki.Playback;
 
-/// <summary>What produced a completion. <see cref="Threshold"/> is used once the per-user threshold lands.</summary>
+/// <summary>What produced a completion. <see cref="Threshold"/> is a user's completion percentage, passed during playback or by the stop.</summary>
 public enum CompletionTrigger { Threshold, Stop, Toggle, ConfirmedManual }
 
 /// <summary>One recorded completion: this user finished this item, by this trigger.</summary>

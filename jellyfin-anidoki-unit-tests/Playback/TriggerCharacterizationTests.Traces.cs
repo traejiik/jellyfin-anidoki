@@ -34,7 +34,9 @@ public partial class TriggerCharacterizationTests {
     public enum TraceItem { MidSeason, Finale, Film }
 
     /// <summary>Sends one player's reports. Without a play session only the Jellyfin session tells them apart.</summary>
-    private sealed class Player(TriggerCharacterizationTests test, User user, BaseItem item, string? playSession, string session) {
+    /// <param name="session">The Jellyfin session and the device.</param>
+    /// <param name="deviceOnly">The client is known by its device alone.</param>
+    private sealed class Player(TriggerCharacterizationTests test, User user, BaseItem item, string? playSession, string session, bool deviceOnly = false) {
         private string? _playSession = playSession;
         private readonly SessionInfo _session = new(test._sessions.Object, NullLogger.Instance) { Id = session, UserId = user.Id, DeviceId = session };
         private long _position;
@@ -52,6 +54,16 @@ public partial class TriggerCharacterizationTests {
         public Player Report(string time, long seconds, bool paused = false) {
             At(time);
             Send(seconds, paused);
+            return this;
+        }
+
+        /// <summary>A report Jellyfin made up itself, as it does every second between the client's own.</summary>
+        public Player Guess(string time, long seconds) {
+            At(time);
+            var guess = Fill(new PlaybackProgressEventArgs());
+            guess.PlaybackPositionTicks = seconds * Second;
+            guess.IsAutomated = true;
+            test._sessions.Raise(s => s.PlaybackProgress += null, guess);
             return this;
         }
 
@@ -73,9 +85,17 @@ public partial class TriggerCharacterizationTests {
             return this;
         }
 
-        public Player Stop(string time, bool completed = true) {
+        /// <summary>Stops at <paramref name="seconds"/>, which no report has mentioned.</summary>
+        public Player StopAt(string time, long seconds, bool completed) {
+            _position = seconds;
+            return Stop(time, completed);
+        }
+
+        public Player Stop(string time, bool completed = true, bool withPosition = true) {
             At(time);
             var stop = (PlaybackStopEventArgs)Fill(new PlaybackStopEventArgs());
+            if (!withPosition)
+                stop.PlaybackPositionTicks = null;
             stop.PlayedToCompletion = completed;
             test._sessions.Raise(s => s.PlaybackStopped += null, stop);
             return this;
@@ -91,7 +111,7 @@ public partial class TriggerCharacterizationTests {
             report.Users = [user];
             report.Item = item;
             report.PlaySessionId = _playSession;
-            report.Session = _session;
+            report.Session = deviceOnly ? null : _session;
             report.DeviceId = session;
             report.PlaybackPositionTicks = _position * Second;
             report.IsPaused = _paused;

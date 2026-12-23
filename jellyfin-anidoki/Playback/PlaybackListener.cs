@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -30,10 +31,9 @@ namespace jellyfin_anidoki.Playback;
 
 /// <summary>
 /// Listens to Jellyfin's playback events. Start and progress reports feed each user's watch (<see cref="WatchTracker"/>).
-/// A stop that Jellyfin reports as played to completion, and whose watch reached Jellyfin's resume percentage
-/// (<see cref="WatchEvaluator"/>), starts one Playback operation per user, once per watch (see <see cref="CompletionLedger"/>).
-/// A user with a completion percentage (D3) gets that operation during playback instead, when the watch passes it;
-/// the stop that follows is then a duplicate.
+/// A watch that counts (<see cref="WatchEvaluator"/>) starts one Playback operation per user, once (see <see cref="CompletionLedger"/>).
+/// For a user with a completion percentage (D3) it counts as soon as a report or the stop passes it, whatever Jellyfin makes
+/// of the stop (D8). For anyone else it counts at a stop that Jellyfin reports as played to completion.
 /// </summary>
 public sealed class PlaybackListener(
     ISessionManager sessionManager,
@@ -55,7 +55,11 @@ public sealed class PlaybackListener(
     private readonly ILogger<PlaybackListener> _logger = loggerFactory.CreateLogger<PlaybackListener>();
     private readonly IAsyncDelayer _delayer = new Delayer();
     private readonly ProgressLogGate _progressLines = new();
+    private readonly ConcurrentDictionary<Task, byte> _settling = new();
     private bool _started;
+
+    /// <summary>How long a stop waits for the item's segments, when they could make it count.</summary>
+    internal TimeSpan SegmentWait { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Test seam: the tracker clients the pipelines use.</summary>
     internal Func<ApiName, UserConfig, ITrackerClient>? ClientOverride { get; init; }
@@ -78,6 +82,7 @@ public sealed class PlaybackListener(
         }
         _started = false;
         try {
+            await Task.WhenAll(_settling.Keys).WaitAsync(cancellationToken);
             await watches.Flush().WaitAsync(cancellationToken);
         } catch (OperationCanceledException) {
             _logger.LogDebug("Stopped before every unfinished watch was stored");
@@ -88,35 +93,31 @@ public sealed class PlaybackListener(
         if (e.Item != null && _logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("Playback started for {ItemName} at {PositionSeconds} s", e.Item.Name, Seconds(e.PlaybackPositionTicks));
         Observe(e, PlaybackEventKind.Start);
-        LogUpdateMoment(e);
     }
 
     /// <summary>
-    /// Says when each user's trackers will be updated for this playback: at their completion percentage, or on player
+    /// Says when the user's trackers will be updated for this playback: at their completion percentage, or on player
     /// exit and why, so a percentage that never fires can be traced from the log.
     /// </summary>
-    private void LogUpdateMoment(PlaybackProgressEventArgs e) {
-        if (e.Item is not BaseItem item || !_logger.IsEnabled(LogLevel.Debug))
+    private void LogUpdateMoment(BaseItem item, Guid userId, WatchIdentitySource client, TrackerTarget target) {
+        if (!_logger.IsEnabled(LogLevel.Debug))
             return;
-        try {
+        if (target.Percent is not int percent) {
             var configuration = Plugin.Instance?.PluginConfiguration;
-            foreach (User user in e.Users) {
-                int? choice = configuration?.UserConfig?.FirstOrDefault(config => config.UserId == user.Id)?.TrackerThresholdPercent;
-                if (ChosenTarget(user.Id).Percent is not int percent)
-                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit: their choice is {UserChoice}, the admin's default is {DefaultPercent} and Jellyfin's played percentage is {MaxResumePct}%",
-                        item.Name, user.Id, Describe(choice), Describe(configuration?.DefaultTrackerThresholdPercent ?? TrackerThreshold.PlayerExit), watches.MaxResumePct);
-                else if (PlaybackObservation.From(e, PlaybackEventKind.Start).Strongest is WatchIdentitySource.Device or WatchIdentitySource.None)
-                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the client sent no session",
-                        item.Name, user.Id, percent);
-                else if (item.RunTimeTicks is not > 0)
-                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the item has no runtime",
-                        item.Name, user.Id, percent);
-                else
-                    _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} at {ThresholdPercent}%", item.Name, user.Id, percent);
-            }
-        } catch (Exception exception) {
-            _logger.LogDebug(exception, "Could not describe when the trackers are updated for {ItemName}", item.Name);
-        }
+            int? choice = configuration?.UserConfig?.FirstOrDefault(config => config.UserId == userId)?.TrackerThresholdPercent;
+            _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit: their choice is {UserChoice}, the admin's default is {DefaultPercent} and Jellyfin's played percentage is {MaxResumePct}%",
+                item.Name, userId, Describe(choice), Describe(configuration?.DefaultTrackerThresholdPercent ?? TrackerThreshold.PlayerExit), watches.MaxResumePct);
+        } else if (client == WatchIdentitySource.None)
+            _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the client sent no session",
+                item.Name, userId, percent);
+        else if (item.RunTimeTicks is not > 0)
+            _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} on player exit, not at {ThresholdPercent}%, because the item has no runtime",
+                item.Name, userId, percent);
+        else if (client == WatchIdentitySource.Device)
+            _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} at {ThresholdPercent}%, but not before the player exits, because the client sent no session",
+                item.Name, userId, percent);
+        else
+            _logger.LogDebug("Playback of {ItemName} updates the trackers for user {UserId} at {ThresholdPercent}%", item.Name, userId, percent);
     }
 
     /// <summary>A stored percentage choice in words: null follows the default, 0 is player exit.</summary>
@@ -138,7 +139,9 @@ public sealed class PlaybackListener(
             var seen = PlaybackObservation.From(e, kind);
             foreach (User user in e.Users) {
                 TrackerTarget target = ChosenTarget(user.Id);
-                PlaybackDecision decision = watches.Observe(user, item, seen, target.Percent);
+                PlaybackDecision decision = watches.Observe(user, item, seen, target);
+                if (kind == PlaybackEventKind.Start)
+                    LogUpdateMoment(item, user.Id, seen.Strongest, decision.Target ?? target);
                 if (kind == PlaybackEventKind.Progress)
                     LogProgress(e, item, user.Id, decision, target);
                 if (decision.Crossed)
@@ -155,11 +158,11 @@ public sealed class PlaybackListener(
             return;
         _logger.LogDebug("Playback of {ItemName} is at {PositionSeconds} s, paused {IsPaused}, for user {UserId}: {Reason}; "
             + "credited {CreditedSeconds} s of the {RequiredSeconds} s needed (played {PlayedSeconds} s, skipped {SkippedSeconds} s with {AllowanceSeconds} s allowed, "
-            + "recognised {RecognisedSeconds} s, restored {RestoredSeconds} s), {Count} progress reports, watch {WatchId} by {IdentitySource}, target {Target}",
+            + "recognised {RecognisedSeconds} s, restored {RestoredSeconds} s), {Count} progress reports, watch {WatchId} by {IdentitySource}, target {Target}, seek protection {SeekProtection}",
             item.Name, KnownSeconds(decision.PositionTicks), decision.IsPaused, userId, PlaybackDecisionText.Reason(decision.Reason),
             Seconds(decision.CreditedTicks), Seconds(decision.TargetTicks), Seconds(decision.PlayedTicks), Seconds(decision.SkippedTicks), Seconds(decision.AllowanceTicks),
             Seconds(decision.RecognisedTicks), Seconds(decision.RestoredTicks), decision.ProgressReports, decision.WatchId,
-            PlaybackDecisionText.Identity(decision), PlaybackDecisionText.Target(decision, target));
+            PlaybackDecisionText.Identity(decision), PlaybackDecisionText.Target(decision, decision.Target ?? target), PlaybackDecisionText.Protection(decision));
     }
 
     /// <summary>One line for every stop, finished or not, so a watch never ends in the log without a reason.</summary>
@@ -169,11 +172,11 @@ public sealed class PlaybackListener(
         PlaybackDecision decision = stop.Decision;
         _logger.LogDebug("Playback of {ItemName} stopped at {PositionSeconds} s, last reported at {LastPositionSeconds} s, for user {UserId}: {Reason}; "
             + "credited {CreditedSeconds} s of the {RequiredSeconds} s needed (played {PlayedSeconds} s, skipped {SkippedSeconds} s with {AllowanceSeconds} s allowed, "
-            + "recognised {RecognisedSeconds} s, restored {RestoredSeconds} s), {Count} progress reports judged by {Rule}, watch {WatchId} by {IdentitySource}, target {Target}",
+            + "recognised {RecognisedSeconds} s, restored {RestoredSeconds} s), {Count} progress reports judged by {Rule}, watch {WatchId} by {IdentitySource}, target {Target}, seek protection {SeekProtection}",
             item.Name, KnownSeconds(decision.PositionTicks), KnownSeconds(decision.LastPositionTicks), userId, PlaybackDecisionText.Reason(decision.Reason, stop.Verdict.Counts),
             Seconds(decision.CreditedTicks), Seconds(decision.TargetTicks), Seconds(decision.PlayedTicks), Seconds(decision.SkippedTicks), Seconds(decision.AllowanceTicks),
             Seconds(decision.RecognisedTicks), Seconds(decision.RestoredTicks), decision.ProgressReports, stop.Verdict.Rule, decision.WatchId,
-            PlaybackDecisionText.Identity(decision), PlaybackDecisionText.Target(decision, ChosenTarget(userId)));
+            PlaybackDecisionText.Identity(decision), PlaybackDecisionText.Target(decision, decision.Target ?? ChosenTarget(userId)), PlaybackDecisionText.Protection(decision));
     }
 
     private TrackerTarget ChosenTarget(Guid userId) {
@@ -220,41 +223,71 @@ public sealed class PlaybackListener(
             foreach (User user in e.Users)
                 _progressLines.Forget(ProgressSession(e, user.Id));
             BaseItem? item = e.Item;
-            if (item == null)
+            if (item == null || e.Users.Count == 0)
                 return;
-            // Every stop is judged and logged, finished or not.
-            var stops = new List<(User User, StopDecision Stop)>(e.Users.Count);
-            foreach (User user in e.Users) {
-                StopDecision stop = Judge(user, item, e);
-                stops.Add((user, stop));
-                LogStop(item, user.Id, stop);
-            }
-            // Unfinished playback never syncs (SyncPipeline requires completion), so it starts no operation.
-            if (!e.PlayedToCompletion)
-                return;
-            if (SyncHelper.MediaShouldBeIgnored(item)) {
-                _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", item.Name);
-                foreach (var (user, stop) in stops.Where(judged => judged.Stop.Verdict.Counts))
-                    watches.MarkRecorded(user.Id, item.Id, stop.Decision.WatchId);
-                return;
-            }
             var context = PlaybackNotificationContext.Capture(item, e.Session);
             long stopped = Stopwatch.GetTimestamp();
-            foreach (var (user, stop) in stops) {
-                if (stop.Decision.Recorded)
-                    LogDuplicate(item, CompletionTrigger.Stop);
-                else if (Counts(item, stop))
-                    Start(item, user.Id, stop.Decision, CompletionTrigger.Stop, context, stopped);
+            foreach (User user in e.Users) {
+                StopDecision stop = Judge(user, item, e);
+                if (stop.Unsettled is { } unsettled)
+                    Track(Settle(item, user, stop, unsettled, e.PlayedToCompletion, context, stopped));
+                else
+                    Conclude(item, user.Id, stop, e.PlayedToCompletion, context, stopped);
             }
         } catch (Exception exception) {
             _logger.LogError(exception, "Could not start the playback update");
         }
     }
 
+    /// <summary>
+    /// Waits a moment for the item's segments, on its own, so neither Jellyfin nor the next episode waits with it. Then the stop is
+    /// judged with whatever is known. The notification context was taken at the stop, so it stays with this item.
+    /// </summary>
+    private async Task Settle(BaseItem item, User user, StopDecision stop, UnsettledStop unsettled, bool completed, PlaybackNotificationContext context, long stopped) {
+        try {
+            try {
+                await unsettled.Segments.WaitAsync(SegmentWait);
+            } catch (TimeoutException) {
+                _logger.LogDebug("Stopped waiting for the media segments of {ItemName} after {ElapsedMs} ms, so its skips are judged without them", item.Name, LogText.ElapsedMs(stopped));
+            }
+            if (watches.Settle(user, item, stop) is { } settled)
+                Conclude(item, user.Id, settled, completed, context, stopped);
+            else
+                _logger.LogDebug("Dropped a stop for {ItemName} that waited for its media segments, because watch {WatchId} went on or was counted", item.Name, stop.Decision.WatchId);
+        } catch (Exception exception) {
+            _logger.LogError(exception, "Could not start the playback update");
+        }
+    }
+
+    /// <summary>Remembers a stop that is waiting, so the server does not stop before it is judged.</summary>
+    private void Track(Task settling) {
+        if (settling.IsCompleted)
+            return;
+        _settling[settling] = 0;
+        _ = settling.ContinueWith(done => _settling.TryRemove(done, out _), TaskScheduler.Default);
+    }
+
+    /// <summary>Logs a judged stop, finished or not, and starts the update if it counts.</summary>
+    private void Conclude(BaseItem item, Guid userId, StopDecision stop, bool completed, PlaybackNotificationContext context, long stopped) {
+        LogStop(item, userId, stop);
+        // Leaving early is not worth a line for everyone.
+        if (!completed && !stop.Verdict.Counts)
+            return;
+        CompletionTrigger trigger = stop.Verdict.Percent != null ? CompletionTrigger.Threshold : CompletionTrigger.Stop;
+        if (SyncHelper.MediaShouldBeIgnored(item)) {
+            _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", item.Name);
+            if (stop.Verdict.Counts)
+                watches.MarkRecorded(userId, item.Id, stop.Decision.WatchId);
+        } else if (stop.Decision.Recorded)
+            LogDuplicate(item, CompletionTrigger.Stop);
+        else if (Counts(item, stop))
+            Start(item, userId, stop.Decision, trigger, context, stopped);
+    }
+
     /// <summary>The watch's verdict. If measuring fails, Jellyfin's own completion decides, as it did before measuring.</summary>
     private StopDecision Judge(User user, BaseItem item, PlaybackStopEventArgs e) {
         try {
-            return watches.Stop(user, item, PlaybackObservation.From(e, PlaybackEventKind.Stop));
+            return watches.Stop(user, item, PlaybackObservation.From(e, PlaybackEventKind.Stop), ChosenTarget(user.Id));
         } catch (Exception exception) {
             _logger.LogDebug(exception, "Could not measure the playback of {ItemName}; Jellyfin's completion decides", item.Name);
             return new StopDecision(new WatchVerdict(e.PlayedToCompletion, WatchRule.JellyfinNoPosition, 0, 0, 0),

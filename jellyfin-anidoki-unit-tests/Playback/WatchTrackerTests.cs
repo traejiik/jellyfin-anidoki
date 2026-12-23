@@ -38,9 +38,9 @@ public class WatchTrackerTests {
 
     /// <summary>A tracker on a server with Jellyfin's default resume settings (90%, 300 s), or its own played percentage.</summary>
     internal static WatchTracker Tracker(TimeProvider clock, Mock<IUserDataManager> userData, int maxResumePct = 90, PlaybackSegmentReader? segments = null, SeekPolicy? policy = null,
-        WatchCheckpointWriter? checkpoints = null) {
+        WatchCheckpointWriter? checkpoints = null, ServerConfiguration? server = null) {
         var configuration = new Mock<IServerConfigurationManager>();
-        configuration.Setup(manager => manager.Configuration).Returns(new ServerConfiguration { MaxResumePct = maxResumePct, MinResumeDurationSeconds = 300 });
+        configuration.Setup(manager => manager.Configuration).Returns(server ?? new ServerConfiguration { MaxResumePct = maxResumePct, MinResumeDurationSeconds = 300 });
         return new WatchTracker(clock, configuration.Object, userData.Object, segments
             ?? new PlaybackSegmentReader(new Mock<IMediaSegmentManager>().Object, new Mock<ILibraryManager>().Object, NullLogger<PlaybackSegmentReader>.Instance),
             checkpoints ?? Checkpoints(TestDatabases.NewFile())) {
@@ -52,11 +52,13 @@ public class WatchTrackerTests {
     internal static WatchCheckpointWriter Checkpoints(string file) =>
         new(new WatchCheckpointStore(new AniDokiDatabase(file)), NullLogger<WatchCheckpointWriter>.Instance);
 
+    internal static TrackerTarget At(int? percent) => new(percent, TargetOrigin.User);
+
     private static User NewUser(string name = "viewer") => new(name, "authentication", "password-reset") { Id = Guid.NewGuid() };
 
     private PlaybackDecision Observe(User user, BaseItem item, string? play, long? ticks, bool isPaused, bool isProgress, int? percent = null, string? session = null) =>
         _tracker.Observe(user, item, new PlaybackObservation(isProgress ? PlaybackEventKind.Progress : PlaybackEventKind.Start, play, session,
-            PositionTicks: ticks, IsPaused: isPaused), percent);
+            PositionTicks: ticks, IsPaused: isPaused), At(percent));
 
     private StopDecision Stop(User user, BaseItem item, string? play, long? ticks, bool completed, string? session = null) =>
         _tracker.Stop(user, item, new PlaybackObservation(PlaybackEventKind.Stop, play, session, PositionTicks: ticks, PlayedToCompletion: completed));
@@ -270,11 +272,11 @@ public class WatchTrackerTests {
     [Test]
     public void APlayerKnownOnlyByItsDeviceWaitsForTheStop() {
         var seen = new PlaybackObservation(PlaybackEventKind.Start, null, DeviceId: "device", PositionTicks: 0);
-        _tracker.Observe(_user, _episode, seen, 60);
+        _tracker.Observe(_user, _episode, seen, At(60));
         PlaybackDecision last = null!;
         for (long position = 10; position <= 1400; position += 10) {
             _clock.Now = _clock.Now.AddSeconds(10);
-            last = _tracker.Observe(_user, _episode, seen with { Kind = PlaybackEventKind.Progress, PositionTicks = position * Second }, 60);
+            last = _tracker.Observe(_user, _episode, seen with { Kind = PlaybackEventKind.Progress, PositionTicks = position * Second }, At(60));
             Assert.That(last.Reason, Is.AnyOf(DecisionReason.WaitingForExit));
         }
 

@@ -102,7 +102,7 @@ public class WatchResumeTests {
         private Device See(PlaybackEventKind kind, long seconds, bool paused, bool automated) {
             _at = seconds;
             Last = test._tracker.Observe(user ?? test._user, item ?? test._episode,
-                new PlaybackObservation(kind, _play, id, id, source, seconds * Second, paused, IsAutomated: automated), 80);
+                new PlaybackObservation(kind, _play, id, id, source, seconds * Second, paused, IsAutomated: automated), WatchTrackerTests.At(80));
             return this;
         }
     }

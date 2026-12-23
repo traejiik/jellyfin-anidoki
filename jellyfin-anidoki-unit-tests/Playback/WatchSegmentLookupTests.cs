@@ -47,17 +47,21 @@ public class WatchSegmentLookupTests {
     private void Use(SeekPolicy policy) => _tracker = WatchTrackerTests.Tracker(_clock, new Mock<IUserDataManager>(),
         segments: new PlaybackSegmentReader(_segments.Object, _library.Object, NullLogger<PlaybackSegmentReader>.Instance), policy: policy);
 
-    private void Answer(Func<BaseItem, IEnumerable<MediaSegmentDto>> answer) => _segments
-        .Setup(manager => manager.GetSegmentsAsync(It.IsAny<BaseItem>(), It.IsAny<IEnumerable<MediaSegmentType>>(), It.IsAny<LibraryOptions>(), It.IsAny<bool>()))
-        .Returns((BaseItem item, IEnumerable<MediaSegmentType> _, LibraryOptions _, bool _) => {
-            lock (_asked)
-                _asked.Add(item.Id);
-            return Task.FromResult(answer(item));
-        });
+    private void Answer(Func<BaseItem, IEnumerable<MediaSegmentDto>> answer) {
+        // This test's own list, so a lookup still running from the test before is not counted here.
+        List<Guid> asked = _asked;
+        _segments
+            .Setup(manager => manager.GetSegmentsAsync(It.IsAny<BaseItem>(), It.IsAny<IEnumerable<MediaSegmentType>>(), It.IsAny<LibraryOptions>(), It.IsAny<bool>()))
+            .Returns((BaseItem item, IEnumerable<MediaSegmentType> _, LibraryOptions _, bool _) => {
+                lock (asked)
+                    asked.Add(item.Id);
+                return Task.FromResult(answer(item));
+            });
+    }
 
     private PlaybackDecision See(PlaybackEventKind kind, long seconds, string play = "p1", string? source = null, BaseItem? item = null, int? percent = null, bool paused = false) {
         _clock.Now = _clock.Now.AddSeconds(10);
-        return _tracker.Observe(_user, item ?? _episode, new PlaybackObservation(kind, play, "s1", "d1", source, seconds * Second, paused), percent);
+        return _tracker.Observe(_user, item ?? _episode, new PlaybackObservation(kind, play, "s1", "d1", source, seconds * Second, paused), WatchTrackerTests.At(percent));
     }
 
     /// <summary>Waits for the watch's lookup, then says how often Jellyfin was asked in all.</summary>

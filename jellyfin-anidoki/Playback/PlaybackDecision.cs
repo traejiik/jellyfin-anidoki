@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 
 namespace jellyfin_anidoki.Playback;
 
@@ -15,6 +16,8 @@ public enum DecisionReason {
     NoSession,
     /// <summary>No percentage applies during playback; the stop decides.</summary>
     WaitingForExit,
+    /// <summary>Jellyfin guessed a position past the percentage; the player has not reported it.</summary>
+    Unconfirmed,
     /// <summary>The credited position is below what is needed.</summary>
     BelowTarget,
     /// <summary>This report took the watch past the percentage.</summary>
@@ -87,9 +90,22 @@ public sealed record PlaybackDecision(Guid WatchId, DecisionReason Reason) {
     /// <summary>The percentage this event was measured against, or null when the player's exit decides.</summary>
     public int? AppliedPercent { get; init; }
 
+    /// <summary>When the trackers are updated for this watch, as the settings were when it began. Null when no watch was measured.</summary>
+    public TrackerTarget? Target { get; init; }
+
+    /// <summary>How the watch treats skips, as the settings were when it began. Null when no watch was measured.</summary>
+    public SeekPolicy? Policy { get; init; }
+
     /// <summary>True the one time a progress report takes the watch past the user's percentage.</summary>
     public bool Crossed => Reason == DecisionReason.ReachedTarget;
 }
 
 /// <summary>A stop's verdict, and the decision that explains it.</summary>
-public sealed record StopDecision(WatchVerdict Verdict, PlaybackDecision Decision);
+/// <param name="Unsettled">Set when the item's segments are not read yet and could still make the stop count.</param>
+public sealed record StopDecision(WatchVerdict Verdict, PlaybackDecision Decision, UnsettledStop? Unsettled = null);
+
+/// <summary>A stop to be judged once more when the item's segments are known, exactly as it was when it came in.</summary>
+/// <param name="Segments">The reading that is under way.</param>
+/// <param name="Before">The watch as it was before the stop.</param>
+/// <param name="TrustsPosition">Whether the stop position may stand in for a watch with too few reports.</param>
+public sealed record UnsettledStop(Task<PlaybackSegments> Segments, WatchState Before, PlaybackObservation Seen, DateTimeOffset At, bool TrustsPosition);

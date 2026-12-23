@@ -73,6 +73,10 @@ Playback at up to 2× speed counts in full. A stop that did not count is written
 
 By default your trackers are updated when the player exits, as above. Under **Sync Behaviour** on your settings page, you can instead choose a **completion percentage** from 60% up to the server's resume percentage, in steps of 5: your trackers are then updated during playback, as soon as you have watched that much. Jellyfin's own watched mark does not change, and the same rules about skipping and seeking apply.
 
+- Stopping at or past your percentage counts too, even when Jellyfin leaves the item unwatched because its own percentage is higher. An episode still updates once.
+- A change to your percentage applies from the next thing you play, not to what is playing now. If an administrator lowers the server's resume percentage below yours, that applies at once, and your trackers wait for the player to exit.
+- The update comes with the first report from your player that shows enough viewing, so it can be a few seconds late. A player that reports no session is judged when it stops, and an item with no known length follows Jellyfin's own played mark.
+
 Administrators set a **Default completion percentage** under **Sync Behaviour** for users who have not chosen their own; in each user's choices it is marked **(default)**. It starts at Jellyfin's own, on player exit.
 
 #### Which titles are updated
