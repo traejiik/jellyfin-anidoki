@@ -136,6 +136,8 @@ public partial class TriggerCharacterizationTests {
         var episode = TraceEpisode(1420);
         new Player(this, user, episode, "phone play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:19:20", 1160).Stop("17 05:19:21", completed: false);
         Saved(user, episode, 1160);
+        // Hours pass, so the watch leaves memory and is read back from the database, which it reached long before.
+        await _checkpoints.Flush();
 
         new Player(this, user, episode, "tv play", "tv").Start("17 21:00:00", 1160).PlayTo("17 21:04:00", 1400).Stop("17 21:04:01");
         await _runner.Drain();
