@@ -13,6 +13,7 @@ using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
+using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Characterization;
@@ -67,6 +68,8 @@ public partial class TriggerCharacterizationTests {
     private int _maxResumePct = 90;
     /// <summary>The server's settings once playback started, so a test can change them while it goes on.</summary>
     private ServerConfiguration _configuration = null!;
+    /// <summary>Trackers of a second user. Everyone else shares the harness's.</summary>
+    private readonly Dictionary<(Guid User, ApiName Provider), FakeTracker> _ownTrackers = [];
     private PlaybackSegmentReader? _segments;
     private TimeSpan _segmentWait = TimeSpan.FromSeconds(30);
 
@@ -75,6 +78,7 @@ public partial class TriggerCharacterizationTests {
         _directory = NewDirectory();
         _maxResumePct = 90;
         _segments = null;
+        _ownTrackers.Clear();
         _segmentWait = TimeSpan.FromSeconds(30);
         _logs = new CapturedLogs();
         _store = new OperationStore(new AniDokiDatabase(Path.Combine(_directory, "anidoki.db")), TimeProvider.System);
@@ -86,6 +90,7 @@ public partial class TriggerCharacterizationTests {
         _marks = new ManualMarkStore(TimeProvider.System);
         _capabilities = new ManualMarkCapabilityRegistry(AniDokiDatabase.ForDataPath(_directory), Path.Combine(_directory, "manual-capabilities.json"));
         _notifications = new NotificationEventStore();
+        _fromTheStart = _notifications.Read(Guid.NewGuid(), "any", null).Cursor;
         _harness.Configuration.watchedTickboxUpdatesProvider = true;
         _clock = new MutableTime(DateTimeOffset.UtcNow);
         _ledger = Ledger(_directory, _clock);
@@ -117,7 +122,7 @@ public partial class TriggerCharacterizationTests {
         _http, IdServices.Arm(), IdServices.AnimeList(), new MemoryCache(new MemoryCacheOptions()), _notifications, runner, _ledger,
         _watches = WatchTrackerTests.Tracker(_clock, _userData, checkpoints: _checkpoints, segments: _segments,
             server: _configuration = new ServerConfiguration { MaxResumePct = _maxResumePct, MinResumeDurationSeconds = 300 }), _marks) {
-        ClientOverride = (provider, _) => _harness.Tracker(provider),
+        ClientOverride = (provider, config) => _ownTrackers.TryGetValue((config.UserId, provider), out FakeTracker? own) ? own : _harness.Tracker(provider),
         SegmentWait = _segmentWait,
         Clock = _clock
     };
