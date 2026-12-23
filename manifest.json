@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/traejiik/jellyfin-anidoki/development/docs/assets/branding/anidoki-card.png",
     "versions": [
       {
+        "version": "3.0.0.0",
+        "targetAbi": "12.4.0.0",
+        "changelog": "## What's Changed\n### Breaking changes\n* Count each watch once, resume unfinished episodes and choose how much skipping counts by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/145\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.5.0...v3.0.0",
+        "timestamp": "2026-12-23T04:45:07Z",
+        "checksum": "84400aba71460a47e391fce5c8f77308",
+        "sourceUrl": "https://github.com/traejiik/jellyfin-anidoki/releases/download/v3.0.0/anidoki_3.0.0.0.zip"
+      },
+      {
         "version": "2.5.0.0",
         "targetAbi": "12.4.0.0",
         "changelog": "## What's Changed\n### Features\n* Tighten the top bar to match Task Timeline by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/132\n* Show tracker start and finish dates in the progress popup by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/139\n* Edit tracker start and finish dates in the progress popup by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/140\n* Edit tracker rewatches in the progress popup by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/141\n* Preview episodes before marking them unplayed by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/142\n### Documentation\n* Point the shared tokens at the Jellyfin page kit by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/133\n* Shorten the README and move the details to a guide by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/138\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.4.0...v2.5.0",
