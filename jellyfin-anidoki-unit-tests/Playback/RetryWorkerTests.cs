@@ -12,6 +12,7 @@ using jellyfin_anidoki_unit_tests.Characterization;
 using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
@@ -238,5 +239,93 @@ public class RetryWorkerTests {
 
         Assert.That(Worker().RunNow(_retries.ForUser(_user).Single().Id, Guid.NewGuid()), Is.InstanceOf<RetryRun.Forbidden>());
         Assert.That(Worker().RunNow(Guid.NewGuid(), _user), Is.EqualTo(new RetryRun.Refused(RetryRun.Gone)));
+    }
+
+    /// <summary>
+    /// Watches a completed film or finale again while the tracker answers its write with an error, then runs the retry.
+    /// </summary>
+    /// <param name="arrived">The rewatch count the tracker holds afterwards, whatever it answered.</param>
+    private async Task<OperationView> RetryARewatch(ApiName provider, bool film, int arrived, TrackerFailureKind error = TrackerFailureKind.Transient) {
+        _harness.ConfigureUser(_user, planToWatchOnly: false, rewatchCompleted: true, provider);
+        BaseItem item = film ? _harness.Library.Movie("Fixture Movie") : _harness.Library.Episode("Fixture Show", 1, 12);
+        _harness.Library.Library.Setup(manager => manager.GetItemById(item.Id)).Returns(item);
+        FakeTracker tracker = _harness.Tracker(provider);
+        _harness.SeedAll(Entry(1));
+        tracker.FailingWrites.Add(1);
+        tracker.WriteFailure = error;
+        await _runner.Enqueue(_user, OperationKind.Playback, OperationSources.Describe(item),
+            operation => _replay.Run(item, _user, OperationKind.Playback, null, operation), retry: new RetrySubject(item.Id, OperationKind.Playback))!.Completion;
+        Assert.That(tracker.Writes, Has.Count.EqualTo(1));
+        tracker.Add(Entry(arrived));
+        _clock.Now = Start.AddMinutes(2);
+        return await RunTheRetry();
+
+        Anime Entry(int count) => SyncHarness.Entry(SyncHarness.EntryId, film ? "Fixture Movie" : "Fixture Show", film ? 1 : 12,
+            new MyListStatus { Status = Status.Completed, NumEpisodesWatched = film ? 1 : 12, RewatchCount = count });
+    }
+
+    [Test]
+    public async Task ARewatchThatArrivedDespiteTheErrorIsNotCountedTwice([Values] bool film) {
+        var retry = await RetryARewatch(ApiName.AniList, film, 2);
+
+        Assert.That(_harness.Tracker(ApiName.AniList).Writes, Has.Count.EqualTo(1));
+        Assert.That(retry.State, Is.EqualTo(OperationState.NoChange));
+        Assert.That(_retries.ForUser(_user), Is.Empty);
+    }
+
+    [Test]
+    public async Task ARewatchTheTrackerNeverGotIsCountedByTheRetry([Values] bool film) {
+        var retry = await RetryARewatch(ApiName.AniList, film, 1);
+
+        Assert.That(_harness.Tracker(ApiName.AniList).Writes.Last().RewatchCount, Is.EqualTo(2));
+        Assert.That(retry.State, Is.EqualTo(OperationState.Succeeded));
+    }
+
+    /// <summary>MyAnimeList never says how often a title was rewatched, so nothing shows whether the first try arrived.</summary>
+    [Test]
+    public async Task ARewatchNobodyCanCheckIsLeftToTheUser() {
+        var retry = await RetryARewatch(ApiName.Mal, false, 1);
+
+        Assert.That(_harness.Tracker(ApiName.Mal).Writes, Has.Count.EqualTo(1));
+        Assert.That(retry.State, Is.EqualTo(OperationState.Skipped));
+        Assert.That(_store.ReadActions(retry.OperationId).Single().Step, Is.EqualTo("rewatch-unclear"));
+    }
+
+    /// <summary>A tracker that limits requests has not made the change, so there is nothing to check.</summary>
+    [Test]
+    public async Task ARewatchTheTrackerTurnedAwayIsCountedByTheRetry() {
+        var retry = await RetryARewatch(ApiName.Mal, false, 1, TrackerFailureKind.RateLimited);
+
+        // MyAnimeList is asked for its count first, so one rewatch is two writes.
+        Assert.That(_harness.Tracker(ApiName.Mal).Writes.Last().RewatchCount, Is.EqualTo(2));
+        Assert.That(retry.State, Is.EqualTo(OperationState.Succeeded));
+    }
+
+    /// <summary>The second try never reached the tracker, so the third still has to look at what the first sent.</summary>
+    [Test]
+    public async Task ALaterRetryStillKnowsWhatTheFirstTrySent() {
+        FakeTracker tracker = _harness.Tracker(ApiName.AniList);
+        _harness.ConfigureUser(_user, planToWatchOnly: false, rewatchCompleted: true, ApiName.AniList);
+        BaseItem item = _harness.Library.Episode("Fixture Show", 1, 12);
+        _harness.Library.Library.Setup(manager => manager.GetItemById(item.Id)).Returns(item);
+        _harness.SeedAll(Entry(1));
+        tracker.FailingWrites.Add(1);
+        tracker.WriteFailure = TrackerFailureKind.Transient;
+        await _runner.Enqueue(_user, OperationKind.Playback, OperationSources.Describe(item),
+            operation => _replay.Run(item, _user, OperationKind.Playback, null, operation), retry: new RetrySubject(item.Id, OperationKind.Playback))!.Completion;
+        tracker.Add(Entry(2));
+        tracker.ReadFailure = TrackerFailureKind.Transient;
+        _clock.Now = Start.AddMinutes(2);
+        await RunTheRetry();
+        tracker.ReadFailure = null;
+
+        _clock.Now = Start.AddMinutes(12);
+        Assert.That(Worker().RunDue(), Is.EqualTo(1));
+        await _runner.Drain();
+
+        Assert.That(tracker.Writes, Has.Count.EqualTo(1));
+
+        static Anime Entry(int count) => SyncHarness.Entry(SyncHarness.EntryId, "Fixture Show", 12,
+            new MyListStatus { Status = Status.Completed, NumEpisodesWatched = 12, RewatchCount = count });
     }
 }

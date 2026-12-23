@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Trackers;
 
 namespace jellyfin_anidoki.Settings;
@@ -13,6 +14,8 @@ public sealed class UserConfigurationResponse {
         ShowLogNotifications = config?.ShowLogNotifications ?? true;
         ShowAttentionNotifications = config?.ShowAttentionNotifications ?? true;
         TrackerThresholdPercent = config?.TrackerThresholdPercent;
+        SeekProtection = config?.SeekProtection;
+        RecogniseSegments = config?.RecogniseSegments;
         DefaultTracker = config?.DefaultTracker;
         ConnectedProviders = config?.UserApiAuth?
             .Where(auth => !string.IsNullOrWhiteSpace(auth.AccessToken))
@@ -25,6 +28,8 @@ public sealed class UserConfigurationResponse {
     public bool ShowLogNotifications { get; }
     public bool ShowAttentionNotifications { get; }
     public int? TrackerThresholdPercent { get; }
+    public SeekProtection? SeekProtection { get; }
+    public bool? RecogniseSegments { get; }
     public ApiName? DefaultTracker { get; }
     public ApiName[] ConnectedProviders { get; }
 }

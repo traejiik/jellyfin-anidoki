@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using jellyfin_anidoki.AnimeIds;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Execution;
 using jellyfin_anidoki.ManualMarks;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Notifications;
@@ -43,7 +44,8 @@ public sealed class TriggerReplay(
 
     /// <param name="trigger">Playback, WatchedToggle or ConfirmedManual: which update rules apply.</param>
     /// <param name="only">The one tracker a retry updates; null for all the user's trackers.</param>
-    public async Task Run(BaseItem item, Guid userId, OperationKind trigger, ApiName? only, OperationContext operation) {
+    /// <param name="earlier">What the runs before this one did.</param>
+    public async Task Run(BaseItem item, Guid userId, OperationKind trigger, ApiName? only, OperationContext operation, EarlierRuns? earlier = null) {
         var (source, notification) = trigger switch {
             OperationKind.WatchedToggle => (SyncUpdateSource.LegacyManual, SyncNotificationTrigger.LegacyManual),
             OperationKind.ConfirmedManual => (SyncUpdateSource.ConfirmedManual, SyncNotificationTrigger.ConfirmedManual),
@@ -53,7 +55,9 @@ public sealed class TriggerReplay(
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, _delayer) {
             WatchState = watchState,
             ClientOverride = ClientOverride,
-            OnlyProvider = only
+            OnlyProvider = only,
+            Earlier = earlier,
+            TrackerProgress = operation.NoteTracker
         };
         bool finished = false;
         try {

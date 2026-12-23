@@ -248,7 +248,7 @@ test('the completion percentage select offers player exit and percentages, and m
     const select = row.find(node => node.tag === 'select');
     const [exit, during] = select.children;
     assert.equal(exit.label, 'When the player exits');
-    assert.deepEqual(exit.children.map(option => [option.value, option.textContent]), [['0', '90% (default)']], 'no admin default: player exit is the default');
+    assert.deepEqual(exit.children.map(option => [option.value, option.textContent]), [['0', '90% (Default)']], 'no admin default: player exit is the default');
     assert.equal(during.label, 'During playback');
     assert.deepEqual(during.children.map(option => option.textContent), ['60%', '65%', '70%', '75%', '80%', '85%', '90%']);
     assert.equal(select.value, '75');
@@ -258,14 +258,14 @@ test('the completion percentage select offers player exit and percentages, and m
     assert.deepEqual(changes, [null, 60], 'picking the default follows it');
 });
 
-test('with an admin default of 70%, that option reads (default), following it shows it, and player exit is a choice of its own', t => {
+test('with an admin default of 70%, that option reads (Default), following it shows it, and player exit is a choice of its own', t => {
     setup(t);
     const changes = [];
     const row = common.thresholdSetting({ value: null, serverDefault: 70, maxResumePct: 85, choices: [60, 65, 70, 75, 80, 85], onChange: value => changes.push(value), signal: new AbortController().signal });
     const select = row.find(node => node.tag === 'select');
     const [exit, during] = select.children;
     assert.deepEqual(exit.children.map(option => option.textContent), ['85%']);
-    assert.deepEqual(during.children.map(option => option.textContent), ['60%', '65%', '70% (default)', '75%', '80%', '85%']);
+    assert.deepEqual(during.children.map(option => option.textContent), ['60%', '65%', '70% (Default)', '75%', '80%', '85%']);
     assert.equal(select.value, '70', 'following the default shows it');
     select.value = '0'; select.dispatchEvent(new Event('change'));
     select.value = '70'; select.dispatchEvent(new Event('change'));

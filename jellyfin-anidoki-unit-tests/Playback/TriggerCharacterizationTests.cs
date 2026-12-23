@@ -13,6 +13,7 @@ using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
+using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Characterization;
@@ -25,6 +26,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
@@ -43,7 +45,7 @@ namespace jellyfin_anidoki_unit_tests.Playback;
 /// factories below, never an assertion.
 /// </summary>
 [TestFixture, NonParallelizable]
-public class TriggerCharacterizationTests {
+public partial class TriggerCharacterizationTests {
     private string _directory = null!;
     private OperationStore _store = null!;
     private OperationRunner _runner = null!;
@@ -61,10 +63,23 @@ public class TriggerCharacterizationTests {
     private IHostedService? _second;
     private MutableTime _clock = null!;
     private CompletionLedger _ledger = null!;
+    private WatchCheckpointWriter _checkpoints = null!;
+    private WatchTracker _watches = null!;
+    private int _maxResumePct = 90;
+    /// <summary>The server's settings once playback started, so a test can change them while it goes on.</summary>
+    private ServerConfiguration _configuration = null!;
+    /// <summary>Trackers of a second user. Everyone else shares the harness's.</summary>
+    private readonly Dictionary<(Guid User, ApiName Provider), FakeTracker> _ownTrackers = [];
+    private PlaybackSegmentReader? _segments;
+    private TimeSpan _segmentWait = TimeSpan.FromSeconds(30);
 
     [SetUp]
     public void SetUp() {
         _directory = NewDirectory();
+        _maxResumePct = 90;
+        _segments = null;
+        _ownTrackers.Clear();
+        _segmentWait = TimeSpan.FromSeconds(30);
         _logs = new CapturedLogs();
         _store = new OperationStore(new AniDokiDatabase(Path.Combine(_directory, "anidoki.db")), TimeProvider.System);
         _runner = new OperationRunner(_store, _logs.For<OperationRunner>());
@@ -75,15 +90,19 @@ public class TriggerCharacterizationTests {
         _marks = new ManualMarkStore(TimeProvider.System);
         _capabilities = new ManualMarkCapabilityRegistry(AniDokiDatabase.ForDataPath(_directory), Path.Combine(_directory, "manual-capabilities.json"));
         _notifications = new NotificationEventStore();
+        _fromTheStart = _notifications.Read(Guid.NewGuid(), "any", null).Cursor;
         _harness.Configuration.watchedTickboxUpdatesProvider = true;
         _clock = new MutableTime(DateTimeOffset.UtcNow);
         _ledger = Ledger(_directory, _clock);
+        _checkpoints = WatchTrackerTests.Checkpoints(Path.Combine(_directory, "anidoki.db"));
+        _watches = WatchTrackerTests.Tracker(_clock, _userData, checkpoints: _checkpoints);
     }
 
     [TearDown]
     public async Task TearDown() {
+        // Bounded, so a stop that never settles fails its test instead of hanging the whole run.
         if (_host != null)
-            await _host.StopAsync(CancellationToken.None);
+            await _host.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
         if (_second != null)
             await _second.StopAsync(CancellationToken.None);
         // Bounded, so a test that reintroduces a hang fails instead of hanging the whole run.
@@ -93,6 +112,7 @@ public class TriggerCharacterizationTests {
         }
         _runner.Dispose();
         _harness.Dispose();
+        await _checkpoints.Flush();
         Directory.Delete(_directory, true);
     }
 
@@ -100,11 +120,16 @@ public class TriggerCharacterizationTests {
     private IHostedService PlaybackHost(OperationRunner runner) => new PlaybackListener(_sessions.Object, _loggerFactory,
         new Mock<IHttpClientFactory>().Object, _harness.Library.Library.Object, new Mock<IServerApplicationHost>().Object,
         _http, IdServices.Arm(), IdServices.AnimeList(), new MemoryCache(new MemoryCacheOptions()), _notifications, runner, _ledger,
-        WatchTrackerTests.Tracker(_clock, _userData), _marks);
+        _watches = WatchTrackerTests.Tracker(_clock, _userData, checkpoints: _checkpoints, segments: _segments,
+            server: _configuration = new ServerConfiguration { MaxResumePct = _maxResumePct, MinResumeDurationSeconds = 300 }), _marks) {
+        ClientOverride = (provider, config) => _ownTrackers.TryGetValue((config.UserId, provider), out FakeTracker? own) ? own : _harness.Tracker(provider),
+        SegmentWait = _segmentWait,
+        Clock = _clock
+    };
 
     private IHostedService ToggleHost() => new UserDataServerEntry(_userData.Object, _harness.Library.Library.Object, _loggerFactory,
         _http, new Mock<IServerApplicationHost>().Object, new Mock<IHttpClientFactory>().Object, new MemoryCache(new MemoryCacheOptions()),
-        IdServices.Arm(), IdServices.AnimeList(), _marks, _capabilities, null!, _runner, _ledger, null!);
+        IdServices.Arm(), IdServices.AnimeList(), _marks, _capabilities, null!, _runner, _ledger, _watches, null!);
 
     private async Task StartPlayback(OperationRunner? runner = null) {
         _host = PlaybackHost(runner ?? _runner);
@@ -487,10 +512,11 @@ public class TriggerCharacterizationTests {
         _clock.Now = _clock.Now.AddSeconds(1);
         Report("skipped", episode, 1380, false, user);
         StopAt("skipped", episode, 1400, user);
+        // The skip may have been an ending, so the stop waits for the segments.
+        await WaitUntil(() => _logs.At(LogLevel.Information).Any(line => line.Contains("Did not count Episode 5 as watched", StringComparison.Ordinal)));
         await _runner.Drain();
 
         Assert.That(_store.ReadForUser(user.Id), Is.Empty);
-        Assert.That(_logs.At(LogLevel.Information), Has.Some.Contains("Did not count Episode 5 as watched"));
     }
 
     [Test]
@@ -590,7 +616,7 @@ public class TriggerCharacterizationTests {
     }
 
     [TestCase("session", true, "at 80%")]
-    [TestCase("", true, "on player exit, not at 80%, because the client sent no play session")]
+    [TestCase("", true, "on player exit, not at 80%, because the client sent no session")]
     [TestCase("session", false, "on player exit, not at 80%, because the item has no runtime")]
     public async Task AStartLogsWhenTheTrackersAreUpdated(string playSessionId, bool timed, string expected) {
         var user = NewUser();
@@ -603,6 +629,16 @@ public class TriggerCharacterizationTests {
         Report(playSessionId, episode, 0, true, user);
 
         Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo($"Playback of Episode 5 updates the trackers for user {user.Id} {expected}"));
+    }
+
+    [Test]
+    public async Task AStartKnownOnlyByItsDeviceSaysThePercentageWaitsForTheStop() {
+        var user = await StartTrace();
+
+        new Player(this, user, TimedEpisode(), null, "box", deviceOnly: true).Start("17 05:00:00", 0);
+
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo(
+            $"Playback of Episode 5 updates the trackers for user {user.Id} at 80%, but not before the player exits, because the client sent no session"));
     }
 
     [Test]

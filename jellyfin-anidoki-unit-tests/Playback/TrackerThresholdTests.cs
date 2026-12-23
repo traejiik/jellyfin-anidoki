@@ -39,4 +39,12 @@ public class TrackerThresholdTests {
     [TestCase(95, false)]
     public void AUserMayFollowTheDefaultChoosePlayerExitOrAPercentage(int? chosen, bool valid) =>
         Assert.That(TrackerThreshold.IsValidForUser(chosen, 90), Is.EqualTo(valid));
+
+    [TestCase(null, 70, 70, TargetOrigin.Admin)]
+    [TestCase(null, null, null, TargetOrigin.Admin)]
+    [TestCase(0, 70, null, TargetOrigin.User)]
+    [TestCase(65, 70, 65, TargetOrigin.User)]
+    [TestCase(90, 70, 70, TargetOrigin.Admin)]
+    public void TheTargetSaysWhoseSettingApplies(int? user, int? serverDefault, int? percent, TargetOrigin origin) =>
+        Assert.That(TrackerThreshold.Resolve(user, serverDefault, 85), Is.EqualTo(new TrackerTarget(percent, origin)));
 }

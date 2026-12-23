@@ -1,9 +1,7 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Playback;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -17,34 +15,21 @@ public sealed class ManualMarkWorker(ManualMarkQueue queue, ManualMarkStore stor
             var request = store.QueuedRequest(operationId);
             if (request == null)
                 continue;
-            if (!Admit(request)) {
-                // The in-memory prompt says no further confirmation is needed, as it does after a playback update.
-                store.Supersede(request.UserId, request.SourceItemId);
-                continue;
-            }
             string source = request.SourceEpisode is { } episode ? $"{request.SourceTitle} · episode {episode}" : request.SourceTitle;
-            if (runner.Enqueue(request.UserId, OperationKind.ConfirmedManual, source, operation => service.Execute(operationId, operation), operationId,
-                    retry: new RetrySubject(request.SourceItemId, OperationKind.ConfirmedManual)) == null) {
-                store.Complete(operationId, ManualMarkState.Failed, [], "AniDoki storage is unavailable, so trackers were not updated.");
-                logger.LogWarning("Manual mark {OperationId} was not sent because AniDoki storage is unavailable", operationId);
+            // A mark confirmed within the window of a completion of the same item is dropped.
+            var claim = ledger.Once(request.UserId, request.SourceItemId, operationId.ToString("N"), CompletionTrigger.ConfirmedManual, CompletionLedger.DedupeWindow);
+            switch (runner.EnqueueOnce(request.UserId, OperationKind.ConfirmedManual, source, operation => service.Execute(operationId, operation), claim, operationId,
+                new RetrySubject(request.SourceItemId, OperationKind.ConfirmedManual))) {
+                case OperationRunner.Admission.Duplicate:
+                    logger.LogDebug("Dropped the confirmed mark for {Title}, because a recent watch already updated trackers", request.SourceTitle);
+                    // The in-memory prompt says no further confirmation is needed, as it does after a playback update.
+                    store.Supersede(request.UserId, request.SourceItemId);
+                    break;
+                case OperationRunner.Admission.Unavailable(var error):
+                    store.Complete(operationId, ManualMarkState.Failed, [], "AniDoki storage is unavailable, so trackers were not updated.");
+                    logger.LogWarning("Manual mark for {Title} was not sent because AniDoki storage is unavailable: {ErrorMessage}", request.SourceTitle, error);
+                    break;
             }
-        }
-    }
-
-    /// <summary>
-    /// Asks the ledger; false drops a mark confirmed within <see cref="CompletionLedger.DedupeWindow"/> of a completion
-    /// of the same item. Storage errors let the mark through, and enqueuing then reports them.
-    /// </summary>
-    private bool Admit(ManualMarkRequest request) {
-        try {
-            if (ledger.TryRecord(request.UserId, request.SourceItemId, request.OperationId.ToString("N"), CompletionTrigger.ConfirmedManual,
-                    request.OperationId, CompletionLedger.DedupeWindow))
-                return true;
-            logger.LogDebug("Dropped the confirmed mark for {Title}, because a recent watch already updated trackers", request.SourceTitle);
-            return false;
-        } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogDebug("Could not check the completion ledger for {Title}: {ErrorMessage}", request.SourceTitle, error.Message);
-            return true;
         }
     }
 }

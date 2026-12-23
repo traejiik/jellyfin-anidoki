@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Notifications;
@@ -208,5 +209,45 @@ public class OperationRunnerTests {
 
         Assert.That(handle.OperationId, Is.EqualTo(id));
         Assert.That(_store.Read(id), Is.Not.Null);
+    }
+
+    [Test]
+    public async Task AClaimThatRefusesRecordsAndRunsNothing() {
+        Guid user = Guid.NewGuid();
+        bool ran = false;
+
+        var admission = _runner.EnqueueOnce(user, OperationKind.Playback, "x", _ => {
+            ran = true;
+            return Task.CompletedTask;
+        }, (_, _, _) => false);
+        await _runner.Drain();
+
+        Assert.That(admission, Is.InstanceOf<OperationRunner.Admission.Duplicate>());
+        Assert.That(ran, Is.False);
+        Assert.That(_store.ReadForUser(user), Is.Empty);
+    }
+
+    [Test]
+    public async Task ARefusedOperationRunsNothingAndCanBeTriedAgainUnderTheSameId() {
+        Guid user = Guid.NewGuid(), id = Guid.NewGuid();
+        int runs = 0;
+        OperationTestSupport.Refuse(_directory, "operations");
+
+        var refused = Try();
+        await _runner.Drain();
+        Assert.That(refused, Is.InstanceOf<OperationRunner.Admission.Unavailable>());
+        Assert.That(runs, Is.Zero);
+
+        OperationTestSupport.Accept(_directory, "operations");
+        var started = Try();
+        await _runner.Drain();
+        Assert.That(started, Is.InstanceOf<OperationRunner.Admission.Started>());
+        Assert.That(runs, Is.EqualTo(1));
+        Assert.That(_store.ReadForUser(user).Single().OperationId, Is.EqualTo(id));
+
+        OperationRunner.Admission Try() => _runner.EnqueueOnce(user, OperationKind.Playback, "x", _ => {
+            runs++;
+            return Task.CompletedTask;
+        }, (_, _, _) => true, id);
     }
 }

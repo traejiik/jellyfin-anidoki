@@ -102,7 +102,15 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
         serviceCollection.AddScoped<Notifications.AuthenticatedSessionResolver>();
         serviceCollection.AddSingleton<Notifications.NotificationEventStore>();
         serviceCollection.AddHostedService<Notifications.NotificationDeliveryService>();
+        serviceCollection.AddSingleton<Playback.PlaybackSegmentReader>();
+        serviceCollection.AddSingleton(provider => new Playback.WatchCheckpointStore(
+            Storage.AniDokiDatabase.ForDataPath(provider.GetRequiredService<IApplicationPaths>().DataPath)));
+        serviceCollection.AddSingleton<Playback.WatchCheckpointWriter>();
         serviceCollection.AddSingleton<Playback.WatchTracker>();
+        serviceCollection.AddSingleton<Playback.WatchCheckpointCleanup>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<Playback.WatchCheckpointCleanup>());
+        serviceCollection.AddSingleton<MediaBrowser.Controller.Events.IEventConsumer<Jellyfin.Data.Events.Users.UserDeletedEventArgs>>(
+            provider => provider.GetRequiredService<Playback.WatchCheckpointCleanup>());
         serviceCollection.AddHostedService<Playback.PlaybackListener>();
         serviceCollection.AddHostedService<UserDataServerEntry>();
     }

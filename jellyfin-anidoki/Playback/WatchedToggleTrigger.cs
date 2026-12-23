@@ -92,39 +92,28 @@ public sealed class WatchedToggleTrigger(
         }
 
         Video item = kept.MaxBy(mark => mark.Item.IndexNumber).Item;
-        Guid operationId = Guid.NewGuid();
-        if (!Admit(userId, item, operationId))
-            return;
-        var handle = runner.Enqueue(userId, OperationKind.WatchedToggle, OperationSources.Describe(item), operation => Update(item, userId, operation), operationId,
-            retry: new RetrySubject(item.Id, OperationKind.WatchedToggle));
-        if (handle == null) {
-            _logger.LogWarning("Watched-mark update for {ItemName} was not started because AniDoki storage is unavailable", item.Name);
-            return;
-        }
-        // One batch at a time, so a mass update reaches the trackers in order.
-        await handle.Completion;
-    }
-
-    /// <summary>
-    /// Asks the ledger; false drops a mark made within <see cref="CompletionLedger.DedupeWindow"/> of a completion of the
-    /// same item. Storage errors let the mark through, and enqueuing then reports them.
-    /// </summary>
-    private bool Admit(Guid userId, Video item, Guid operationId) {
-        try {
-            if (ledger.TryRecord(userId, item.Id, Guid.NewGuid().ToString("N"), CompletionTrigger.Toggle, operationId, CompletionLedger.DedupeWindow))
-                return true;
-            _logger.LogDebug("Dropped the watched mark for {ItemName}, because a recent watch already updated trackers", item.Name);
-            return false;
-        } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            _logger.LogDebug("Could not check the completion ledger for {ItemName}: {ErrorMessage}", item.Name, error.Message);
-            return true;
+        // A mark made within the window of a completion of the same item is dropped.
+        var claim = ledger.Once(userId, item.Id, Guid.NewGuid().ToString("N"), CompletionTrigger.Toggle, CompletionLedger.DedupeWindow);
+        switch (runner.EnqueueOnce(userId, OperationKind.WatchedToggle, OperationSources.Describe(item), operation => Update(item, userId, operation), claim,
+            retry: new RetrySubject(item.Id, OperationKind.WatchedToggle))) {
+            case OperationRunner.Admission.Started(var handle):
+                // One batch at a time, so a mass update reaches the trackers in order.
+                await handle.Completion;
+                break;
+            case OperationRunner.Admission.Unavailable(var error):
+                _logger.LogWarning("Watched-mark update for {ItemName} was not started because AniDoki storage is unavailable: {ErrorMessage}", item.Name, error);
+                break;
+            default:
+                _logger.LogDebug("Dropped the watched mark for {ItemName}, because a recent watch already updated trackers", item.Name);
+                break;
         }
     }
 
     private async Task Update(Video item, Guid userId, OperationContext operation) {
         var collector = new PlaybackOutcomeCollector(operation.Record);
         var pipeline = new SyncPipeline(libraryManager, loggerFactory, httpContextAccessor, serverApplicationHost, httpClientFactory, arm, animeList, memoryCache, delayer) {
-            WatchState = watchState
+            WatchState = watchState,
+            TrackerProgress = operation.NoteTracker
         };
         bool finished = false;
         try {

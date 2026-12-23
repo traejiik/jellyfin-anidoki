@@ -32,6 +32,8 @@
       "ShowLogNotifications": false,
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
+      "SeekProtection": 0,
+      "RecogniseSegments": false,
       "DefaultTracker": null
     },
     {
@@ -47,6 +49,8 @@
       "ShowLogNotifications": true,
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
+      "SeekProtection": null,
+      "RecogniseSegments": null,
       "DefaultTracker": null
     }
   ],
@@ -77,6 +81,9 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": false,
   "DefaultTrackerThresholdPercent": 70,
+  "DefaultSeekProtection": 1,
+  "DefaultRecogniseSegments": false,
+  "SettingsVersion": 1,
   "ToastSeconds": 5,
   "NotificationSeconds": 6,
   "AllowUserNotifications": true,
@@ -122,6 +129,8 @@
       "ShowLogNotifications": false,
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
+      "SeekProtection": 0,
+      "RecogniseSegments": false,
       "DefaultTracker": null
     },
     {
@@ -137,6 +146,8 @@
       "ShowLogNotifications": true,
       "ShowAttentionNotifications": true,
       "TrackerThresholdPercent": null,
+      "SeekProtection": null,
+      "RecogniseSegments": null,
       "DefaultTracker": null
     }
   ],
@@ -167,6 +178,9 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": false,
   "DefaultTrackerThresholdPercent": 70,
+  "DefaultSeekProtection": 1,
+  "DefaultRecogniseSegments": false,
+  "SettingsVersion": 1,
   "ToastSeconds": 5,
   "NotificationSeconds": 6,
   "AllowUserNotifications": true,
@@ -194,6 +208,9 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": true,
   "DefaultTrackerThresholdPercent": null,
+  "DefaultSeekProtection": 2,
+  "DefaultRecogniseSegments": true,
+  "SettingsVersion": 0,
   "ToastSeconds": 5,
   "NotificationSeconds": 6,
   "AllowUserNotifications": true,
@@ -221,6 +238,9 @@
   "simklUpdateAllHonoured": false,
   "applySavedMatches": true,
   "DefaultTrackerThresholdPercent": null,
+  "DefaultSeekProtection": 2,
+  "DefaultRecogniseSegments": true,
+  "SettingsVersion": 0,
   "ToastSeconds": 5,
   "NotificationSeconds": 6,
   "AllowUserNotifications": true,

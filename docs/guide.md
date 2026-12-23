@@ -58,19 +58,57 @@ The popup needs File Transformation, and the administrator's user authentication
 
 When you stop playing an episode or movie, AniDōki updates your trackers only if Jellyfin marked it played **and** you actually played it to Jellyfin's resume percentage (90% by default, set by the administrator under **Playback → Resume**).
 
-- Skipping up to 3 minutes or 10% of the runtime, whichever is longer, still counts, so skipping an opening or ending is fine.
-- Seeking to the credits does not count, even though Jellyfin marks the episode played.
-- Resuming from where you left off counts the part you watched before.
+- Skipping up to 20% of the runtime still counts: almost 5 minutes of a 24-minute episode, in all. Going back to watch a part you skipped gives its time back. [Seek protection](#seek-protection) changes how much.
+- Skipping an opening, ending, recap, preview or commercial costs none of that when Jellyfin has a media segment for it, whichever plugin found it. No such plugin is needed; without segments these skips use the 20% like any other.
+- Seeking to the credits does not count, even though Jellyfin marks the episode played, unless seek protection is off.
+- Resuming from where you left off counts the parts you watched before, after a server restart and on another device too. Landing up to 30 seconds past that place costs nothing. Another device picks them up once the first has not played for 2 minutes; two devices playing at the same time are counted apart.
+- An unfinished episode is kept for as long as it takes: there is no time limit, so you can drop one and go on months later. AniDōki keeps the 500 you played most recently.
+- Marking an item unwatched forgets the parts you had watched. So does replacing its file with one of another length.
 - Watching an episode again counts as a rewatch only when you play it through.
+- An episode that has counted does not count again until you start it again, however long its player stays paused or open, on any device, and after a server restart.
 - Items shorter than Jellyfin's minimum resume duration (5 minutes by default), and items with no known length, follow Jellyfin's own played mark.
+- Some players report too little to measure. See [When a player reports too little](#when-a-player-reports-too-little).
 
-Playback at up to 2× speed counts in full. A stop that did not count is written to the log as "Did not count … as watched".
+Playback at up to 2× speed counts in full. The log says why a stop did not count; [An episode did not count](#an-episode-did-not-count) shows how to read it.
 
 #### Completion percentage
 
 By default your trackers are updated when the player exits, as above. Under **Sync Behaviour** on your settings page, you can instead choose a **completion percentage** from 60% up to the server's resume percentage, in steps of 5: your trackers are then updated during playback, as soon as you have watched that much. Jellyfin's own watched mark does not change, and the same rules about skipping and seeking apply.
 
-Administrators set a **Default completion percentage** under **Sync Behaviour** for users who have not chosen their own; in each user's choices it is marked **(default)**. It starts at Jellyfin's own, on player exit.
+- Stopping at or past your percentage counts too, even when Jellyfin leaves the item unwatched because its own percentage is higher. An episode still updates once.
+- A change to your percentage applies from the next thing you play, not to what is playing now. If an administrator lowers the server's resume percentage below yours, that applies at once, and your trackers wait for the player to exit.
+- The update comes with the first report from your player that shows enough viewing, so it can be a few seconds late. Some players are only judged [when they stop](#when-a-player-reports-too-little).
+
+Administrators set a **Default completion percentage** under **Sync Behaviour** for users who have not chosen their own; in each user's choices it is marked **(Default)**. It starts at Jellyfin's own, on player exit.
+
+#### Seek protection
+
+**Seek protection**, under **Sync Behaviour**, sets how much you can skip and still have an episode or movie count. The percentage is a share of the runtime and covers all skips together.
+
+| Choice | You can skip |
+|---|---|
+| Off | Any amount: only the position counts, so jumping ahead counts as watching |
+| Relaxed | 40%, about 10 minutes of a 24-minute episode |
+| Balanced | 20%, about 5 minutes |
+| Strict | 10%, about 2 minutes |
+
+**Recognise skippable media segments** is on by default and keeps skipped openings, endings, recaps, previews and commercials out of that allowance. Turned off, they count like any other skip. It has no effect while seek protection is off, and keeps its value for when you turn protection back on.
+
+Jellyfin gets its media segments from plugins such as Intro Skipper or SkipMe.db. AniDōki only reads the ones Jellyfin has: it never starts a scan or looks them up online, and an opening that two plugins mark is forgiven once.
+
+Administrators set the defaults for both under **Sync Behaviour**: Balanced and on, for new and upgraded servers alike. Your own choice stays when an administrator changes a default; picking the option marked **(Default)**, or setting the switch to the server's default, follows the administrator again. A change applies from the next thing you play.
+
+#### When a player reports too little
+
+AniDōki measures what you watch from the reports your player sends to Jellyfin, normally every few seconds. When some are missing, it never guesses in your favour:
+
+| What the player sends | What decides |
+|---|---|
+| No session, only a device | Your percentage, but when playback stops and not during it |
+| Nothing that tells it from another player | The rules for player exit |
+| Only a stop | Jellyfin's played mark and the place where it stopped, against the server's percentage; with seek protection off, against yours |
+| Only paused reports, such as a forgotten browser tab | Nothing counts |
+| A position but no length for the item | Jellyfin's played mark |
 
 #### Which titles are updated
 
@@ -80,7 +118,11 @@ Administrators set a **Default completion percentage** under **Sync Behaviour** 
 
 ### Retries, history and attention
 
-When a tracker is busy or unreachable, AniDōki tries the update again 2 minutes, 10 minutes, 1 hour and 6 hours later, and stops after the fourth try. A restart in the middle of an update runs it again once Jellyfin is back.
+When a tracker is busy or unreachable, AniDōki tries the update again 2 minutes, 10 minutes, 1 hour and 6 hours later, and stops after the fourth try. A restart in the middle of an update runs it again once Jellyfin is back, for the trackers that were not done yet; an update that restarts keep cutting off is run again three times at most.
+
+If AniDōki's own database is busy when you finish an episode, the update is tried again as you go on watching, or at the next restart. The log says so, and says when it gives up.
+
+A rewatch is never counted twice on a guess. When AniDōki cannot tell whether a tracker already counted one, because the connection failed or Jellyfin stopped at that moment, your Sync History shows it as skipped with "This rewatch may already be counted", and you can check the count on the tracker.
 
 A settings page left open while AniDōki was updated cannot save: it says "AniDōki was updated. Reload this page to see the new settings.", so an old page never resets a setting it does not know. Reload the browser tab, then save again.
 
@@ -144,6 +186,13 @@ Webhook URLs, like tracker tokens and client secrets, are kept in the AniDōki d
 
 ## Upgrading
 
+### To 3.0
+
+- **Skipping:** everyone starts with [seek protection](#seek-protection) on Balanced and segment recognition on. Earlier versions allowed 10% of the runtime or 3 minutes, whichever was more, so more skipping counts now in anything longer than 15 minutes. Choose Strict for the nearest match.
+- **When trackers update:** completion percentages and player-exit choices are kept. A percentage now also counts when you stop past it, even if Jellyfin leaves the item unwatched, so some updates come earlier than they did.
+- **Unfinished episodes:** the parts you watch are stored from the first playback after the upgrade. An episode you began earlier goes on from Jellyfin's resume position.
+- **Going back:** 2.x still opens the upgraded database, with your accounts, matches and history. It does not use the stored parts of unfinished episodes, and it drops the new skipping choices the next time its settings are saved. To return to exactly how it was, stop Jellyfin and copy the `AniDoki` folder in Jellyfin's data folder and `jellyfin-anidoki.xml` in its `plugins/configurations` folder before you upgrade, and put both back with the old version.
+
 ### To 2.0
 
 - AniDōki 2.0 needs Jellyfin 12.4 or newer. Servers on Jellyfin 12.2 keep being offered AniDōki 1.x.
@@ -164,7 +213,32 @@ Each sync, preview, playback update and manual confirmation is an operation, and
 [2026-11-22 19:06:05.988 +00:00] [INF] [SyncToTrackers 120558ab-7999-4843-98f8-69144f50996e user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee] jellyfin_anidoki.Operations.OperationRunner: SyncToTrackers 120558ab-7999-4843-98f8-69144f50996e finished as NoChange
 ```
 
-By default the file also has AniDōki's **debug** lines: how each title was matched, which tracker calls were made and how long each step took. Turn **Write debug lines to the AniDōki log** off under Settings > Advanced to keep only results, warnings and errors. Jellyfin's own log (`log_yyyyMMdd.log`) keeps its usual level either way and still has AniDōki's result lines.
+By default the file also has AniDōki's **debug** lines: why each playback counted or not, how each title was matched, which tracker calls were made and how long each step took. Turn **Write debug lines to the AniDōki log** off under Settings > Advanced to keep only results, warnings and errors. Jellyfin's own log (`log_yyyyMMdd.log`) keeps its usual level either way and still has AniDōki's result lines.
+
+### An episode did not count
+
+Search the AniDōki log for the episode's name. With debug lines on, every stop has a "Playback of … stopped at" line with the reason. When Jellyfin marked the episode played but AniDōki did not count it, a "Did not count" line follows, with debug lines off too:
+
+```text
+Playback of Episode 4 stopped at 1410 s, last reported at 1410 s, for user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee: it stayed below the target; credited 1067 s of the 1136 s needed (played 783 s, skipped 627 s with 284 s allowed, recognised 0 s, restored 0 s), 85 progress reports judged by Measured, watch 07d0a21c-6464-42f8-bdc3-59672048f85b by Jellyfin session, target 80%, the user's choice, seek protection Balanced
+Did not count Episode 4 as watched; playback reached 1067 s of the 1136 s needed
+```
+
+- **Position:** playback stopped at 1410 s of a 1420 s episode. That alone does not count.
+- **Target:** 80% of the episode, 1136 s.
+- **Played:** 783 s were watched. **Restored** is what you had watched earlier, on this or another device.
+- **Skipped:** 627 s were jumped over, and Balanced lets 284 s of that count (20% of the episode). The other 343 s are lost. **Recognised** skips, such as an opening, are listed apart and use none of the allowance.
+- **Credit:** 783 s played and 284 s of skipping make 1067 s, 69 s short of the target.
+
+Here the user had skipped too much. Watching the skipped part, choosing Relaxed or lowering the percentage would have counted it. Other lines to look for:
+
+| The line says | What it means |
+|---|---|
+| `judged by OnlyPaused` | The player only ever reported being paused, as a forgotten browser tab does |
+| `judged by NoEvidence` | The player sent [too little to measure](#when-a-player-reports-too-little) |
+| `Jellyfin did not count it as finished` | Trackers update on player exit, and playback stopped before Jellyfin's own percentage |
+| `a later watch of this item went on from here` | Another device continued the episode, and that one is measured |
+| `another watch of this item counted` | The episode already counted on another device |
 
 ### Reporting a problem
 

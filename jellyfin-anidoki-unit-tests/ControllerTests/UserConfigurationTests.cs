@@ -13,6 +13,7 @@ using jellyfin_anidoki.Auth;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
@@ -277,6 +278,62 @@ public partial class UserConfigurationTests {
 
         Assert.That(_requesterConfig.TrackerThresholdPercent, Is.EqualTo(percent));
         Assert.That(((UserConfigurationResponse)result.Value!).TrackerThresholdPercent, Is.EqualTo(percent));
+    }
+
+    /// <summary>The server's own percentage was lowered since. The page sends the stored value back with every save.</summary>
+    [Test]
+    public void AStoredPercentageTheServerNoLongerAllowsDoesNotBlockOtherSettings() {
+        _requesterConfig.TrackerThresholdPercent = 95;
+
+        var result = _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { TrackerThresholdPercent = 95, AddUnlistedAnime = true });
+
+        Assert.That(result, Is.InstanceOf<OkObjectResult>());
+        Assert.That((_requesterConfig.TrackerThresholdPercent, _requesterConfig.AddUnlistedAnime), Is.EqualTo((95, true)));
+    }
+
+    [TestCase(SeekProtection.Off, false)]
+    [TestCase(SeekProtection.Strict, null)]
+    [TestCase(null, true)]
+    [TestCase(null, null)]
+    public void SeekSettingsAreSavedAndReadBack(SeekProtection? protection, bool? recognise) {
+        (_requesterConfig.SeekProtection, _requesterConfig.RecogniseSegments) = (SeekProtection.Balanced, true);
+        _targetConfig.SeekProtection = SeekProtection.Relaxed;
+
+        var result = (OkObjectResult)_settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = protection, RecogniseSegments = recognise });
+
+        var response = (UserConfigurationResponse)result.Value!;
+        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.RecogniseSegments), Is.EqualTo((protection, recognise)));
+        Assert.That((response.SeekProtection, response.RecogniseSegments), Is.EqualTo((protection, recognise)));
+        Assert.That(_targetConfig.SeekProtection, Is.EqualTo(SeekProtection.Relaxed));
+    }
+
+    [Test]
+    public void AUsersFirstSaveKeepsTheirSeekSettings() {
+        _plugin.Configuration.UserConfig = [];
+
+        _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = SeekProtection.Strict, RecogniseSegments = false });
+
+        UserConfig saved = _plugin.Configuration.UserConfig!.Single();
+        Assert.That((saved.SeekProtection, saved.RecogniseSegments), Is.EqualTo((SeekProtection.Strict, false)));
+    }
+
+    [Test]
+    public void ASeekProtectionThatIsNotValidIsRefused() {
+        var result = _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = (SeekProtection)99, AddUnlistedAnime = true });
+
+        Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.AddUnlistedAnime), Is.EqualTo(((SeekProtection?)null, false)));
+    }
+
+    [Test]
+    public void ThePageIsToldWhichSeekDefaultsApply() {
+        (_plugin.Configuration.DefaultSeekProtection, _plugin.Configuration.DefaultRecogniseSegments) = (SeekProtection.Off, false);
+        var parameters = (Parameters)_settings.GetFrontendParametersUser(null);
+        Assert.That((parameters.defaultSeekProtection, parameters.defaultRecogniseSegments), Is.EqualTo((SeekProtection.Off, false)));
+
+        _plugin.Configuration.DefaultSeekProtection = (SeekProtection)99;
+        parameters = (Parameters)_settings.GetFrontendParametersUser(null);
+        Assert.That(parameters.defaultSeekProtection, Is.EqualTo(SeekProtection.Balanced));
     }
 
     [TestCase(ApiName.Mal)]

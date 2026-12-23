@@ -515,7 +515,7 @@ export function bindDraftWarning(view, isDirty, signal) {
 
 // The Completion percentage row (D3). value: the saved choice: null follows the admin's default, 0 is player exit, or a
 // percentage; choices: the percentages the server allows; fallsBack: the saved percentage is above the server's, so the
-// default applies. serverDefault: the admin's default (null for player exit), whose option reads "(default)".
+// default applies. serverDefault: the admin's default (null for player exit), whose option reads "(Default)".
 // userName names the user on the admin's panel; without it the wording speaks to the signed-in user. server: the admin's
 // own default row, where null is player exit.
 export function thresholdSetting({ value, maxResumePct = 90, choices, fallsBack = false, userName, serverDefault = null, server = false, onChange, signal }) {
@@ -540,7 +540,7 @@ export function thresholdSetting({ value, maxResumePct = 90, choices, fallsBack 
     const defaultValue = server ? exitValue : choices.includes(serverDefault) ? String(serverDefault) : exitValue;
     const label = (percent, optionValue) => server
         ? (optionValue === exitValue ? `${percent}% (Jellyfin default)` : `${percent}%`)
-        : (optionValue === defaultValue ? `${percent}% (default)` : `${percent}%`);
+        : (optionValue === defaultValue ? `${percent}% (Default)` : `${percent}%`);
     const select = element('select', 'doki-input doki-setting-select');
     select.id = id; select.setAttribute('aria-labelledby', title.id); select.setAttribute('aria-describedby', help.id);
     const exit = element('optgroup'); exit.label = 'When the player exits';
@@ -557,6 +557,66 @@ export function thresholdSetting({ value, maxResumePct = 90, choices, fallsBack 
     }, { signal });
     row.append(text, select);
     return row;
+}
+
+// How much of the runtime each protection lets a user skip (SeekPolicy.cs).
+const seekProtections = [['Off', 0], ['Relaxed', 40], ['Balanced', 20], ['Strict', 10]];
+
+// Marks a control that has no effect now, so unlocking the page after a save does not enable it.
+export function setAvailable(input, available) {
+    input.disabled = !available;
+    if (available) delete input.dataset.unavailable; else input.dataset.unavailable = 'true';
+}
+
+// The Seek protection and segment rows. value and defaults: { protection, recognise }. In a user's value null follows the
+// admin's default, which reads "(Default)"; picking the default follows it again. server: the admin's own defaults, never null.
+// userName as in thresholdSetting. onChange gets the whole value.
+export function seekSettings({ value, defaults, userName, server = false, onChange, signal }) {
+    const id = `doki-seek-${server ? 'server' : userName ? 'admin' : 'user'}`;
+    const inherited = server ? value : defaults;
+    let current = { ...value };
+    const protection = () => current.protection ?? inherited.protection;
+
+    const row = element('div', 'doki-setting-row doki-seek-row');
+    const text = element('div', 'doki-setting-text');
+    const title = element('strong', '', server ? 'Default seek protection' : 'Seek protection'); title.id = `${id}-title`;
+    const help = element('span', 'doki-help', server
+        ? 'How much users can skip and still have an episode count, unless they choose their own. A change applies from the next thing they play.'
+        : `How much ${userName ?? 'you'} can skip and still have an episode count. A change applies from the next thing ${userName ? 'they' : 'you'} play.`);
+    help.id = `${id}-help`;
+    const summary = element('span', 'doki-help'); summary.id = `${id}-summary`;
+    text.append(title, help, summary);
+    const select = element('select', 'doki-input doki-setting-select');
+    select.id = id; select.setAttribute('aria-labelledby', title.id); select.setAttribute('aria-describedby', `${help.id} ${summary.id}`);
+    for (const [name, percent] of seekProtections) {
+        const option = element('option', '', `${name}${percent ? ` • ${percent}%` : ''}${!server && name === defaults.protection ? ' (Default)' : ''}`);
+        option.value = name; select.append(option);
+    }
+    select.value = protection();
+    row.append(text, select);
+
+    const recogniseRow = element('label', 'doki-check');
+    const recognise = element('input', 'doki-switch'); recognise.id = `${id}-segments`; recognise.type = 'checkbox'; recognise.setAttribute('role', 'switch');
+    recognise.checked = current.recognise ?? inherited.recognise;
+    const recogniseText = element('span'), recogniseHelp = element('span', 'doki-help');
+    recogniseText.append(element('strong', '', server ? 'Recognise skippable media segments by default' : 'Recognise skippable media segments'), recogniseHelp);
+    recogniseRow.append(recognise, recogniseText);
+
+    const show = () => {
+        const percent = seekProtections.find(([name]) => name === protection())?.[1];
+        const off = protection() === 'Off';
+        summary.textContent = off ? 'Only the position counts, so jumping ahead counts as watching.'
+            : `Skipping up to ${percent}% in all still counts: about ${Math.round(24 * percent / 100)} minutes of a 24-minute episode.`;
+        setAvailable(recognise, !off);
+        recogniseHelp.textContent = off ? 'Not used while seek protection is off.'
+            : 'Openings, endings and other segments Jellyfin knows don’t count as skipped.';
+    };
+    const change = next => { current = { ...current, ...next }; show(); onChange({ ...current }); };
+    select.addEventListener('change', () => change({ protection: !server && select.value === defaults.protection ? null : select.value }), { signal });
+    // A user's switch set to the server's default follows it, as the select does.
+    recognise.addEventListener('change', () => change({ recognise: !server && recognise.checked === defaults.recognise ? null : recognise.checked }), { signal });
+    show();
+    return [row, recogniseRow];
 }
 
 // summaries: provider key → { lastUpdate, attention, signInAgain, replaceToken }. A linked row shows lastUpdate as its second line
@@ -684,7 +744,7 @@ export function renderAccounts(container, { linked, visible, admin = false, user
             }, { signal });
             row.append(disconnect);
         } else if (provider.key === 'Annict' && !admin) {
-            row.append(element('span', 'doki-help', 'Ask your administrator to link a personal token.'));
+            row.append(element('span', 'doki-help doki-row-note', 'Ask your administrator to link a personal token.'));
         } else if (provider.key === 'Kitsu' || provider.key === 'Annict') {
             row.append(button('Link', () => credentialForm()));
         } else {

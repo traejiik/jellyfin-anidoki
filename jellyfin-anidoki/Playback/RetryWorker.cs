@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using jellyfin_anidoki.Execution;
 using jellyfin_anidoki.Operations;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -89,12 +90,13 @@ public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, Trig
             return new RetryRun.Refused(RetryRun.Gone);
         }
         Guid operationId = Guid.NewGuid();
+        EarlierRuns earlier = retries.Earlier(row);
         // Before enqueuing, so the next tick does not start it twice. The row read before the lease still names the
         // operation this retry follows.
         retries.Lease(row.Id, operationId);
         var subject = new RetrySubject(row.SourceItem, row.Trigger, row.Attempt, row.Provider, row.LastOperationId);
         var handle = runner.Enqueue(row.UserId, OperationKind.Retry, OperationSources.Describe(item),
-            operation => replay.Run(item, row.UserId, row.Trigger, row.Provider, operation), operationId, retry: subject);
+            operation => replay.Run(item, row.UserId, row.Trigger, row.Provider, operation, earlier), operationId, retry: subject);
         if (handle == null) {
             logger.LogWarning("({Provider}) Retry for {ItemName} was not started because AniDoki storage is unavailable", row.Provider, item.Name);
             return new RetryRun.Unavailable();

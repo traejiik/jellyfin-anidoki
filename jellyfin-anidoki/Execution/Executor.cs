@@ -21,7 +21,7 @@ public sealed record ActionSource(Guid ItemId, int Episode);
 /// <see cref="Plan"/> does the reading and planning alone and records nothing; <see cref="ApplyPlanned"/> writes one planned target.
 /// </summary>
 public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPolicy policy, PlaybackOutcomeCollector? outcomes,
-    TimeProvider clock, ILogger logger, ActionSource? source = null) {
+    TimeProvider clock, ILogger logger, ActionSource? source = null, EarlierRun? earlier = null) {
     /// <summary>A read older than this is read again before anything is written from it.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(60);
 
@@ -192,13 +192,15 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
     }
 
     // Titles, ReadAt and the score are left out: a re-read always has a new ReadAt, and titles and scores do not affect a plan.
-    private static bool SameEntry(EntryState first, EntryState second) =>
+    internal static bool SameEntry(EntryState first, EntryState second) =>
         first.TotalEpisodes == second.TotalEpisodes && WithoutScore(first.List) == WithoutScore(second.List);
 
     private static ListState? WithoutScore(ListState? list) => list is null ? null : list with { Score = null };
 
-    private PlanDecision Decide(ResolvedTarget target, EntryState state) =>
-        Planner.Plan(new PlanInput(target.TargetEpisode, state, rules, policy, tracker.Capabilities, _quirks, clock.GetUtcNow().LocalDateTime));
+    private PlanDecision Decide(ResolvedTarget target, EntryState state) {
+        PlanDecision decision = Planner.Plan(new PlanInput(target.TargetEpisode, state, rules, policy, tracker.Capabilities, _quirks, clock.GetUtcNow().LocalDateTime));
+        return earlier?.Guard(decision, state, tracker.Capabilities.ReportsRewatchCount) ?? decision;
+    }
 
     private async Task Apply(Write write, EntryState read, ActionTrace trace, CancellationToken cancellationToken) {
         EntryState planned = write.PlannedAgainst;

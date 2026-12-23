@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using MediaBrowser.Common.Configuration;
@@ -33,6 +34,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
         _secrets = new SecretStore(Database);
         LoadCredentials();
         HonourSimklUpdateAll();
+        StampSettingsVersion();
         Logging.AniDokiLogFile.IncludeDebugLines(PluginConfiguration.LogFileDebug);
         if (Logging.AniDokiLogFile.Folder == null)
             _logger.LogInformation("Could not set up the AniDoki log file; AniDoki lines go to the Jellyfin log only");
@@ -121,6 +123,19 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
         _logger.LogInformation("Turned on the Simkl setting to update every episode, which was already in effect");
     }
 
+    /// <summary>Notes that this server has started with the current settings, new ones at their defaults.</summary>
+    private void StampSettingsVersion() {
+        if (StorageError != null || PluginConfiguration.SettingsVersion >= PluginConfiguration.CurrentSettingsVersion)
+            return;
+        PluginConfiguration.SettingsVersion = PluginConfiguration.CurrentSettingsVersion;
+        try {
+            SaveConfiguration();
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) {
+            // Only a note, and the next start writes it again.
+            _logger.LogWarning("Could not save the settings version: {ErrorMessage}", error.Message);
+        }
+    }
+
     public override void SaveConfiguration() => SaveConfiguration(Configuration);
 
     /// <summary>Writes credentials to the database first, then the XML; if the database write fails, nothing is written.</summary>
@@ -137,12 +152,24 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
     }
 
     /// <summary>The admin page posts configuration without credentials; carry the current ones over before saving.</summary>
+    /// <exception cref="ArgumentException">A new seek setting is not valid; Jellyfin answers 400 and nothing is saved.</exception>
     public override void UpdateConfiguration(BasePluginConfiguration configuration) {
         if (configuration is PluginConfiguration incoming) {
+            RefuseInvalidSeekSettings(incoming);
             lock (Configuration)
                 SecretOverlay.Apply(incoming, SecretOverlay.Extract(Configuration));
         }
         base.UpdateConfiguration(configuration);
+    }
+
+    private void RefuseInvalidSeekSettings(PluginConfiguration incoming) {
+        string? problem = SeekPolicy.Problem(incoming.DefaultSeekProtection, Configuration.DefaultSeekProtection);
+        foreach (UserConfig user in incoming.UserConfig ?? []) {
+            UserConfig? stored = Configuration.UserConfig?.FirstOrDefault(config => config.UserId == user.UserId);
+            problem ??= SeekPolicy.Problem(user.SeekProtection, stored?.SeekProtection);
+        }
+        if (problem != null)
+            throw new ArgumentException(problem, nameof(incoming));
     }
 
     public void CheckPluginPages(IApplicationPaths applicationPaths, IServerConfigurationManager serverConfigurationManager) {

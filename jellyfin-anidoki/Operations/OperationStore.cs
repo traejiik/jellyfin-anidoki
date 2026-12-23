@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.Json;
+using jellyfin_anidoki.Execution;
 using jellyfin_anidoki.Notifications;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers;
@@ -11,6 +14,15 @@ using Microsoft.Data.Sqlite;
 namespace jellyfin_anidoki.Operations;
 
 /// <summary>
+/// Decides, in the transaction that records an operation, whether it may start, and records what it is for.
+/// </summary>
+/// <returns>False to record nothing, because the work is already recorded.</returns>
+public delegate bool OperationClaim(SqliteConnection connection, SqliteTransaction transaction, Guid operationId);
+
+/// <summary>How far a watch's update got with one tracker, as it is stored.</summary>
+internal enum TrackerProgress { Started, Finished }
+
+/// <summary>
 /// Persists operations and the outcome of each action in the plugin database. Every method throws
 /// <see cref="InvalidOperationException"/> when the database is unavailable.
 /// </summary>
@@ -18,8 +30,25 @@ public sealed class OperationStore(AniDokiDatabase database, TimeProvider clock)
     /// <param name="previewOf">The preview an apply writes the selected rows of; null for anything else.</param>
     /// <param name="retryAttempt">Which attempt a <see cref="OperationKind.Retry"/> is; null for anything else.</param>
     /// <param name="retryOf">The operation a <see cref="OperationKind.Retry"/> follows; null for anything else.</param>
-    public void Create(Guid id, Guid userId, OperationKind kind, string source, Guid? previewOf = null, int? retryAttempt = null, Guid? retryOf = null) =>
-        Execute("INSERT INTO operations (id, user_id, kind, state, source, created_utc, preview_of, retry_attempt, retry_of) VALUES ($id, $user, $kind, $state, $source, $now, $previewOf, $attempt, $retryOf)",
+    public void Create(Guid id, Guid userId, OperationKind kind, string source, Guid? previewOf = null, int? retryAttempt = null, Guid? retryOf = null) {
+        using var connection = database.Open();
+        Insert(connection, null, id, userId, kind, source, previewOf, retryAttempt, retryOf);
+    }
+
+    /// <summary>Records the operation together with what it is for, both or neither.</summary>
+    /// <returns>False when <paramref name="claim"/> refused, so nothing was recorded.</returns>
+    public bool CreateClaimed(Guid id, Guid userId, OperationKind kind, string source, OperationClaim claim) {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (!claim(connection, transaction, id))
+            return false;
+        Insert(connection, transaction, id, userId, kind, source, null, null, null);
+        transaction.Commit();
+        return true;
+    }
+
+    private void Insert(SqliteConnection connection, SqliteTransaction? transaction, Guid id, Guid userId, OperationKind kind, string source, Guid? previewOf, int? retryAttempt, Guid? retryOf) =>
+        Execute(connection, transaction, "INSERT INTO operations (id, user_id, kind, state, source, created_utc, preview_of, retry_attempt, retry_of) VALUES ($id, $user, $kind, $state, $source, $now, $previewOf, $attempt, $retryOf)",
             ("$id", Id(id)), ("$user", Id(userId)), ("$kind", kind.ToString()), ("$state", nameof(OperationState.Queued)), ("$source", source), ("$now", Now()),
             ("$previewOf", previewOf is { } preview ? Id(preview) : DBNull.Value), ("$attempt", (object?)retryAttempt ?? DBNull.Value),
             ("$retryOf", retryOf is { } previous ? Id(previous) : DBNull.Value));
@@ -53,6 +82,47 @@ public sealed class OperationStore(AniDokiDatabase database, TimeProvider clock)
             ("$plannedAgainst", detail?.PlannedAgainst is { } against ? ActionJson.Write(against) : DBNull.Value),
             ("$matchRevision", (object?)detail?.MatchRevision ?? DBNull.Value),
             ("$previewSeq", (object?)detail?.PreviewSeq ?? DBNull.Value));
+
+    /// <summary>
+    /// Notes how far a watch's update got with one tracker, for <see cref="CompletionLedger"/>: about to be written to, or done.
+    /// Does nothing for an operation that is not a watch's current one.
+    /// </summary>
+    public void NoteTracker(Guid id, ApiName provider, bool finished) =>
+        Execute("UPDATE watch_completions SET trackers = json_set(COALESCE(trackers, '{}'), '$.' || $provider, $progress) WHERE operation_id = $id",
+            ("$id", Id(id)), ("$provider", provider.ToString()), ("$progress", (finished ? TrackerProgress.Finished : TrackerProgress.Started).ToString()));
+
+    /// <summary>
+    /// The entries, as they were before, that an operation and the ones it retried sent a change to, on one tracker. Changes the
+    /// tracker certainly refused are left out.
+    /// </summary>
+    internal static EarlierRun Sent(SqliteConnection connection, Guid id, ApiName provider, bool cutOff) {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            WITH RECURSIVE chain (id) AS (SELECT $id UNION SELECT o.retry_of FROM operations o JOIN chain ON o.id = chain.id WHERE o.retry_of IS NOT NULL)
+            SELECT planned_against FROM operation_actions
+            WHERE operation_id IN (SELECT id FROM chain) AND provider = $provider AND planned_change IS NOT NULL
+                AND NOT (outcome = 'Failed' AND step <> 'transient')
+            """;
+        command.Parameters.AddWithValue("$id", Id(id));
+        command.Parameters.AddWithValue("$provider", provider.ToString());
+        using var reader = command.ExecuteReader();
+        var entries = new List<EntryState>();
+        while (reader.Read()) {
+            if (!reader.IsDBNull(0) && Entry(reader.GetString(0)) is { } entry)
+                entries.Add(entry);
+            else
+                cutOff = true;
+        }
+        return new EarlierRun(entries, cutOff);
+    }
+
+    private static EntryState? Entry(string json) {
+        try {
+            return ActionJson.Read<EntryState>(json);
+        } catch (JsonException) {
+            return null;
+        }
+    }
 
     public void Finish(Guid id, OperationState state, string? message) =>
         Execute("UPDATE operations SET state = $state, finished_utc = $now, message = $message WHERE id = $id",
@@ -141,28 +211,39 @@ public sealed class OperationStore(AniDokiDatabase database, TimeProvider clock)
             ("$state", nameof(OperationState.Interrupted)), ("$now", Now()),
             ("$message", "Jellyfin stopped before this finished. Updates already sent were kept."));
 
+    /// <summary>Removes finished operations and completions older than <paramref name="age"/>, except a watch's update that still has to run again.</summary>
     public int DeleteFinishedBefore(TimeSpan age) {
         string cutoff = Format(clock.GetUtcNow() - age);
         using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        const string Old = $"""
+            finished_utc IS NOT NULL AND finished_utc < $cutoff AND NOT (state = '{nameof(OperationState.Interrupted)}'
+                AND EXISTS (SELECT 1 FROM watch_completions c WHERE c.operation_id = operations.id AND c.requeued < $replays))
+            """;
         foreach (string table in new[] { "preview_rows", "resolution_check_rows", "operation_actions" }) {
             using var rows = connection.CreateCommand();
             rows.Transaction = transaction;
-            rows.CommandText = $"DELETE FROM {table} WHERE operation_id IN (SELECT id FROM operations WHERE finished_utc IS NOT NULL AND finished_utc < $cutoff)";
+            rows.CommandText = $"DELETE FROM {table} WHERE operation_id IN (SELECT id FROM operations WHERE {Old})";
             rows.Parameters.AddWithValue("$cutoff", cutoff);
+            rows.Parameters.AddWithValue("$replays", CompletionLedger.MaxReplays);
             rows.ExecuteNonQuery();
         }
         int removed;
         using (var operations = connection.CreateCommand()) {
             operations.Transaction = transaction;
-            operations.CommandText = "DELETE FROM operations WHERE finished_utc IS NOT NULL AND finished_utc < $cutoff";
+            operations.CommandText = $"DELETE FROM operations WHERE {Old}";
             operations.Parameters.AddWithValue("$cutoff", cutoff);
+            operations.Parameters.AddWithValue("$replays", CompletionLedger.MaxReplays);
             removed = operations.ExecuteNonQuery();
         }
         using (var completions = connection.CreateCommand()) {
             completions.Transaction = transaction;
-            completions.CommandText = "DELETE FROM watch_completions WHERE completed_utc < $cutoff";
+            completions.CommandText = """
+                DELETE FROM watch_completions WHERE completed_utc < $cutoff AND NOT (requeued < $replays
+                    AND EXISTS (SELECT 1 FROM operations o WHERE o.id = operation_id AND o.state IN ('Queued', 'Running', 'Interrupted')))
+                """;
             completions.Parameters.AddWithValue("$cutoff", cutoff);
+            completions.Parameters.AddWithValue("$replays", CompletionLedger.MaxReplays);
             completions.ExecuteNonQuery();
         }
         transaction.Commit();
@@ -206,7 +287,12 @@ public sealed class OperationStore(AniDokiDatabase database, TimeProvider clock)
 
     private int Execute(string sql, params (string Name, object Value)[] parameters) {
         using var connection = database.Open();
+        return Execute(connection, null, sql, parameters);
+    }
+
+    private static int Execute(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object Value)[] parameters) {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = sql;
         foreach (var (name, value) in parameters)
             command.Parameters.AddWithValue(name, value);

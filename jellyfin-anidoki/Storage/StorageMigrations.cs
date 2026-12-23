@@ -198,6 +198,36 @@ internal static class StorageMigrations {
             """),
         (10, """
             ALTER TABLE operations ADD COLUMN retry_of TEXT;
+            """),
+        (11, """
+            CREATE TABLE watch_checkpoints (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                player TEXT NOT NULL,
+                source TEXT NOT NULL,
+                runtime_ticks INTEGER,
+                position_ticks INTEGER NOT NULL,
+                coverage TEXT NOT NULL,
+                last_played_utc TEXT NOT NULL,
+                state TEXT NOT NULL,
+                revision INTEGER NOT NULL
+            );
+            CREATE INDEX watch_checkpoints_item ON watch_checkpoints (item_id, user_id);
+            CREATE INDEX watch_checkpoints_recent ON watch_checkpoints (user_id, state, last_played_utc);
+            """),
+        // requeued now counts the replays. Earlier versions replayed once and set it to 1, so those updates are done: 3 is
+        // CompletionLedger.MaxReplays. Nothing noted which trackers the update the upgrade cut off had reached, so it may have been
+        // any of them. A checkpoint that counted before its watch was linked cannot tell whether it was recorded.
+        (12, """
+            ALTER TABLE watch_completions ADD COLUMN watch_id TEXT;
+            ALTER TABLE watch_completions ADD COLUMN trackers TEXT;
+            UPDATE watch_completions SET requeued = 3 WHERE requeued > 0;
+            UPDATE watch_completions SET trackers = '{"AniList":"Started","Mal":"Started","Kitsu":"Started","Annict":"Started","Shikimori":"Started","Simkl":"Started"}'
+                WHERE requeued = 0 AND operation_id IN (SELECT id FROM operations WHERE state IN ('Running', 'Interrupted') AND started_utc IS NOT NULL);
+            UPDATE watch_checkpoints SET state = 'Closed' WHERE state = 'Finished';
+            CREATE INDEX watch_completions_watch ON watch_completions (watch_id);
+            CREATE INDEX watch_completions_operation ON watch_completions (operation_id);
             """)
     ];
 

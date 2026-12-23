@@ -48,7 +48,7 @@ public class PluginIntegrationTests {
     public void LoadingAnOlderConfigurationTurnsSimklUpdateAllOnOnce() {
         var xml = new Mock<IXmlSerializer>();
         xml.Setup(s => s.DeserializeFromFile(typeof(PluginConfiguration), It.IsAny<string>()))
-            .Returns(new PluginConfiguration { simklUpdateAll = false, simklUpdateAllHonoured = false });
+            .Returns(new PluginConfiguration { simklUpdateAll = false, simklUpdateAllHonoured = false, SettingsVersion = PluginConfiguration.CurrentSettingsVersion });
 
         var plugin = new Plugin(_paths.Object, CreateServerConfiguration(), xml.Object, NullLogger<Plugin>.Instance);
 
@@ -62,7 +62,7 @@ public class PluginIntegrationTests {
     public void SimklUpdateAllTurnedOffAfterTheFixStaysOff() {
         var xml = new Mock<IXmlSerializer>();
         xml.Setup(s => s.DeserializeFromFile(typeof(PluginConfiguration), It.IsAny<string>()))
-            .Returns(new PluginConfiguration { simklUpdateAll = false, simklUpdateAllHonoured = true });
+            .Returns(new PluginConfiguration { simklUpdateAll = false, simklUpdateAllHonoured = true, SettingsVersion = PluginConfiguration.CurrentSettingsVersion });
 
         var plugin = new Plugin(_paths.Object, CreateServerConfiguration(), xml.Object, NullLogger<Plugin>.Instance);
 

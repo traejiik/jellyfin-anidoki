@@ -21,6 +21,7 @@ internal static class DiscordOutcomeText {
         "already-watched" => "Episode already watched",
         "manual-forward-only" => "Already at or past this episode",
         "rewatch-disabled" => "Skipped · completed, and rewatching is off",
+        "rewatch-unclear" => "Skipped · this rewatch may already be counted",
         "rewatch-unsupported" => "Skipped · rewatching is not supported",
         "plan-to-watch-only" => "Skipped · not on Plan to Watch",
         "match-ignored" => "Skipped · ignored by a saved match",
