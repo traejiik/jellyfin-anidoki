@@ -34,12 +34,12 @@ AniDōki syncs your anime watch progress between Jellyfin and anime trackers.
 
 Download the ZIP from [Releases](https://github.com/traejiik/jellyfin-anidoki/releases), extract its three files into `plugins/anidoki` ([where that is](https://jellyfin.org/docs/general/server/plugins/#manual)) and restart Jellyfin.
 
-Upgrading from 1.x? See [Upgrading](docs/guide.md#upgrading).
+Upgrading from an earlier version? See [Upgrading](docs/guide.md#upgrading).
 
 ## Features
 
 - **Trackers:** MyAnimeList, AniList, Kitsu (beta), Annict (limited), Shikimori and Simkl.
-- **Automatic sync:** trackers update when you [actually watch](docs/guide.md#what-counts-as-watched) an episode or movie, on player exit or at a completion percentage you choose, and you decide how much skipping still counts.
+- **Automatic sync:** trackers update when you [actually watch](docs/guide.md#what-counts-as-watched) an episode or movie, on player exit or at a completion percentage you choose, and you decide [how much skipping still counts](docs/guide.md#seek-protection).
 - **[Progress popup](docs/guide.md#progress-popup):** see and edit each tracker's status, progress, rating, dates and rewatches, and sync Jellyfin to a tracker, with a preview before anything is unplayed.
 - **[Manual sync](docs/guide.md#manual-sync):** sync either way, previewing and picking the changes first.
 - **[Matches](docs/guide.md#matches):** shared and personal corrections when a tracker splits a season.
