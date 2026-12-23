@@ -786,7 +786,7 @@ export function renderAccounts(container, { linked, visible, admin = false, user
             }, { signal });
             row.append(disconnect);
         } else if (provider.key === 'Annict' && !admin) {
-            row.append(element('span', 'doki-help', 'Ask your administrator to link a personal token.'));
+            row.append(element('span', 'doki-help doki-row-note', 'Ask your administrator to link a personal token.'));
         } else if (provider.key === 'Kitsu' || provider.key === 'Annict') {
             row.append(button('Link', () => credentialForm()));
         } else {
