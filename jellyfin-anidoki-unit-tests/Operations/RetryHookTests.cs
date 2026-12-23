@@ -94,7 +94,9 @@ public class RetryHookTests {
         var view = _store.Read(handle.OperationId)!;
         Assert.That(view.Kind, Is.EqualTo(OperationKind.Retry));
         Assert.That(view.RetryAttempt, Is.EqualTo(2));
-        Assert.That(_store.Read(_runner.Enqueue(_user, OperationKind.Playback, "x", _ => Task.CompletedTask)!.OperationId)!.RetryAttempt, Is.Null);
+        var ordinary = _runner.Enqueue(_user, OperationKind.Playback, "x", _ => Task.CompletedTask)!;
+        await ordinary.Completion;
+        Assert.That(_store.Read(ordinary.OperationId)!.RetryAttempt, Is.Null);
     }
 
     [Test]
