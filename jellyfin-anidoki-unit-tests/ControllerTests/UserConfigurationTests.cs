@@ -13,6 +13,7 @@ using jellyfin_anidoki.Auth;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
@@ -277,6 +278,65 @@ public partial class UserConfigurationTests {
 
         Assert.That(_requesterConfig.TrackerThresholdPercent, Is.EqualTo(percent));
         Assert.That(((UserConfigurationResponse)result.Value!).TrackerThresholdPercent, Is.EqualTo(percent));
+    }
+
+    /// <summary>The server's own percentage was lowered since. The page sends the stored value back with every save.</summary>
+    [Test]
+    public void AStoredPercentageTheServerNoLongerAllowsDoesNotBlockOtherSettings() {
+        _requesterConfig.TrackerThresholdPercent = 95;
+
+        var result = _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { TrackerThresholdPercent = 95, AddUnlistedAnime = true });
+
+        Assert.That(result, Is.InstanceOf<OkObjectResult>());
+        Assert.That((_requesterConfig.TrackerThresholdPercent, _requesterConfig.AddUnlistedAnime), Is.EqualTo((95, true)));
+    }
+
+    [TestCase(SeekProtection.Off, null, false)]
+    [TestCase(SeekProtection.Custom, 0, true)]
+    [TestCase(SeekProtection.Custom, 50, null)]
+    [TestCase(null, null, null)]
+    public void SeekSettingsAreSavedAndReadBack(SeekProtection? protection, int? percent, bool? recognise) {
+        (_requesterConfig.SeekProtection, _requesterConfig.CustomSkipPercent, _requesterConfig.RecogniseSegments) = (SeekProtection.Strict, 5, true);
+        _targetConfig.SeekProtection = SeekProtection.Relaxed;
+
+        var result = (OkObjectResult)_settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = protection, CustomSkipPercent = percent, RecogniseSegments = recognise });
+
+        var response = (UserConfigurationResponse)result.Value!;
+        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.CustomSkipPercent, _requesterConfig.RecogniseSegments), Is.EqualTo((protection, percent, recognise)));
+        Assert.That((response.SeekProtection, response.CustomSkipPercent, response.RecogniseSegments), Is.EqualTo((protection, percent, recognise)));
+        Assert.That(_targetConfig.SeekProtection, Is.EqualTo(SeekProtection.Relaxed));
+    }
+
+    [Test]
+    public void AUsersFirstSaveKeepsTheirSeekSettings() {
+        _plugin.Configuration.UserConfig = [];
+
+        _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = SeekProtection.Custom, CustomSkipPercent = 15, RecogniseSegments = false });
+
+        UserConfig saved = _plugin.Configuration.UserConfig!.Single();
+        Assert.That((saved.SeekProtection, saved.CustomSkipPercent, saved.RecogniseSegments), Is.EqualTo((SeekProtection.Custom, 15, false)));
+    }
+
+    [TestCase((SeekProtection)99, null)]
+    [TestCase(SeekProtection.Custom, 51)]
+    [TestCase(SeekProtection.Custom, -1)]
+    [TestCase(SeekProtection.Balanced, 51)]
+    public void SeekSettingsThatAreNotValidAreRefused(SeekProtection protection, int? percent) {
+        var result = _settings.UpdateConfigurationUser(_requester.Id, new UserEditableConfig { SeekProtection = protection, CustomSkipPercent = percent, AddUnlistedAnime = true });
+
+        Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+        Assert.That((_requesterConfig.SeekProtection, _requesterConfig.CustomSkipPercent, _requesterConfig.AddUnlistedAnime), Is.EqualTo(((SeekProtection?)null, (int?)null, false)));
+    }
+
+    [Test]
+    public void ThePageIsToldWhichSeekDefaultsApply() {
+        (_plugin.Configuration.DefaultSeekProtection, _plugin.Configuration.DefaultCustomSkipPercent, _plugin.Configuration.DefaultRecogniseSegments) = (SeekProtection.Off, 35, false);
+        var parameters = (Parameters)_settings.GetFrontendParametersUser(null);
+        Assert.That((parameters.defaultSeekProtection, parameters.defaultCustomSkipPercent, parameters.defaultRecogniseSegments), Is.EqualTo((SeekProtection.Off, 35, false)));
+
+        (_plugin.Configuration.DefaultSeekProtection, _plugin.Configuration.DefaultCustomSkipPercent) = ((SeekProtection)99, 51);
+        parameters = (Parameters)_settings.GetFrontendParametersUser(null);
+        Assert.That((parameters.defaultSeekProtection, parameters.defaultCustomSkipPercent), Is.EqualTo((SeekProtection.Balanced, 20)));
     }
 
     [TestCase(ApiName.Mal)]

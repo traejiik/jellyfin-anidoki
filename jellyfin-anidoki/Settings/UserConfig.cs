@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Serialization;
 using System.Xml.Serialization;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Trackers;
 
 namespace jellyfin_anidoki.Settings;
@@ -89,6 +90,21 @@ public class UserEditableConfig {
     /// admin's <see cref="PluginConfiguration.DefaultTrackerThresholdPercent"/>.
     /// </summary>
     public int? TrackerThresholdPercent { get; set; }
+
+    /// <summary>How much skipping a watch may hold and still count; null follows the admin's <see cref="PluginConfiguration.DefaultSeekProtection"/>.</summary>
+    public SeekProtection? SeekProtection { get; set; }
+
+    /// <summary>
+    /// The share of the runtime that may be skipped under <see cref="Playback.SeekProtection.Custom"/>; null follows the admin's
+    /// <see cref="PluginConfiguration.DefaultCustomSkipPercent"/>. Kept while another protection is chosen.
+    /// </summary>
+    public int? CustomSkipPercent { get; set; }
+
+    /// <summary>
+    /// Whether skipping a media segment costs none of the allowance; null follows the admin's
+    /// <see cref="PluginConfiguration.DefaultRecogniseSegments"/>. Kept, without effect, while the protection is off.
+    /// </summary>
+    public bool? RecogniseSegments { get; set; }
 
     /// <summary>
     /// The tracker Your anime opens on, and that the series popup and the lists show first. Null, or a tracker that is

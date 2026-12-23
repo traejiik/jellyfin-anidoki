@@ -40,8 +40,8 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
     /// <summary>The most watches of one item kept for one user, so a client that keeps starting cannot fill the memory.</summary>
     internal const int MaxPerItem = 16;
 
-    /// <summary>How a user's next watch treats skips. Everyone has the default until it is a setting (H8.8).</summary>
-    internal Func<Guid, SeekPolicy> PolicyFor { get; init; } = _ => SeekPolicy.Default;
+    /// <summary>How a user's next watch treats skips. A watch keeps the policy it began with.</summary>
+    internal Func<Guid, SeekPolicy> PolicyFor { get; init; } = userId => SeekPolicy.ForUser(Plugin.Instance?.PluginConfiguration, userId);
 
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(1);
     private readonly ConcurrentDictionary<(Guid User, Guid Item), ItemWatches> _items = new();

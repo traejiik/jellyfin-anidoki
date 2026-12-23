@@ -46,7 +46,7 @@ export default function (view, host = view) {
     const unsupportedRewatch = () => connected().length > 0 && connected().every(provider => ['Simkl', 'Annict'].includes(provider));
     function setBusy(value) {
         cache.busy = value;
-        view.querySelectorAll('input, select, button').forEach(node => node.disabled = value);
+        view.querySelectorAll('input, select, button').forEach(node => node.disabled = value || 'unavailable' in node.dataset);
         if (!value && cache.saved) find('#RewatchCompleted').disabled = unsupportedRewatch();
         // Re-apply Discord's own disabled rules (Send test needs a saved webhook) after the page-wide unlock.
         if (!value) cache.discordRefresh?.();
@@ -125,7 +125,7 @@ export default function (view, host = view) {
     }
     function render(signal) {
         for (const field of ['PlanToWatchOnly', 'AddUnlistedAnime', 'RewatchCompleted', 'ShowLogNotifications', 'ShowAttentionNotifications']) find(`#${field}`).checked = cache.draft[field];
-        renderThreshold(signal);
+        renderThreshold(signal); renderSeekSettings(signal);
         nestSwitches(); showNotificationPermission();
         renderAccounts(signal);
         updateDirty();
@@ -137,7 +137,7 @@ export default function (view, host = view) {
         const usersChoose = state.usersChooseNotifications(cache.parameters);
         find('#notificationControls').hidden = !usersChoose; find('#notificationsManaged').hidden = usersChoose;
     }
-    function nestSwitches() { find('#addUnlistedRow').hidden = !cache.draft.PlanToWatchOnly; find('#ShowAttentionNotifications').disabled = !cache.draft.ShowLogNotifications; }
+    function nestSwitches() { find('#addUnlistedRow').hidden = !cache.draft.PlanToWatchOnly; common.setAvailable(find('#ShowAttentionNotifications'), cache.draft.ShowLogNotifications); }
     // Re-rendered with the page, so Discard and a save show the stored choice again.
     function renderThreshold(signal) {
         const maxResumePct = cache.parameters?.maxResumePct ?? 90, value = cache.draft.TrackerThresholdPercent;
@@ -146,6 +146,14 @@ export default function (view, host = view) {
             fallsBack: state.thresholdFallsBack(value, maxResumePct), signal,
             onChange: percent => { cache.draft.TrackerThresholdPercent = percent; updateDirty(); } }));
         if (cache.busy) find('#thresholdSetting select').disabled = true;
+    }
+    function renderSeekSettings(signal) {
+        const { defaultSeekProtection, defaultCustomSkipPercent, defaultRecogniseSegments } = cache.parameters ?? {};
+        find('#seekSettings').replaceChildren(...common.seekSettings({ signal,
+            value: { protection: cache.draft.SeekProtection, percent: cache.draft.CustomSkipPercent, recognise: cache.draft.RecogniseSegments },
+            defaults: { protection: defaultSeekProtection ?? 'Balanced', percent: defaultCustomSkipPercent ?? 20, recognise: defaultRecogniseSegments ?? true },
+            onChange: next => { Object.assign(cache.draft, { SeekProtection: next.protection, CustomSkipPercent: next.percent, RecogniseSegments: next.recognise }); updateDirty(); } }));
+        if (cache.busy) find('#seekSettings').querySelectorAll('input, select').forEach(node => node.disabled = true);
     }
     function renderAccounts(signal) {
         const available = (cache.parameters.providerList ?? []).map(provider => provider.Key);

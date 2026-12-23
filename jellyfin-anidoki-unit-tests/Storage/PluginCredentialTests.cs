@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using jellyfin_anidoki;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
 using jellyfin_anidoki.Trackers;
@@ -183,5 +184,71 @@ public class PluginCredentialTests {
         plugin.OnUninstalling();
 
         Assert.That(Directory.Exists(Path.Combine(_directory, "AniDoki")), Is.False);
+    }
+
+    [Test]
+    public void TheFirstStartNotesTheSettingsVersionOnce() {
+        var plugin = NewPlugin();
+        Assert.That(plugin.Configuration.SettingsVersion, Is.EqualTo(PluginConfiguration.CurrentSettingsVersion));
+
+        _xml.Setup(x => x.DeserializeFromFile(typeof(PluginConfiguration), It.IsAny<string>())).Returns(() => new PluginConfiguration { SettingsVersion = 7, simklUpdateAllHonoured = true });
+        _xml.Invocations.Clear();
+        Assert.That(NewPlugin().Configuration.SettingsVersion, Is.EqualTo(7), "a newer version's note stays after a downgrade");
+        _xml.Verify(x => x.SerializeToFile(It.IsAny<object>(), It.IsAny<string>()), Times.Never);
+    }
+
+    /// <summary>A read-only configuration folder must not stop the plugin from loading over a note.</summary>
+    [Test]
+    public void ASettingsVersionThatCannotBeSavedDoesNotStopTheStart() {
+        _xml.Setup(x => x.DeserializeFromFile(typeof(PluginConfiguration), It.IsAny<string>())).Returns(() => new PluginConfiguration { simklUpdateAllHonoured = true });
+        _xml.Setup(x => x.SerializeToFile(It.IsAny<object>(), It.IsAny<string>())).Throws(new UnauthorizedAccessException("read-only"));
+
+        Assert.That(NewPlugin().Configuration.DefaultSeekProtection, Is.EqualTo(SeekProtection.Balanced));
+    }
+
+    [TestCase((SeekProtection)99, 20, null, null)]
+    [TestCase(SeekProtection.Custom, 51, null, null)]
+    [TestCase(SeekProtection.Balanced, 20, (SeekProtection)99, null)]
+    [TestCase(SeekProtection.Balanced, 20, SeekProtection.Custom, -1)]
+    public void AnAdminSaveWithASeekSettingThatIsNotValidIsRefused(SeekProtection protection, int percent, SeekProtection? userProtection, int? userPercent) {
+        var plugin = NewPlugin();
+        var before = plugin.Configuration;
+
+        Assert.Throws<ArgumentException>(() => plugin.UpdateConfiguration(new PluginConfiguration {
+            DefaultSeekProtection = protection,
+            DefaultCustomSkipPercent = percent,
+            UserConfig = [new UserConfig { UserId = _user, SeekProtection = userProtection, CustomSkipPercent = userPercent }]
+        }));
+
+        Assert.That(plugin.Configuration, Is.SameAs(before));
+    }
+
+    /// <summary>A value edited into the file by hand is ignored while watching, and must not stop the admin from saving anything else.</summary>
+    [Test]
+    public void AStoredSeekSettingThatIsNotValidDoesNotBlockAnAdminSave() {
+        var plugin = NewPlugin();
+        plugin.Configuration.DefaultCustomSkipPercent = 51;
+        plugin.Configuration.DefaultSeekProtection = (SeekProtection)99;
+        plugin.Configuration.UserConfig![0].CustomSkipPercent = 80;
+
+        plugin.UpdateConfiguration(new PluginConfiguration {
+            DefaultCustomSkipPercent = 51,
+            DefaultSeekProtection = (SeekProtection)99,
+            updateNsfw = true,
+            UserConfig = [new UserConfig { UserId = _user, CustomSkipPercent = 80 }]
+        });
+
+        Assert.That(plugin.Configuration.updateNsfw, Is.True);
+    }
+
+    [Test]
+    public void AnAdminChangeOfTheSeekDefaultLeavesTheUsersChoice() {
+        var plugin = NewPlugin();
+        plugin.Configuration.UserConfig![0].SeekProtection = SeekProtection.Strict;
+
+        plugin.UpdateConfiguration(new PluginConfiguration { DefaultSeekProtection = SeekProtection.Off, UserConfig = [new UserConfig { UserId = _user, SeekProtection = SeekProtection.Strict }] });
+
+        Assert.That(SeekPolicy.ForUser(plugin.Configuration, _user).Protection, Is.EqualTo(SeekProtection.Strict));
+        Assert.That(SeekPolicy.ForUser(plugin.Configuration, Guid.NewGuid()).Protection, Is.EqualTo(SeekProtection.Off));
     }
 }

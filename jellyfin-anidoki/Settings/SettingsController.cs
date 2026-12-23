@@ -273,8 +273,11 @@ public sealed class SettingsController : ControllerBase {
             var userConfig = config.UserConfig
                 .FirstOrDefault(x => x.UserId == jellyfinUser.Id);
 
-            if (!TrackerThreshold.IsValidForUser(dto.TrackerThresholdPercent, MaxResumePct))
+            // A stored percentage the server's own has since dropped below stays, so it never blocks a save of something else.
+            if (dto.TrackerThresholdPercent != userConfig?.TrackerThresholdPercent && !TrackerThreshold.IsValidForUser(dto.TrackerThresholdPercent, MaxResumePct))
                 return BadRequest($"Choose a completion percentage from {TrackerThreshold.Minimum}% to {MaxResumePct}%, in steps of {TrackerThreshold.Step}.");
+            if (SeekPolicy.Problem(dto.SeekProtection, dto.CustomSkipPercent, userConfig?.SeekProtection, userConfig?.CustomSkipPercent) is { } problem)
+                return BadRequest(problem);
             if (dto.DefaultTracker is { } defaultTracker && !Enum.IsDefined(defaultTracker))
                 return BadRequest("Choose a default tracker from the ones AniDōki supports.");
 
@@ -289,6 +292,9 @@ public sealed class SettingsController : ControllerBase {
                     ShowLogNotifications = !usersChoose || dto.ShowLogNotifications,
                     ShowAttentionNotifications = !usersChoose || dto.ShowAttentionNotifications,
                     TrackerThresholdPercent = dto.TrackerThresholdPercent,
+                    SeekProtection = dto.SeekProtection,
+                    CustomSkipPercent = dto.CustomSkipPercent,
+                    RecogniseSegments = dto.RecogniseSegments,
                     DefaultTracker = dto.DefaultTracker
                 };
 
@@ -304,6 +310,9 @@ public sealed class SettingsController : ControllerBase {
                     userConfig.ShowAttentionNotifications = dto.ShowAttentionNotifications;
                 }
                 userConfig.TrackerThresholdPercent = dto.TrackerThresholdPercent;
+                userConfig.SeekProtection = dto.SeekProtection;
+                userConfig.CustomSkipPercent = dto.CustomSkipPercent;
+                userConfig.RecogniseSegments = dto.RecogniseSegments;
                 userConfig.DefaultTracker = dto.DefaultTracker;
             }
 
@@ -323,7 +332,11 @@ public sealed class SettingsController : ControllerBase {
     }
 
     private Parameters GetFrontendParameters(ParameterInclude[]? includes, bool onlyConfiguredProviders, bool onlyLibrariesUserHasAccessTo) {
+        var configuration = Plugin.Instance?.PluginConfiguration;
         Parameters toReturn = new Parameters {
+            defaultSeekProtection = SeekPolicy.Resolve(null, configuration).Protection,
+            defaultCustomSkipPercent = configuration is { } saved && SeekPolicy.IsValidCustom(saved.DefaultCustomSkipPercent) ? saved.DefaultCustomSkipPercent : SeekPolicy.DefaultCustomPercent,
+            defaultRecogniseSegments = configuration?.DefaultRecogniseSegments ?? true,
             maxResumePct = MaxResumePct,
             defaultThresholdPercent = TrackerThreshold.Effective(Plugin.Instance?.PluginConfiguration.DefaultTrackerThresholdPercent, MaxResumePct),
             toastSeconds = MessageTiming.ToastSeconds(Plugin.Instance?.PluginConfiguration),

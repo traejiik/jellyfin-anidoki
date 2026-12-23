@@ -58,9 +58,9 @@ The popup needs File Transformation, and the administrator's user authentication
 
 When you stop playing an episode or movie, AniDōki updates your trackers only if Jellyfin marked it played **and** you actually played it to Jellyfin's resume percentage (90% by default, set by the administrator under **Playback → Resume**).
 
-- Skipping up to 20% of the runtime still counts: almost 5 minutes of a 24-minute episode, in all. Going back to watch a part you skipped gives its time back.
+- Skipping up to 20% of the runtime still counts: almost 5 minutes of a 24-minute episode, in all. Going back to watch a part you skipped gives its time back. [Seek protection](#seek-protection) changes how much.
 - Skipping an opening, ending, recap, preview or commercial costs none of that when Jellyfin has a media segment for it, whichever plugin found it. No such plugin is needed; without segments these skips use the 20% like any other.
-- Seeking to the credits does not count, even though Jellyfin marks the episode played.
+- Seeking to the credits does not count, even though Jellyfin marks the episode played, unless seek protection is off.
 - Resuming from where you left off counts the parts you watched before, after a server restart and on another device too. Landing up to 30 seconds past that place costs nothing. Another device picks them up once the first has not played for 2 minutes; two devices playing at the same time are counted apart.
 - Marking an item unwatched forgets the parts you had watched. So does replacing its file with one of another length.
 - Watching an episode again counts as a rewatch only when you play it through.
@@ -78,6 +78,22 @@ By default your trackers are updated when the player exits, as above. Under **Sy
 - The update comes with the first report from your player that shows enough viewing, so it can be a few seconds late. A player that reports no session is judged when it stops, and an item with no known length follows Jellyfin's own played mark.
 
 Administrators set a **Default completion percentage** under **Sync Behaviour** for users who have not chosen their own; in each user's choices it is marked **(default)**. It starts at Jellyfin's own, on player exit.
+
+#### Seek protection
+
+**Seek protection**, under **Sync Behaviour**, sets how much you can skip and still have an episode or movie count. The percentage is a share of the runtime and covers all skips together.
+
+| Choice | You can skip |
+|---|---|
+| Off | Any amount: only the position counts, so jumping ahead counts as watching |
+| Relaxed | 40%, about 10 minutes of a 24-minute episode |
+| Balanced | 20%, about 5 minutes |
+| Strict | 10%, about 2 minutes |
+| Custom | The percentage you enter, from 0 to 50; at 0 nothing you skip counts |
+
+**Recognise skippable media segments** is on by default and keeps skipped openings, endings, recaps, previews and commercials out of that allowance. Turned off, they count like any other skip. It has no effect while seek protection is off, and keeps its value for when you turn protection back on.
+
+Administrators set the defaults for both under **Sync Behaviour**: Balanced and on, for new and upgraded servers alike. Your own choice stays when an administrator changes a default; picking the option marked **(default)**, or setting the switch to the server's default, follows the administrator again. A change applies from the next thing you play.
 
 #### Which titles are updated
 

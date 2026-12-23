@@ -610,11 +610,17 @@
 .anidoki .doki-setting-text strong { font-size: var(--doki-type-body); }
 .anidoki .doki-setting-text .doki-help { margin: 0; max-width: var(--doki-measure); }
 .anidoki .doki-setting-text .doki-status { margin: 0; }
-/* The completion percentage select (5.5): wide enough for "90% (Jellyfin default)". */
-.anidoki .doki-setting-select { flex: none; width: auto; min-width: 13rem; }
+/* One width for the selects under each other: wide enough for "Balanced, 20% (default)". */
+.anidoki .doki-setting-select { flex: none; width: auto; min-width: 14rem; }
 .anidoki .doki-threshold-row { margin-top: 12px; margin-bottom: 10px; }
 /* The admin's default follows the anime libraries' divider; give it the room a new group gets. */
 .anidoki #defaultThreshold > .doki-threshold-row { margin-top: 24px; }
+/* Seek protection belongs with the percentage above it, and its custom allowance sits under it like a nested switch. */
+.anidoki .doki-seek-row { margin-block: 0; }
+.anidoki .doki-setting-row[hidden], .anidoki .doki-setting-text .doki-help[hidden], .anidoki .doki-check .doki-help[hidden] { display: none; }
+.anidoki .doki-setting-nested { margin-block: 0; margin-inline-start: 54px; }
+.anidoki .doki-setting-label { font-size: var(--doki-type-body); font-weight: 700; }
+.anidoki .doki-setting-number { flex: none; width: 6rem; }
 /* Next to the rules it overrides, which would otherwise win by coming later. */
 @media (max-width: 600px) {
     /* A setting row stacks: its text keeps the full width, and the select below takes it too, rather than both squeezing
@@ -624,6 +630,7 @@
     /* Stacked, the full-width percentage select runs into the switches under it; a rule closes the row off, like the
        one above the default tracker. Every page puts switches after it. */
     .anidoki .doki-threshold-row { padding-bottom: 20px; margin-bottom: 12px; border-bottom: 1px solid var(--doki-edge); }
+    .anidoki .doki-setting-nested { margin-inline-start: 20px; flex-wrap: nowrap; }
 }
 /* Mixed with the text colour so the theme's warning stays readable on light and dark panels. */
 .anidoki .doki-setting-alert { color: color-mix(in srgb, var(--tjk-warning) 70%, var(--doki-text)); font-size: var(--doki-type-small); font-weight: 600; }

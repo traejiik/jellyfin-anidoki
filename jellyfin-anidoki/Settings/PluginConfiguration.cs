@@ -1,4 +1,5 @@
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Playback;
 using MediaBrowser.Model.Plugins;
 
 namespace jellyfin_anidoki.Settings;
@@ -74,6 +75,24 @@ public class PluginConfiguration : BasePluginConfiguration {
     /// of 5, or null (the default) to update the trackers when the player exits, at Jellyfin's own percentage.
     /// </summary>
     public int? DefaultTrackerThresholdPercent { get; set; }
+
+    /// <summary>How much skipping a watch may hold and still count, for users who have not chosen their own. A configuration saved before 3.0.0 has the default too.</summary>
+    public SeekProtection DefaultSeekProtection { get; set; } = SeekProtection.Balanced;
+
+    /// <summary>The share of the runtime that may be skipped under <see cref="SeekProtection.Custom"/>, 0 to <see cref="SeekPolicy.MaxCustomPercent"/>.</summary>
+    public int DefaultCustomSkipPercent { get; set; } = SeekPolicy.DefaultCustomPercent;
+
+    /// <summary>Whether skipping an opening, ending or other media segment costs none of the allowance, for users who have not chosen.</summary>
+    public bool DefaultRecogniseSegments { get; set; } = true;
+
+    /// <summary>
+    /// Which settings this configuration has been started with: 0 before 3.0.0, then <see cref="CurrentSettingsVersion"/>. A later
+    /// change of a default can use it to tell a server that has run with the old one from a new or older one.
+    /// </summary>
+    public int SettingsVersion { get; set; }
+
+    /// <summary>1: seek protection and segment recognition (3.0.0).</summary>
+    public const int CurrentSettingsVersion = 1;
 
     /// <summary>Seconds a confirmation toast stays on the settings and Matches pages (<see cref="MessageTiming"/>).</summary>
     public int ToastSeconds { get; set; } = MessageTiming.DefaultToastSeconds;

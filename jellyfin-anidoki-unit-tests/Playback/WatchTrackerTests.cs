@@ -41,11 +41,12 @@ public class WatchTrackerTests {
         WatchCheckpointWriter? checkpoints = null, ServerConfiguration? server = null) {
         var configuration = new Mock<IServerConfigurationManager>();
         configuration.Setup(manager => manager.Configuration).Returns(server ?? new ServerConfiguration { MaxResumePct = maxResumePct, MinResumeDurationSeconds = 300 });
-        return new WatchTracker(clock, configuration.Object, userData.Object, segments
-            ?? new PlaybackSegmentReader(new Mock<IMediaSegmentManager>().Object, new Mock<ILibraryManager>().Object, NullLogger<PlaybackSegmentReader>.Instance),
-            checkpoints ?? Checkpoints(TestDatabases.NewFile())) {
-            PolicyFor = _ => policy ?? SeekPolicy.Default
-        };
+        segments ??= new PlaybackSegmentReader(new Mock<IMediaSegmentManager>().Object, new Mock<ILibraryManager>().Object, NullLogger<PlaybackSegmentReader>.Instance);
+        checkpoints ??= Checkpoints(TestDatabases.NewFile());
+        // Without a policy of its own a test gets the settings', as the server does.
+        return policy == null
+            ? new WatchTracker(clock, configuration.Object, userData.Object, segments, checkpoints)
+            : new WatchTracker(clock, configuration.Object, userData.Object, segments, checkpoints) { PolicyFor = _ => policy };
     }
 
     /// <summary>The stored watches in a database file, as a restarted server would open them.</summary>

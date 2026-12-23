@@ -433,4 +433,53 @@ public partial class TriggerCharacterizationTests {
         foreach (ApiName provider in TraceProviders)
             Assert.That(RewatchCounts(provider), Is.EqualTo(Enumerable.Range(1, expected)), provider.ToString());
     }
+
+    /// <summary>
+    /// 1420 s at 80% needs 1136 s. Playing 0–600 and 840–1140 is 900 s, so the 240 s skipped have to count: Balanced allows 284 s,
+    /// Strict 142 s.
+    /// </summary>
+    [TestCase(SeekProtection.Balanced, null, 1)]
+    [TestCase(SeekProtection.Strict, null, 0)]
+    [TestCase(SeekProtection.Strict, SeekProtection.Relaxed, 1)]
+    [TestCase(SeekProtection.Relaxed, SeekProtection.Strict, 0)]
+    public async Task TheAdminsSeekProtectionAppliesUnlessTheUserChoseTheirOwn(SeekProtection admin, SeekProtection? own, int updates) {
+        var user = await StartTrace();
+        _harness.Configuration.DefaultSeekProtection = admin;
+        _harness.Configuration.UserConfig!.Single(config => config.UserId == user.Id).SeekProtection = own;
+
+        SkipFourMinutes(user);
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(updates));
+    }
+
+    private Player SkipFourMinutes(User user) =>
+        new Player(this, user, TraceEpisode(1420), "skips", "phone").Start("18 20:00:00", 0).PlayTo("18 20:10:00", 600).Report("18 20:10:01", 840).PlayTo("18 20:15:01", 1140);
+
+    [Test]
+    public async Task WithSeekProtectionOffAJumpToThePercentageCounts() {
+        var user = await StartTrace();
+        _harness.Configuration.UserConfig!.Single(config => config.UserId == user.Id).SeekProtection = SeekProtection.Off;
+
+        new Player(this, user, TraceEpisode(1420), "jump", "phone").Start("18 20:00:00", 0).Report("18 20:00:10", 10).Report("18 20:00:11", 1140);
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AChangedSeekProtectionAppliesFromTheNextWatch() {
+        var user = await StartTrace();
+        var episode = TraceEpisode(1420);
+        var player = new Player(this, user, episode, "first", "phone").Start("18 20:00:00", 0).PlayTo("18 20:10:00", 600);
+        _harness.Configuration.UserConfig!.Single(config => config.UserId == user.Id).SeekProtection = SeekProtection.Strict;
+
+        player.Report("18 20:10:01", 840).PlayTo("18 20:15:01", 1140).Stop("18 20:15:02");
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.EqualTo(1), "this watch began under Balanced");
+
+        new Player(this, user, TraceEpisode(1420, 6), "second", "phone").Start("18 21:00:00", 0).PlayTo("18 21:10:00", 600).Report("18 21:10:01", 840).PlayTo("18 21:15:01", 1140);
+        await _runner.Drain();
+        Assert.That(Operations(user), Is.EqualTo(1), "the next one is judged by Strict");
+    }
 }

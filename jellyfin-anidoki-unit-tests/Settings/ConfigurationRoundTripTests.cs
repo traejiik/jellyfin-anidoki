@@ -6,7 +6,9 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Serialization;
+using Jellyfin.Extensions.Json;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki_unit_tests.Characterization;
@@ -44,6 +46,9 @@ public class ConfigurationRoundTripTests {
                     },
                     new UserApiAuth { Name = ApiName.Kitsu },
                 ],
+                SeekProtection = SeekProtection.Off,
+                CustomSkipPercent = 0,
+                RecogniseSegments = false,
                 KeyPairs = [new KeyPairs { Key = "KitsuUserId", Value = "42" }, new KeyPairs()],
             },
             new UserConfig { UserId = new Guid("33333333-3333-3333-3333-333333333333") },
@@ -64,6 +69,10 @@ public class ConfigurationRoundTripTests {
         applySavedMatches = false,
         LogFileDebug = false,
         DefaultTrackerThresholdPercent = 70,
+        DefaultSeekProtection = SeekProtection.Custom,
+        DefaultCustomSkipPercent = 35,
+        DefaultRecogniseSegments = false,
+        SettingsVersion = 1,
         updateNsfw = true,
         authenticationLinkExpireTimeMinutes = 15,
         armServerBaseUrl = "https://arm.example",
@@ -108,6 +117,7 @@ public class ConfigurationRoundTripTests {
         Assert.That(loaded.AnimeLibraries?.Select(library => library.Mode), Is.EqualTo(Enumerable.Repeat(AnimeLibraryMode.Dedicated, 3)));
         Assert.That(loaded.DefaultTrackerThresholdPercent, Is.EqualTo(70));
         Assert.That(loaded.enableUserPages, Is.True);
+        Assert.That(SeekPolicy.ForUser(loaded, loaded.UserConfig![1].UserId), Is.EqualTo(SeekPolicy.Default), "an upgrade gives everyone the default skip rules");
     }
 
     private static string Fixture(string name, [CallerFilePath] string callerPath = "") =>
@@ -127,5 +137,15 @@ public class ConfigurationRoundTripTests {
     private static PluginConfiguration FromXml(string xml) {
         using var reader = new StringReader(xml);
         return (PluginConfiguration)new XmlSerializer(typeof(PluginConfiguration)).Deserialize(reader)!;
+    }
+
+    /// <summary>The settings pages compare names, and Jellyfin reads and writes the configuration with these options.</summary>
+    [Test]
+    public void JellyfinSendsAndReadsTheSeekProtectionByName() {
+        string json = JsonSerializer.Serialize(new PluginConfiguration { DefaultSeekProtection = SeekProtection.Strict, UserConfig = [new UserConfig { SeekProtection = SeekProtection.Off }] }, JsonDefaults.PascalCaseOptions);
+
+        Assert.That(json, Does.Contain("\"DefaultSeekProtection\":\"Strict\"").And.Contain("\"SeekProtection\":\"Off\""));
+        var read = JsonSerializer.Deserialize<PluginConfiguration>(json, JsonDefaults.Options)!;
+        Assert.That((read.DefaultSeekProtection, read.UserConfig![0].SeekProtection), Is.EqualTo((SeekProtection.Strict, SeekProtection.Off)));
     }
 }

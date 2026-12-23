@@ -61,7 +61,7 @@ const BrowserAddress = 'https://browser.example.test';
 const LocalAddress = 'http://192.0.2.10:8096';
 
 async function setupAdmin(t, users = [], localLookup = async () => Response.json({ baseAddress: LocalAddress }), { configuration = {}, libraries = [] } = {}) {
-    const ids = ['TemplateConfigForm', 'configurationSummary', 'providerCards', 'userRows', 'userPanel', 'historyUser', 'adminHistory', 'defaultThreshold', 'messageTimings',
+    const ids = ['TemplateConfigForm', 'configurationSummary', 'providerCards', 'userRows', 'userPanel', 'historyUser', 'adminHistory', 'defaultThreshold', 'defaultSeekSettings', 'messageTimings',
         'saveStatus', 'refreshAccounts', 'useCurrent', 'useCurrentValue', 'useCurrentInUse', 'useLocal', 'useLocalValue', 'useLocalInUse', 'copyCallback', 'generalCallbackUrlInput',
         'addressCheck', 'addressStatus', 'testAnimeListSaveLocation', 'folderStatus', 'discardChanges',
         'apiUrl', 'saveChanges', 'navigationTabs', 'accountsRefreshStatus', 'accountsStatus',
@@ -279,7 +279,7 @@ test('a failed new refresh clears the old success and reports the error in the c
 test('adding unlisted anime sits under Plan to watch only and hides while it is off, keeping its value', async t => {
     const page = await setupAdmin(t, [{ Id: 'u1', Name: 'test user' }]);
     page.nodes.userRows.children[0].children[3].children[0].emit('click');
-    const [, planToWatch, unlisted] = page.nodes.userPreferences.children;
+    const [, , planToWatch, unlisted] = page.nodes.userPreferences.children;
     assert.match(unlisted.className, /doki-check-nested/);
     assert.equal(unlisted.hidden, false, 'Plan to watch only is on by default');
     unlisted.children[0].checked = true; unlisted.children[0].emit('change');
@@ -305,12 +305,26 @@ test('the not-updated switch is disabled while toasts are off, keeping its value
     await waitFor(() => page.nodes.adminHistory.children.length > 0);
 });
 
+test('a changed server default for skips shows in the open user’s choices, and Off disables the segment switch', async t => {
+    const page = await setupAdmin(t, [{ Id: 'u1', Name: 'test user' }], undefined, { configuration: { DefaultSeekProtection: 'Balanced', DefaultCustomSkipPercent: 20, DefaultRecogniseSegments: true } });
+    page.nodes.userRows.children[0].children[3].children[0].emit('click');
+    const user = () => {
+        const [row, , segments] = page.nodes.userPreferences.children[1].children;
+        return { select: row.children[1], segments: segments.children[0] };
+    };
+    assert.deepEqual([user().select.value, user().segments.disabled], ['Balanced', false]);
+    const server = page.nodes.defaultSeekSettings.children[0].children[1];
+    server.value = 'Off'; server.emit('change');
+    assert.deepEqual([user().select.value, user().select.children[0].textContent, user().segments.disabled], ['Off', 'Off (default)', true]);
+    await waitFor(() => page.nodes.adminHistory.children.length > 0);
+});
+
 test('closing and reopening the user editor retains drafts and restores focus', async t => {
     const page = await setupAdmin(t, [{ Id: 'u1', Name: 'test user' }]);
     // Name, Linked to, Last update, then the edit button.
     const edit = () => page.nodes.userRows.children[0].children[3].children[0];
     edit().emit('click');
-    const preference = page.nodes.userPreferences.children[1].children[0];
+    const preference = page.nodes.userPreferences.children[2].children[0];
     preference.checked = false;
     preference.emit('change');
     page.nodes.closeUserPanel.emit('click');
@@ -321,7 +335,7 @@ test('closing and reopening the user editor retains drafts and restores focus', 
     await waitFor(() => !page.nodes.accountsRefreshStatus.hidden);
     assert.equal(page.nodes.userPanel.hidden, true, 'Refreshing must not reopen a closed editor');
     edit().emit('click');
-    assert.equal(page.nodes.userPreferences.children[1].children[0].checked, false);
+    assert.equal(page.nodes.userPreferences.children[2].children[0].checked, false);
     assert.equal(DomElement.focused, page.nodes.selectedUserName);
 });
 

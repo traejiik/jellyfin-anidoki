@@ -559,6 +559,108 @@ export function thresholdSetting({ value, maxResumePct = 90, choices, fallsBack 
     return row;
 }
 
+// How much of the runtime each protection lets a user skip (SeekPolicy.cs). Custom has its own percentage.
+const seekProtections = [['Off', 0], ['Relaxed', 40], ['Balanced', 20], ['Strict', 10], ['Custom', null]];
+const maxCustomSkip = 50;
+
+// Marks a control that has no effect now, so unlocking the page after a save does not enable it.
+export function setAvailable(input, available) {
+    input.disabled = !available;
+    if (available) delete input.dataset.unavailable; else input.dataset.unavailable = 'true';
+}
+
+function skipSummary(protection, percent) {
+    if (protection === 'Off') return 'Only the position counts, so jumping ahead counts as watching.';
+    if (percent === 0) return 'Nothing that is skipped counts as watched.';
+    const minutes = Math.round(24 * percent / 100);
+    return `Skipping up to ${percent}% in all still counts: ${minutes < 1 ? 'under a minute' : minutes === 1 ? 'about 1 minute' : `about ${minutes} minutes`} of a 24-minute episode.`;
+}
+
+// The Seek protection and segment rows. value and defaults: { protection, percent, recognise }. In a user's value null follows
+// the admin's default, which reads "(default)"; picking the default follows it again. server: the admin's own defaults, never null.
+// userName as in thresholdSetting. onChange gets the whole value.
+export function seekSettings({ value, defaults, userName, server = false, onChange, signal }) {
+    const id = `doki-seek-${server ? 'server' : userName ? 'admin' : 'user'}`;
+    const inherited = server ? value : defaults;
+    let current = { ...value }, custom = value.percent ?? inherited.percent;
+    const protection = () => current.protection ?? inherited.protection;
+
+    const row = element('div', 'doki-setting-row doki-seek-row');
+    const text = element('div', 'doki-setting-text');
+    const title = element('strong', '', server ? 'Default seek protection' : 'Seek protection'); title.id = `${id}-title`;
+    const help = element('span', 'doki-help', server
+        ? 'How much users can skip and still have an episode count, unless they choose their own. A change applies from the next thing they play.'
+        : `How much ${userName ?? 'you'} can skip and still have an episode count. A change applies from the next thing ${userName ? 'they' : 'you'} play.`);
+    help.id = `${id}-help`;
+    const summary = element('span', 'doki-help'); summary.id = `${id}-summary`;
+    text.append(title, help, summary);
+    const select = element('select', 'doki-input doki-setting-select');
+    select.id = id; select.setAttribute('aria-labelledby', title.id); select.setAttribute('aria-describedby', `${help.id} ${summary.id}`);
+    for (const [name, share] of seekProtections) {
+        const isDefault = !server && name === defaults.protection;
+        const percent = share ?? (isDefault ? defaults.percent : null);
+        const option = element('option', '', `${name}${percent ? `, ${percent}%` : ''}${isDefault ? ' (default)' : ''}`);
+        option.value = name; select.append(option);
+    }
+    select.value = protection();
+    row.append(text, select);
+
+    const customRow = element('div', 'doki-setting-row doki-setting-nested');
+    const customText = element('div', 'doki-setting-text');
+    const customTitle = element('label', 'doki-setting-label', 'Custom skip allowance'); customTitle.htmlFor = `${id}-percent`;
+    const customHelp = element('span', 'doki-help', `A percentage of the runtime, from 0 to ${maxCustomSkip}.`); customHelp.id = `${id}-percent-help`;
+    customText.append(customTitle, customHelp);
+    const percent = element('input', 'doki-input doki-setting-number');
+    Object.assign(percent, { id: customTitle.htmlFor, type: 'number', min: '0', max: String(maxCustomSkip), step: '1', required: true, inputMode: 'numeric', value: String(custom) });
+    percent.setAttribute('aria-describedby', customHelp.id);
+    customRow.append(customText, percent);
+
+    const recogniseRow = element('label', 'doki-check doki-seek-segments');
+    const recognise = element('input', 'doki-switch'); recognise.id = `${id}-segments`; recognise.type = 'checkbox'; recognise.setAttribute('role', 'switch');
+    recognise.checked = current.recognise ?? inherited.recognise;
+    const recogniseText = element('span');
+    const note = element('span', 'doki-help');
+    recogniseText.append(element('strong', '', server ? 'Recognise skippable media segments by default' : 'Recognise skippable media segments'),
+        element('span', 'doki-help', 'Recognised openings, endings, recaps, previews and commercials don’t use the skip allowance. This needs media segments in Jellyfin; without them, they count as any other skip.'), note);
+    recogniseRow.append(recognise, recogniseText);
+
+    const show = () => {
+        summary.textContent = skipSummary(protection(), protection() === 'Custom' ? custom : seekProtections.find(([name]) => name === protection())?.[1] ?? 0);
+        customRow.hidden = protection() !== 'Custom';
+        setAvailable(recognise, protection() !== 'Off');
+        note.textContent = [server ? '' : `Server default: ${defaults.recognise ? 'on' : 'off'}.`, protection() === 'Off' ? 'Not used while seek protection is off.' : ''].filter(Boolean).join(' ');
+        note.hidden = !note.textContent;
+    };
+    const change = next => { current = { ...current, ...next }; show(); onChange({ ...current }); };
+    const chooseCustom = () => change(!server && defaults.protection === 'Custom' && custom === defaults.percent
+        ? { protection: null, percent: null } : { protection: 'Custom', percent: custom });
+    select.addEventListener('change', () => {
+        const chosen = select.value;
+        if (!server && chosen === defaults.protection) {
+            custom = defaults.percent; percent.value = String(custom);
+            change({ protection: null, percent: null });
+        } else if (chosen === 'Custom') chooseCustom();
+        // Another protection does not use the percentage, so the saved one stays.
+        else change({ protection: chosen, percent: value.percent });
+    }, { signal });
+    const typed = () => percent.value.trim() === '' ? NaN : Number(percent.value);
+    percent.addEventListener('input', () => {
+        const valid = Number.isInteger(typed()) && typed() >= 0 && typed() <= maxCustomSkip;
+        percent.setAttribute('aria-invalid', String(!valid));
+        if (valid) { custom = typed(); chooseCustom(); }
+    }, { signal });
+    // Leaving the field settles it, so a value that cannot be saved never waits in it.
+    percent.addEventListener('change', () => {
+        if (Number.isFinite(typed())) custom = Math.min(maxCustomSkip, Math.max(0, Math.round(typed())));
+        percent.value = String(custom); percent.setAttribute('aria-invalid', 'false');
+        chooseCustom();
+    }, { signal });
+    // A user's switch set to the server's default follows it, as the select does.
+    recognise.addEventListener('change', () => change({ recognise: !server && recognise.checked === defaults.recognise ? null : recognise.checked }), { signal });
+    show();
+    return [row, customRow, recogniseRow];
+}
+
 // summaries: provider key → { lastUpdate, attention, signInAgain, replaceToken }. A linked row shows lastUpdate as its second line
 // and attention in its status line until a Test result replaces it. signInAgain (the user's own page, a rejected sign-in) puts
 // Sign in again in Test's place; replaceToken (the admin's panel, a rejected Annict token) puts Replace token there.
