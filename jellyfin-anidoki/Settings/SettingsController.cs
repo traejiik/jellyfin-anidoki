@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.AniList;
@@ -107,7 +108,7 @@ public sealed class SettingsController : ControllerBase {
             return Forbid();
         UserConfig? userConfig = Plugin.Instance?.PluginConfiguration.UserConfig?.FirstOrDefault(item => item.UserId == jellyfinUser.Id);
         if (userConfig == null) {
-            _logger.LogWarning("User {UserId} has no AniDoki settings", jellyfinUser.Id);
+            _logger.LogWarning("User {UserId} has no AniDoki settings", LogLabel.Short(jellyfinUser.Id));
             return StatusCode(500, "User not found in config");
         }
 
@@ -133,7 +134,7 @@ public sealed class SettingsController : ControllerBase {
                 try {
                     kitsuApiCalls = new KitsuApiCalls(_httpClientFactory, _loggerFactory, _serverApplicationHost, _httpContextAccessor, _memoryCache, _delayer, userConfig);
                 } catch (ArgumentNullException) {
-                    _logger.LogWarning("({Provider}) Could not read the linked user of user {UserId}", ApiName.Kitsu, jellyfinUser.Id);
+                    _logger.LogWarning("({Provider}) Could not read the linked account of user {UserId}", ApiName.Kitsu, LogLabel.Short(jellyfinUser.Id));
                     return StatusCode(500, "User could not be retrieved from API");
                 }
 
@@ -150,7 +151,7 @@ public sealed class SettingsController : ControllerBase {
                 try {
                     annictApiCalls = new AnnictApiCalls(_httpClientFactory, _loggerFactory, _serverApplicationHost, _httpContextAccessor, _memoryCache, _delayer, userConfig);
                 } catch (ArgumentNullException) {
-                    _logger.LogWarning("({Provider}) Could not read the linked user of user {UserId}", ApiName.Annict, jellyfinUser.Id);
+                    _logger.LogWarning("({Provider}) Could not read the linked account of user {UserId}", ApiName.Annict, LogLabel.Short(jellyfinUser.Id));
                     return StatusCode(500, "User could not be retrieved from API");
                 }
 
@@ -178,7 +179,7 @@ public sealed class SettingsController : ControllerBase {
                         Name = shikimoriUserApiCall.Name
                     });
                 } else {
-                    _logger.LogWarning("({Provider}) Could not read the linked user of user {UserId}", ApiName.Shikimori, jellyfinUser.Id);
+                    _logger.LogWarning("({Provider}) Could not read the linked account of user {UserId}", ApiName.Shikimori, LogLabel.Short(jellyfinUser.Id));
                     return StatusCode(500, "User could not be retrieved from API");
                 }
             case ApiName.Simkl:

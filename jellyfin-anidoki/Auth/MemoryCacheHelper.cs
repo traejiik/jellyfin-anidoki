@@ -62,11 +62,9 @@ public class MemoryCacheHelper {
         }
         if (wait <= TimeSpan.Zero)
             return;
-        logger.LogDebug("({Provider}) Delaying the request to stay under the rate limit", provider);
         long started = Stopwatch.GetTimestamp();
         await delayer.Delay(wait);
-        if (logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("({Provider}) Waited {ElapsedMs} ms to stay under the rate limit", provider, LogText.ElapsedMs(started));
+        logger.LogDebug("({Provider}) Waited {Duration} for the rate limit", provider, LogText.Since(started));
     }
 
     /// <summary>Holds the tracker's calls back for <paramref name="backOff"/>. It only ever pushes the next allowed time later.</summary>
@@ -99,7 +97,7 @@ public class MemoryCacheHelper {
     public static void CheckResponseHeadersForRateLimiting(HttpResponseMessage responseMessage, ILogger logger, ApiName provider, IMemoryCache memoryCache) {
         if (responseMessage.Headers.TryGetValues(XRateLimitRemainingHeader, out IEnumerable<string>? remainingValues)) {
             if (int.TryParse(remainingValues.First(), out int parsedRemaining) && parsedRemaining <= 0) {
-                logger.LogWarning("({Provider}) Reached rate limit; waiting 2 minutes before the next request", provider);
+                logger.LogWarning("({Provider}) Rate limit reached, waiting 2 minutes", provider);
                 SetRateLimitingForProvider(provider, memoryCache, TimeSpan.FromMinutes(2));
             }
         }
@@ -110,14 +108,17 @@ public class MemoryCacheHelper {
             if ((long.TryParse(reset, out long unixSeconds) ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds) : DateTimeOffset.TryParse(reset, out DateTimeOffset parsed) ? parsed : (DateTimeOffset?)null)
                 is { } resetTime && resetTime > DateTimeOffset.UtcNow) {
                 TimeSpan delay = resetTime - DateTimeOffset.UtcNow;
-                logger.LogDebug("({Provider}) Rate limit until {ResetTime}; waiting {DelaySeconds} seconds", provider, resetTime, delay.TotalSeconds);
+                LogBackOff(delay);
                 SetRateLimitingForProvider(provider, memoryCache, delay);
             }
         }
         if (responseMessage.Headers.RetryAfter is { } retryAfter
             && (retryAfter.Delta ?? (retryAfter.Date is { } date ? date - DateTimeOffset.UtcNow : null)) is { } wait && wait > TimeSpan.Zero) {
-            logger.LogDebug("({Provider}) Asked to retry after {DelaySeconds} seconds", provider, (int)wait.TotalSeconds);
+            LogBackOff(wait);
             SetRateLimitingForProvider(provider, memoryCache, wait);
         }
+
+        void LogBackOff(TimeSpan backOff) => logger.LogDebug("({Provider}) Rate limit reached, trying again in {DelaySeconds} s", provider,
+            (int)Math.Ceiling(backOff.TotalSeconds));
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -10,6 +11,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Auth;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers.Mal;
 using MediaBrowser.Controller;
@@ -46,13 +48,12 @@ public class KitsuApiCalls {
         }
 
         string builtUrl = url.Build();
-        _logger.LogDebug("({Provider}) Searching for anime (GET {Url})", ApiName.Kitsu, builtUrl);
         var apiCall = await _authApiCall.AuthenticatedApiCall(ApiName.Kitsu, AuthApiCall.CallType.GET, builtUrl);
         if (apiCall != null) {
             StreamReader streamReader = new StreamReader(await apiCall.Content.ReadAsStreamAsync());
             var animeList = JsonSerializer.Deserialize<KitsuSearch.KitsuSearchMedia>(await streamReader.ReadToEndAsync());
 
-            _logger.LogDebug("({Provider}) Search finished", ApiName.Kitsu);
+            _logger.LogDebug("({Provider}) Searched for \"{Title}\"", ApiName.Kitsu, query);
             return animeList!.KitsuSearchData;
         }
 
@@ -81,13 +82,12 @@ public class KitsuApiCalls {
             }
         };
 
-        _logger.LogDebug("({Provider}) Reading the linked user", ApiName.Kitsu);
         var apiCall = await _authApiCall.AuthenticatedApiCall(ApiName.Kitsu, AuthApiCall.CallType.GET, url.Build());
         if (apiCall != null) {
             StreamReader streamReader = new StreamReader(await apiCall.Content.ReadAsStreamAsync());
             var animeList = JsonSerializer.Deserialize<KitsuGetUser.KitsuUserRoot>(await streamReader.ReadToEndAsync());
 
-            _logger.LogDebug("({Provider}) Read the linked user", ApiName.Kitsu);
+            _logger.LogDebug("({Provider}) Read the linked account", ApiName.Kitsu);
             KitsuGetUser.KitsuUserData user = animeList!.KitsuUserList![0];
             return new MalApiCalls.User { Id = user.Id, Name = user.KitsuUser!.Name };
         }
@@ -101,7 +101,6 @@ public class KitsuApiCalls {
         };
 
         string builtUrl = url.Build();
-        _logger.LogDebug("({Provider}) Reading anime {AnimeId} (GET {Url})", ApiName.Kitsu, animeId, builtUrl);
         try {
             var apiCall = await _authApiCall.AuthenticatedApiCall(ApiName.Kitsu, AuthApiCall.CallType.GET, builtUrl);
             if (apiCall != null) {
@@ -172,7 +171,6 @@ public class KitsuApiCalls {
     internal async Task<KitsuUpdate.Attributes?> UpdateAnimeStatusReceipt(int animeId, int numberOfWatchedEpisodes, KitsuUpdate.Status status,
         bool? isRewatching = null, int? numberOfTimesRewatched = null, DateTime? startDate = null, DateTime? endDate = null,
         int? ratingTwenty = null, bool clearRating = false, TrackerDateEdit? dateEdit = null) {
-        _logger.LogDebug("({Provider}) Preparing to update anime {AnimeId}", ApiName.Kitsu, animeId);
         int? userId = await GetUserId();
 
         if (userId != null) {
@@ -292,18 +290,16 @@ public class KitsuApiCalls {
             Parameters = parameters
         };
 
-        _logger.LogDebug("({Provider}) Reading the user's anime list", ApiName.Kitsu);
         try {
             var apiCall = await _authApiCall.AuthenticatedApiCall(ApiName.Kitsu, AuthApiCall.CallType.GET, url.Build());
 
             if (apiCall != null) {
                 StreamReader streamReader = new StreamReader(await apiCall.Content.ReadAsStreamAsync());
                 var library = JsonSerializer.Deserialize<KitsuUpdate.KitsuLibraryEntryListRoot>(await streamReader.ReadToEndAsync());
-                _logger.LogDebug("({Provider}) Read the user's anime list", ApiName.Kitsu);
                 return library;
             }
         } catch (Exception e) {
-            _logger.LogError(e, "({Provider}) Could not read the user's anime list", ApiName.Kitsu);
+            _logger.LogError(e, "({Provider}) Could not read the anime list", ApiName.Kitsu);
         }
 
         return null;
@@ -317,6 +313,7 @@ public class KitsuApiCalls {
     public async Task<KitsuUpdate.KitsuLibraryEntryListRoot?> GetUserAnimeList(int userId, KitsuUpdate.Status? status) {
         var all = new KitsuUpdate.KitsuLibraryEntryListRoot { Data = new List<KitsuUpdate.KitsuLibraryEntry>(), Included = new List<KitsuSearch.KitsuAnime>() };
         int offset = 0;
+        long started = Stopwatch.GetTimestamp();
         for (int page = 0; page < MaxListPages; page++) {
             var parameters = new List<KeyValuePair<string, string>> {
                 new("filter[userId]", userId.ToString()),
@@ -332,8 +329,11 @@ public class KitsuApiCalls {
                 return null;
             all.Data.AddRange(animeList.Data);
             all.Included.AddRange(animeList.Included ?? []);
-            if (string.IsNullOrEmpty(animeList.Links?.Next) || animeList.Data.Count == 0)
+            if (string.IsNullOrEmpty(animeList.Links?.Next) || animeList.Data.Count == 0) {
+                _logger.LogDebug("({Provider}) Read {Count} list {Noun} in {Duration}", ApiName.Kitsu, all.Data.Count, all.Data.Count == 1 ? "entry" : "entries",
+                    LogText.Since(started));
                 return all;
+            }
             if (status != null) {
                 offset += ListPageSize;
             } else {
@@ -346,7 +346,7 @@ public class KitsuApiCalls {
             }
         }
 
-        _logger.LogWarning("({Provider}) Read the first {Count} anime list entries; the rest were not read", ApiName.Kitsu, MaxListPages * ListPageSize);
+        _logger.LogWarning("({Provider}) Read only the first {Count} list entries", ApiName.Kitsu, MaxListPages * ListPageSize);
         return status == null ? null : all;
     }
 

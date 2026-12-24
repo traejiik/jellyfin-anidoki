@@ -43,7 +43,7 @@ public class MemoryCacheHelperTests {
         mockLogger.Verify(x => x.Log(
             LogLevel.Warning,
             It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Reached rate limit")),
+            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Rate limit reached, waiting 2 minutes")),
             null,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()
         ), Times.Once);
@@ -69,7 +69,7 @@ public class MemoryCacheHelperTests {
         mockLogger.Verify(x => x.Log(
             LogLevel.Debug,
             It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Rate limit until")),
+            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Rate limit reached, trying again in 3600 s")),
             null,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()
         ), Times.Once);
@@ -89,7 +89,7 @@ public class MemoryCacheHelperTests {
         mockLogger.Verify(x => x.Log(
             LogLevel.Warning,
             It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Reached rate limit")),
+            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Rate limit reached, waiting 2 minutes")),
             null,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()
         ), Times.Never);
@@ -97,7 +97,7 @@ public class MemoryCacheHelperTests {
         mockLogger.Verify(x => x.Log(
             LogLevel.Debug,
             It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Rate limit until")),
+            It.Is<It.IsAnyType>((o, t) => (o.ToString() ?? "").Contains("Rate limit reached, trying again in 3600 s")),
             null,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()
         ), Times.Never);

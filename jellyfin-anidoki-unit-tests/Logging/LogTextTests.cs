@@ -45,6 +45,12 @@ public class LogTextTests {
     [TestCase(null, " nothing")]
     public void AnyOtherBodyStaysOnTheLine(string? body, string expected) => Assert.That(LogText.Body(body), Is.EqualTo(expected));
 
+    [TestCase("https://kitsu.app/api/edge/library-entries/123?include=anime", "library-entries/123")]
+    [TestCase("https://api.myanimelist.net/v2/anime/21/my_list_status", "anime/21/my_list_status")]
+    [TestCase("https://graphql.anilist.co", "graphql.anilist.co")]
+    [TestCase("not a url", "an invalid address")]
+    public void AnAddressIsItsEndWithoutTheQuery(string url, string expected) => Assert.That(LogText.Address(url), Is.EqualTo(expected));
+
     [Test]
     public void AStackedBodyIsCutToo() {
         string cut = LogText.Body($"{{\"text\":\"{new string('x', 900)}\"}}");

@@ -38,6 +38,16 @@ internal static class LogText {
         }
     }
 
+    /// <summary>The end of an address: "library-entries/123". The query is left out, as is the host unless there is nothing else.</summary>
+    public static string Address(string url) {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
+            return "an invalid address";
+        IEnumerable<string> parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .SkipWhile(part => part is "api" or "edge" || part.Length == 2 && part[0] == 'v' && char.IsAsciiDigit(part[1]));
+        string path = string.Join('/', parts);
+        return path.Length == 0 ? uri.Host : path;
+    }
+
     /// <summary>Named values as stacked JSON, for the end of a line. A null value is left out.</summary>
     public static string Details(params IEnumerable<(string Name, object? Value)> values) =>
         "\n" + JsonSerializer.Serialize(values.Where(value => value.Value != null).ToDictionary(value => value.Name, value => value.Value), Stacked);

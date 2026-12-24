@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Notifications.Discord;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
@@ -111,7 +112,7 @@ public sealed class AuthController : ControllerBase {
                 return StatusCode(500, "Could not authenticate");
         } catch (Exception e) {
             // The provider's response stays in the log; the settings page gets a sentence it can show as is.
-            _logger.LogWarning("({Provider}) Sign-in with password failed: {ErrorMessage}", provider, e.Message);
+            _logger.LogWarning("({Provider}) Could not sign in with the password: {ErrorMessage}", provider, e.Message);
             string name = Notifications.Discord.DiscordOutcomeText.ProviderName(provider);
             if (CallbackPage.ErrorCodeFrom(e.Message) == "invalid_grant")
                 return BadRequest(provider == ApiName.Kitsu
@@ -184,7 +185,11 @@ public sealed class AuthController : ControllerBase {
         CallbackState.TryReadOrigin(state, out _, out ApiName? markedProvider);
         if (storedState == null) {
             bool elsewhere = CallbackState.IsFromOtherServer(state, _serverApplicationHost.SystemId);
-            _logger.LogInformation("The sign-in callback for {Provider} had no matching link: {Reason}", markedProvider, elsewhere ? "issued by another server" : "expired or already used");
+            string reason = elsewhere ? "from another server" : "that had expired or was already used";
+            if (markedProvider is { } marked)
+                _logger.LogInformation("({Provider}) Ignored a sign-in link {Reason}", marked, reason);
+            else
+                _logger.LogInformation("Ignored a sign-in link {Reason}", reason);
             return CallbackPageResult(elsewhere ? CallbackOutcome.WrongServer : CallbackOutcome.Expired, markedProvider, null);
         }
 
@@ -200,7 +205,7 @@ public sealed class AuthController : ControllerBase {
                 return CallbackPageResult(CallbackOutcome.ProviderError, storedState.ApiName, jellyfinUser, returnToAdmin: storedState.ReturnToAdmin);
         } catch (Exception exception) {
             // this endpoint is anonymous; only the OAuth error code reaches the page, the response stays in the server log
-            _logger.LogWarning("({Provider}) Could not complete sign-in: {ErrorMessage}", storedState.ApiName, exception.Message);
+            _logger.LogWarning("({Provider}) Could not finish signing in: {ErrorMessage}", storedState.ApiName, exception.Message);
             return CallbackPageResult(CallbackOutcome.ProviderError, storedState.ApiName, jellyfinUser, CallbackPage.ErrorCodeFrom(exception.Message), storedState.ReturnToAdmin);
         }
         if (!string.IsNullOrEmpty(Plugin.Instance?.PluginConfiguration.callbackRedirectUrl)) {
@@ -210,7 +215,7 @@ public sealed class AuthController : ControllerBase {
             if (Uri.TryCreate(replacedCallbackRedirectUrl, UriKind.Absolute, out _)) {
                 return Redirect(replacedCallbackRedirectUrl);
             } else {
-                _logger.LogWarning("The callback redirect URL {Url} is not valid; showing the result page instead", replacedCallbackRedirectUrl);
+                _logger.LogWarning("The return address \"{Url}\" is not valid, showing the result page instead", replacedCallbackRedirectUrl);
             }
         }
 
@@ -310,7 +315,7 @@ public sealed class AuthController : ControllerBase {
         if (deauthenticateUser.success) {
             return Ok();
         } else {
-            _logger.LogError("({Provider}) Could not unlink the account of user {UserId}: {Reason}", apiName, jellyfinUser.Id, deauthenticateUser.reason);
+            _logger.LogError("({Provider}) Could not unlink the account of user {UserId}: {Reason}", apiName, LogLabel.Short(jellyfinUser.Id), deauthenticateUser.reason);
             return StatusCode(500);
         }
     }

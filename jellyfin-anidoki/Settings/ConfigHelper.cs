@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Trackers;
 using Microsoft.Extensions.Logging;
 
@@ -11,6 +12,7 @@ public class ConfigHelper {
         string? shikimoriAppName = Plugin.Instance?.PluginConfiguration.shikimoriAppName;
 
         if (string.IsNullOrEmpty(shikimoriAppName)) {
+            using IDisposable? label = logger.Label("Settings");
             logger.LogWarning("({Provider}) No app name is set; add one on the AniDoki settings page", ApiName.Shikimori);
         }
 
@@ -21,6 +23,7 @@ public class ConfigHelper {
         string? simklClientId = Plugin.Instance?.PluginConfiguration.ProviderApiAuth?.FirstOrDefault(item => item.Name == ApiName.Simkl)?.ClientId;
 
         if (string.IsNullOrEmpty(simklClientId)) {
+            using IDisposable? label = logger.Label("Settings");
             logger.LogWarning("({Provider}) No client ID is set; add one on the AniDoki settings page", ApiName.Simkl);
         }
 
