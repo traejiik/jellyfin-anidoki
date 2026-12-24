@@ -163,8 +163,11 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
             string? result = OperationLogText.Result(kind, context.Outcomes, context.Message);
             if (result == OperationLogText.Nothing)
                 logger.LogInformation("Finished {Work}: {Result}", work, result);
-            else if (result != null)
+            else if (result != null && OperationLogText.IsOneUpdate(kind))
                 logger.LogInformation("Finished {Work}: {Result} in {Duration}", work, result, LogText.Since(started));
+            else if (result != null)
+                // Its result can be several sentences, so the time goes first.
+                logger.LogInformation("Finished {Work} in {Duration}: {Result}", work, LogText.Since(started), result);
             else
                 logger.LogInformation("Finished {Work} in {Duration}", work, LogText.Since(started));
             // Usually settled already, by work that said whether each tracker will be retried before it finished.

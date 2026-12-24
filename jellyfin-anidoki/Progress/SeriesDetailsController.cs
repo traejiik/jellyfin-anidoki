@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
@@ -18,6 +19,7 @@ namespace jellyfin_anidoki.Progress;
 [Route("AniDoki/user/progress/series/{itemId:guid}")]
 [Authorize]
 [MatchErrors]
+[LogLabel("Popup")]
 public sealed class SeriesDetailsController(IUserManager users, SeriesDetails details) : ControllerBase {
     /// <summary>
     /// The Related section of a season row. Each <c>entry</c> is <c>Provider:EntryId</c>, one per tracker, in the order the

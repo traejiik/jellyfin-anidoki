@@ -33,6 +33,7 @@ namespace jellyfin_anidoki.Settings;
 /// <summary>What the admin and user settings pages read and save: page parameters, a user's settings, the linked-account check and the anime-list folder check.</summary>
 [ApiController]
 [Route("AniDoki")]
+[LogLabel("Settings")]
 public sealed class SettingsController : ControllerBase {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILoggerFactory _loggerFactory;

@@ -216,7 +216,8 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
             parts.Add($"episode {before?.Progress ?? 0} → {change.Progress}");
         if (before?.Status != change.Status)
             parts.Add($"{(before == null ? "not on the list" : OutcomeLog.Words(before.Status))} → {OutcomeLog.Words(change.Status)}");
-        if (change.Rewatch != RewatchTransition.None || change.RewatchCount != null)
+        bool goesOn = change.Rewatch == RewatchTransition.None || change.Rewatch == RewatchTransition.Continue && before?.Rewatching == true;
+        if (!goesOn || change.RewatchCount != null && change.RewatchCount != before?.RewatchCount)
             parts.Add("rewatch");
         if (change.Score != null || change.ClearScore)
             parts.Add("score");

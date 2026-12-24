@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using MediaBrowser.Controller;
 using Serilog;
@@ -15,7 +17,7 @@ namespace jellyfin_anidoki.Logging;
 /// Copies AniDōki's log lines to their own daily file in Jellyfin's log folder (anidoki_YYYYMMDD.log), so an admin can
 /// download them from Dashboard → Logs. Jellyfin logs through Serilog's static logger and ignores logging providers a
 /// plugin registers, so the copy is made by wrapping that logger once at plugin start: every event still reaches
-/// Jellyfin's logger unchanged, under its own levels and overrides, and AniDōki's events also reach the file.
+/// Jellyfin's logger, under its own levels and overrides, and AniDōki's events also reach the file.
 /// </summary>
 public static class AniDokiLogFile {
     public const string FilePrefix = "anidoki_";
@@ -153,7 +155,20 @@ public static class AniDokiLogFile {
         public void Emit(LogEvent logEvent) {
             string? source = Source(logEvent);
             ILogger target = source == null ? jellyfin : _bySource.GetOrAdd(source, name => jellyfin.ForContext(Constants.SourceContextPropertyName, name));
-            target.Write(logEvent);
+            if (target.IsEnabled(logEvent.Level))
+                target.Write(IsAniDoki(logEvent) ? WithoutAddedQuotes(logEvent) : logEvent);
+        }
+
+        /// <summary>
+        /// Serilog puts quotes around every text a message takes in, which doubles those around a title. Format "l" leaves them
+        /// out, as the file's own output does.
+        /// </summary>
+        private static LogEvent WithoutAddedQuotes(LogEvent logEvent) {
+            var template = new MessageTemplate(logEvent.MessageTemplate.Tokens.Select(token => token is PropertyToken { Format: null } property
+                    && logEvent.Properties.GetValueOrDefault(property.PropertyName) is ScalarValue { Value: string }
+                ? new PropertyToken(property.PropertyName, property.ToString(), "l", property.Alignment, property.Destructuring) : token));
+            return new LogEvent(logEvent.Timestamp, logEvent.Level, logEvent.Exception, template,
+                logEvent.Properties.Select(property => new LogEventProperty(property.Key, property.Value)), logEvent.TraceId ?? default, logEvent.SpanId ?? default);
         }
 
         public void Dispose() => (jellyfin as IDisposable)?.Dispose();

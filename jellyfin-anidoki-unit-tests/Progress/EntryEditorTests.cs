@@ -93,6 +93,17 @@ public class EntryEditorTests {
         Assert.That(_logs.At(LogLevel.Information).Single(), Does.Match("^\\(AniList\\) Edited \".+\": episode 8 → 3, watching → on hold, score$"));
     }
 
+    [TestCase("continue", 5, "episode 4 → 5")]
+    [TestCase("stop", 4, "rewatch")]
+    public async Task ASavedEditNamesTheRewatchOnlyWhenItChanged(string action, int progress, string expected) {
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Completed, 4, true, 1, 70));
+
+        await Save(Edit(shown: Shown(TrackerStatus.Completed, 4) with { Rewatching = true, RewatchCount = 1 }, status: TrackerStatus.Completed, progress: progress)
+            with { Rewatch = action });
+
+        Assert.That(_logs.Entries.Where(entry => entry.Level >= LogLevel.Information).Select(entry => entry.Message).Single(), Does.EndWith("\": " + expected));
+    }
+
     [Test]
     public async Task AStaleEditSaysWhereTheEntryChanged() {
         await Save(Edit(shown: Shown(progress: 9), progress: 11));

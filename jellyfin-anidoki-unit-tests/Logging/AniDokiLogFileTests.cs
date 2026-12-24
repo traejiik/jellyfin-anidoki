@@ -71,6 +71,17 @@ public class AniDokiLogFileTests {
     }
 
     [Test]
+    public void AnAniDokiLineHasNoAddedQuotesInJellyfinsLogEither() {
+        Written(factory => {
+            factory.CreateLogger("jellyfin_anidoki.Sync").LogInformation("({Provider}) Updated \"{Title}\" to {Change}, {Count} left", "Kitsu", "FLCL", "episode 4", 2);
+            factory.CreateLogger("Jellyfin.Server").LogInformation("Scanned {Name}", "Shows");
+        });
+
+        Assert.That(JellyfinLines(), Is.EqualTo(new[] { "Information (Kitsu) Updated \"FLCL\" to episode 4, 2 left", "Information Scanned \"Shows\"" }));
+        Assert.That(_jellyfin.Events[0].Properties["Title"].ToString(), Is.EqualTo("\"FLCL\""), "the values stay with the line");
+    }
+
+    [Test]
     public void OtherSourcesReachJellyfinUnderItsOwnLevelsAndNeverTheFile() {
         var lines = Written(factory => {
             factory.CreateLogger("Emby.Server.Implementations.Library").LogInformation("Scanned");

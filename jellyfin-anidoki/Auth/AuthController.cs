@@ -23,6 +23,7 @@ namespace jellyfin_anidoki.Auth;
 /// <summary>Links and unlinks tracker accounts, and serves the OAuth callback with its result and address-check pages.</summary>
 [ApiController]
 [Route("AniDoki")]
+[LogLabel("Sign-in")]
 public sealed class AuthController : ControllerBase {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILoggerFactory _loggerFactory;
