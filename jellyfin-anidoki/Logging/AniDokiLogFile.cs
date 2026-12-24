@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
+using System.Threading;
+using MediaBrowser.Controller;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
+using Serilog.Parsing;
 
 namespace jellyfin_anidoki.Logging;
 
@@ -64,9 +68,9 @@ public static class AniDokiLogFile {
                     domain.SetData(LocationKey, own);
                     var logger = Log.Logger.ForContext(Constants.SourceContextPropertyName, typeof(AniDokiLogFile).FullName);
                     if (IsSecondCopy(earlier, own, File.Exists))
-                        logger.Warning("A second copy of AniDoki was loaded from {Path}; remove older AniDoki folders from Jellyfin's plugins folder and restart Jellyfin", earlier);
+                        logger.Warning("A second copy of AniDoki was loaded from {Path}; remove older AniDoki folders and restart Jellyfin", earlier);
                     else
-                        logger.Debug("AniDoki was loaded again, as Jellyfin restarted without leaving its process; the log file carries on");
+                        logger.Debug("AniDoki was loaded again after a restart, the log goes on");
                     return;
                 }
                 string? folder = Environment.GetEnvironmentVariable("JELLYFIN_LOG_DIR");
@@ -103,16 +107,23 @@ public static class AniDokiLogFile {
             .WriteTo.Logger(file => file
                 .MinimumLevel.ControlledBy(fileLevel)
                 .Filter.ByIncludingOnly(IsAniDoki)
-                .Enrich.With<OperationContext>()
-                .WriteTo.File(Path.Combine(folder, FilePrefix + ".log"),
-                    rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: 7,
-                    fileSizeLimitBytes: 20_000_000,
-                    rollOnFileSizeLimit: true,
-                    // Appends each line at the end of the file under a lock, so a second writer (another process
-                    // sharing the log folder) interleaves whole lines instead of overwriting this one's.
-                    shared: true,
-                    outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz}] [{Level:u3}] {OperationContext}{SourceContext}: {Message}{NewLine}{Exception}"))
+                .Enrich.With<Label>()
+                .WriteTo.Sink(new WithHeader(OpenFile(folder))))
+            .CreateLogger();
+
+    private static Logger OpenFile(string folder) =>
+        new LoggerConfiguration()
+            .MinimumLevel.Verbose()
+            .WriteTo.File(Path.Combine(folder, FilePrefix + ".log"),
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: 7,
+                fileSizeLimitBytes: 20_000_000,
+                rollOnFileSizeLimit: true,
+                // Appends each line at the end of the file under a lock, so a second writer (another process
+                // sharing the log folder) interleaves whole lines instead of overwriting this one's.
+                shared: true,
+                // :l leaves out the quotes Serilog puts around text; a message that names a title quotes it itself.
+                outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff}] [{Level:u3}] {Label}{Message:l}{NewLine}{Exception}")
             .CreateLogger();
 
     private static LogEventLevel Min(LogEventLevel first, LogEventLevel second) => first < second ? first : second;
@@ -148,15 +159,52 @@ public static class AniDokiLogFile {
         public void Dispose() => (jellyfin as IDisposable)?.Dispose();
     }
 
-    /// <summary>Puts "[Playback 2e0d… user d468…] " before a line written while an operation runs, from the runner's scope.</summary>
-    private sealed class OperationContext : ILogEventEnricher {
+    /// <summary>Puts "[Sync 14d15dc7] " before a line: the innermost <see cref="LogLabel"/>, else the one for its class.</summary>
+    private sealed class Label : ILogEventEnricher {
         public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory) {
-            string? id = Text(logEvent, "OperationId");
-            string text = id == null ? "" : $"[{Text(logEvent, "OperationKind")} {id} user {Text(logEvent, "UserId")}] ";
-            logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("OperationContext", text));
+            string? label = logEvent.Properties.TryGetValue(LogLabel.Property, out var value) && value is ScalarValue { Value: string set } ? set
+                : Source(logEvent) is { } source ? LogLabel.ForClass(source) : null;
+            logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("Label", label == null ? "" : $"[{label}] "));
+        }
+    }
+
+    /// <summary>
+    /// Says once a day, and again after a restart or a clock change, which versions run and which time zone the lines are in.
+    /// Serilog's own way to start a file with a header does not work with a shared file.
+    /// </summary>
+    private sealed class WithHeader(Logger file) : ILogEventSink, IDisposable {
+        private static readonly MessageTemplate Header = new MessageTemplateParser()
+            .Parse("AniDoki {Version} on Jellyfin {JellyfinVersion}, times are UTC{Offset}");
+        private readonly HeaderMoments _moments = new();
+
+        public void Emit(LogEvent logEvent) {
+            if (_moments.IsDue(logEvent.Timestamp)) {
+                file.Write(new LogEvent(logEvent.Timestamp, LogEventLevel.Information, null, Header, [
+                    new LogEventProperty("Version", new ScalarValue(typeof(AniDokiLogFile).Assembly.GetName().Version?.ToString())),
+                    new LogEventProperty("JellyfinVersion", new ScalarValue(typeof(IServerApplicationHost).Assembly.GetName().Version?.ToString(3))),
+                    new LogEventProperty("Offset", new ScalarValue(logEvent.Timestamp.ToString("zzz", CultureInfo.InvariantCulture))),
+                    new LogEventProperty("Label", new ScalarValue(""))
+                ]));
+            }
+            file.Write(logEvent);
         }
 
-        private static string? Text(LogEvent logEvent, string name) =>
-            logEvent.Properties.TryGetValue(name, out var value) ? value is ScalarValue scalar ? scalar.Value?.ToString() : value.ToString() : null;
+        public void Dispose() => file.Dispose();
+    }
+
+    /// <summary>When the header is due: on the first line, and on the first after the day or the time zone changed.</summary>
+    internal sealed class HeaderMoments {
+        private readonly Lock _gate = new();
+        private (DateTime Day, TimeSpan Offset)? _last;
+
+        public bool IsDue(DateTimeOffset now) {
+            lock (_gate) {
+                var moment = (now.Date, now.Offset);
+                if (_last == moment)
+                    return false;
+                _last = moment;
+                return true;
+            }
+        }
     }
 }

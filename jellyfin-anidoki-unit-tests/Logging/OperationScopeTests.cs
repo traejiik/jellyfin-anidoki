@@ -51,6 +51,23 @@ public class OperationScopeTests {
         Assert.That(line.Scope["UserId"], Is.EqualTo(userId));
     }
 
+    [TestCase(OperationKind.Playback, "Sync")]
+    [TestCase(OperationKind.Retry, "Sync")]
+    [TestCase(OperationKind.SyncFromTrackers, "Sync")]
+    [TestCase(OperationKind.PreviewToTrackers, "Preview")]
+    [TestCase(OperationKind.Edit, "Edit")]
+    [TestCase(OperationKind.ResolutionCheck, "Check")]
+    public async Task EveryLineCarriesTheKindAndShortIdAsItsLabel(OperationKind kind, string label) {
+        ILogger stage = _logs.CreateLogger("stage");
+        var handle = _runner.Enqueue(Guid.NewGuid(), kind, "a", _ => {
+            stage.LogInformation("Step");
+            return Task.CompletedTask;
+        })!;
+        await handle.Completion;
+
+        Assert.That(_logs.Entries.Single(entry => entry.Message == "Step").Scope["LogLabel"], Is.EqualTo($"{label} {handle.OperationId.ToString()[..8]}"));
+    }
+
     [Test]
     public async Task TheOperationsOwnLinesKeepTheirIdsAndAreInsideTheScope() {
         var handle = _runner.Enqueue(Guid.NewGuid(), OperationKind.Playback, "Fixture Show · episode 5", _ => Task.CompletedTask)!;

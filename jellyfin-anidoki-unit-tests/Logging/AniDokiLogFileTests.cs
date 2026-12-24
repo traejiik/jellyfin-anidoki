@@ -23,6 +23,7 @@ public class AniDokiLogFileTests {
 
     private string _folder = null!;
     private Collected _jellyfin = null!;
+    private string? _header;
 
     [SetUp]
     public void SetUp() {
@@ -45,7 +46,9 @@ public class AniDokiLogFileTests {
         using (var factory = new SerilogLoggerFactory(wrapper, dispose: true))
             log(factory);
         // The file sink creates the file on its first line, so no file means nothing was written.
-        return Directory.GetFiles(_folder, AniDokiLogFile.FilePrefix + "*.log").SelectMany(File.ReadAllLines).ToArray();
+        string[] lines = Directory.GetFiles(_folder, AniDokiLogFile.FilePrefix + "*.log").SelectMany(File.ReadAllLines).ToArray();
+        _header = lines.FirstOrDefault();
+        return lines.Skip(1).ToArray();
     }
 
     private string[] Written(Action<Microsoft.Extensions.Logging.ILoggerFactory> log, LogEventLevel fileLevel = LogEventLevel.Debug) =>
@@ -57,14 +60,14 @@ public class AniDokiLogFileTests {
     public void AniDokiDebugLinesGoToTheFileOnlyAndInformationToBoth() {
         var lines = Written(factory => {
             var logger = factory.CreateLogger("jellyfin_anidoki.SyncPipeline");
-            logger.LogDebug("Resolved {Title}", "Trigun");
-            logger.LogInformation("Synced {Title}", "Trigun");
+            logger.LogDebug("Resolved \"{Title}\"", "Trigun");
+            logger.LogInformation("Synced \"{Title}\"", "Trigun");
         });
 
         Assert.That(lines, Has.Length.EqualTo(2));
-        Assert.That(lines[0], Does.Contain("[DBG] jellyfin_anidoki.SyncPipeline: Resolved \"Trigun\""));
-        Assert.That(lines[1], Does.Contain("[INF] jellyfin_anidoki.SyncPipeline: Synced \"Trigun\""));
-        Assert.That(JellyfinLines(), Is.EqualTo(new[] { "Information Synced \"Trigun\"" }));
+        Assert.That(lines[0], Does.EndWith("] [DBG] Resolved \"Trigun\""));
+        Assert.That(lines[1], Does.EndWith("] [INF] Synced \"Trigun\""));
+        Assert.That(JellyfinLines(), Has.Exactly(1).StartsWith("Information Synced"));
     }
 
     [Test]
@@ -90,7 +93,7 @@ public class AniDokiLogFileTests {
         }, LogEventLevel.Information);
 
         Assert.That(lines, Has.Length.EqualTo(1));
-        Assert.That(lines[0], Does.Contain("[INF] jellyfin_anidoki.Sync: Done"));
+        Assert.That(lines[0], Does.EndWith("] [INF] Done"));
     }
 
     [Test]
@@ -107,18 +110,57 @@ public class AniDokiLogFileTests {
     }
 
     [Test]
-    public void ALineWrittenDuringAnOperationNamesItsKindIdAndUser() {
-        var operation = Guid.Parse("2e0da6dd-7589-4feb-8e52-a556c3ee143f");
-        var user = Guid.Parse("d468bb03-9cfc-41f5-a7d4-67e541bcb9ee");
+    public void EachLineHasItsDateWithoutATimeZone() {
+        var lines = Written(factory => factory.CreateLogger("jellyfin_anidoki.Sync").LogInformation("Done"));
+
+        Assert.That(lines.Single(), Does.Match(@"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\] \[INF\] Done$"));
+    }
+
+    [Test]
+    public void TheFileStartsWithTheVersionsAndTheTimeZone() {
+        Written(factory => factory.CreateLogger("jellyfin_anidoki.Sync").LogInformation("Done"));
+
+        Assert.That(_header, Does.Match(@"\] \[INF\] AniDoki \d+\.\d+\.\d+(\.\d+)? on Jellyfin \d+\.\d+\.\d+, times are UTC[+-]\d\d:\d\d$"));
+    }
+
+    [Test]
+    public void TheHeaderIsWrittenAgainOnlyWhenTheDayOrTimeZoneChanges() {
+        var noon = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.FromHours(1));
+
+        Assert.That(new[] { noon, noon.AddHours(3), noon.AddDays(1), noon.AddDays(1).ToOffset(TimeSpan.FromHours(2)) }
+            .Select(new AniDokiLogFile.HeaderMoments().IsDue), Is.EqualTo(new[] { true, false, true, true }));
+    }
+
+    [Test]
+    public void ALineCarriesTheInnermostLabel() {
+        var playback = Guid.Parse("2cf8caf9-4042-49c0-a8bd-53333eef42da");
+        var sync = Guid.Parse("14d15dc7-9e1b-4c55-8d0e-2b7f0c1a9d34");
         var lines = Written(factory => {
-            var runner = factory.CreateLogger("jellyfin_anidoki.Operations.OperationRunner");
-            using (runner.BeginScope(new Dictionary<string, object> { ["OperationId"] = operation, ["OperationKind"] = "Playback", ["UserId"] = user }))
-                factory.CreateLogger("jellyfin_anidoki.SyncPipeline").LogInformation("Confirmed");
-            factory.CreateLogger("jellyfin_anidoki.SyncPipeline").LogInformation("Outside");
+            var logger = factory.CreateLogger("jellyfin_anidoki.SyncPipeline");
+            using (logger.Label("Playback", playback)) {
+                logger.LogInformation("Counted");
+                using (logger.Label("Sync", sync)) {
+                    logger.LogInformation("Updated");
+                    using (logger.Label("Discord"))
+                        logger.LogInformation("Sent");
+                }
+            }
+            logger.LogInformation("Outside");
         });
 
-        Assert.That(lines[0], Does.Contain($"[INF] [Playback {operation} user {user}] jellyfin_anidoki.SyncPipeline: Confirmed"));
-        Assert.That(lines[1], Does.Contain("[INF] jellyfin_anidoki.SyncPipeline: Outside"));
+        Assert.That(lines.Select(line => line[(line.IndexOf("[INF] ", StringComparison.Ordinal) + 6)..]),
+            Is.EqualTo(new[] { "[Playback 2cf8caf9] Counted", "[Sync 14d15dc7] Updated", "[Discord] Sent", "Outside" }));
+    }
+
+    [Test]
+    public void WithoutALabelTheClassGivesOne() {
+        var lines = Written(factory => {
+            factory.CreateLogger("jellyfin_anidoki.Notifications.Discord.DiscordNotificationDispatcher").LogInformation("Sent a test message");
+            factory.CreateLogger("jellyfin_anidoki.Plugin").LogWarning("Could not save the settings version");
+        });
+
+        Assert.That(lines[0], Does.EndWith("[INF] [Discord] Sent a test message"));
+        Assert.That(lines[1], Does.EndWith("[WRN] [Startup] Could not save the settings version"));
     }
 
     [Test]

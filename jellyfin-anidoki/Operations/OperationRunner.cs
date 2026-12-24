@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Trackers;
 using Microsoft.Data.Sqlite;
@@ -137,12 +138,13 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         try {
             // Return to the caller (often an event handler) before any work starts. The scope opens after this, so it never reaches the caller.
             await Task.Yield();
-            // Every line written while this runs, by any class, carries these. The stock log templates do not print scopes,
-            // so the operation's own started and finished lines still name it.
+            // Every line written while this runs, by any class, carries these. AniDoki's own file shows the label; the stock
+            // log templates do not print scopes, so the operation's started line still names it.
             scope = logger.BeginScope(new Dictionary<string, object> {
                 ["OperationId"] = id,
                 ["OperationKind"] = kind,
                 ["UserId"] = userId,
+                [LogLabel.Property] = LogLabel.Text(Label(kind), id),
             });
             lease = await gate;
             cancellation.Token.ThrowIfCancellationRequested();
@@ -172,6 +174,14 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
             scope?.Dispose();
         }
     }
+
+    /// <summary>What the log file calls an operation, before its short ID.</summary>
+    private static string Label(OperationKind kind) => kind switch {
+        OperationKind.PreviewToTrackers or OperationKind.PreviewFromTrackers => "Preview",
+        OperationKind.Edit => "Edit",
+        OperationKind.ResolutionCheck => "Check",
+        _ => "Sync"
+    };
 
     /// <summary>
     /// Hands the outcomes to the retry queue. A storage failure here never fails the update that already ran.
