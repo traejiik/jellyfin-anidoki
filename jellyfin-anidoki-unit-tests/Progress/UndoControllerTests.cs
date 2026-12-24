@@ -214,6 +214,18 @@ public class UndoControllerTests {
     }
 
     [Test]
+    public async Task AnUnlinkedTrackerDoesNotStopTheOthersFromBeingUndone() {
+        Guid played = WroteEpisodeFive((_match.Catalogue, 101), (_kitsuCatalogue, 7));
+        _match.Trackers.Linked.Remove((Alice, ApiName.Kitsu));
+
+        var (started, outcome) = await Undo(Request(played, (ApiName.AniList, 101), (ApiName.Kitsu, 7)));
+
+        Assert.That(started.Restored.Select(target => target.Provider), Is.EqualTo(new[] { ApiName.AniList }), "Kitsu is left out");
+        Assert.That(outcome.Results.Select(result => (result.Provider, result.Result)), Is.EqualTo(new[] { (ApiName.AniList, EditResultKind.Saved) }));
+        Assert.That(_kitsu.Writes, Is.Empty);
+    }
+
+    [Test]
     public void ARequestWithoutTargetsOrWithARepeatIsRefused() {
         Guid played = WroteEpisodeFive((_match.Catalogue, 101));
 

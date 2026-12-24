@@ -154,7 +154,8 @@ Under the results, a toast offers up to three actions:
 Undo is offered only for a change AniDōki made, from the toast or card that showed it or from your [Sync History](#retries-history-and-attention). It has these limits:
 
 - It is available for 24 hours.
-- If the entry changed on the tracker since, nothing is written and the toast says so.
+- If the entry changed on the tracker since, nothing is written to it and the toast or History says so.
+- A tracker you have unlinked since is left as it is; the others are still undone.
 - It never removes a title from your list, never starts or ends a rewatch, and never changes a rating.
 - Jellyfin's watched mark stays as it is.
 
