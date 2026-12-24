@@ -128,8 +128,11 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
                     watch.Stopped = false;
                     watch.Unsettled = null;
                 }
-                if (crossed)
+                if (crossed) {
+                    // An earlier stop's verdict is out of date now that the watch counted.
+                    watch.Verdict = null;
                     Finish(watches, watch, now);
+                }
                 return crossed ? DecisionReason.ReachedTarget
                     : state.ThresholdCrossed ? DecisionReason.AlreadyCounted
                     : before == null ? DecisionReason.Began

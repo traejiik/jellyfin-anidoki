@@ -326,6 +326,17 @@ public class WatchResumeTests {
         Assert.That((tv.Last.PlayedTicks / Second, tv.Last.SkippedTicks / Second), Is.EqualTo((784, 0)));
     }
 
+    /// <summary>A first stop that did not count says nothing about the last one, once the episode counted in between.</summary>
+    [Test]
+    public void TheStopOfAnEpisodeThatCountedAfterAnEarlierStopSaysSo() {
+        var tv = On("tv").Start(0).PlayTo(600);
+        Assert.That(tv.Stop().Decision.Reason, Is.EqualTo(DecisionReason.BelowTarget));
+
+        tv.PlayTo(1300);
+
+        Assert.That(tv.Stop().Decision.Reason, Is.EqualTo(DecisionReason.AlreadyCounted));
+    }
+
     /// <summary>The silence covers only what could have been played in it, and only once.</summary>
     [Test]
     public void ASeekAfterTheSilenceIsStillASkip() {
