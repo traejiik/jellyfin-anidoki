@@ -39,15 +39,15 @@ public sealed class RelationChainSegmenter(ITrackerProvider tracker, ILogger log
     /// Get further seasons. Jellyfin numbers seasons, whereas trackers make each one its own entry, so season n of a
     /// title-search match is n - 1 sequel hops away.
     /// </summary>
+    /// <param name="title">The first entry's title, for the log.</param>
     /// <returns>The season reached, or null when a relation or the season cannot be read, or there is no sequel.</returns>
-    public async Task<EntryState?> FollowSequels(EntryRef start, int hops, CancellationToken cancellationToken) {
+    public async Task<EntryState?> FollowSequels(EntryRef start, int hops, CancellationToken cancellationToken, string? title = null) {
         EntryRef current = start;
         for (int hop = 1; hop <= hops; hop++) {
-            logger.LogDebug("({Provider}) Reading season {SeasonNumber} from the relation chain", tracker.Name, hop + 1);
             var relations = await tracker.GetRelations(current, cancellationToken);
             if (relations == null)
                 return null;
-            EntryRef? next = SequelIn(relations);
+            EntryRef? next = SequelIn(relations, current, hop == 1 ? title : null);
             if (next == null)
                 return null;
             current = next;
@@ -57,7 +57,7 @@ public sealed class RelationChainSegmenter(ITrackerProvider tracker, ILogger log
         // we already have would write progress to the wrong entry.
         EntryState? season = await tracker.ReadEntry(current, cancellationToken);
         if (season == null)
-            logger.LogInformation("({Provider}) Could not read season {SeasonNumber} from the relation chain", tracker.Name, hops + 1);
+            logger.LogDebug("({Provider}) Could not update season {SeasonNumber}: its sequels could not be read", tracker.Name, hops + 1);
         return season;
     }
 
@@ -77,13 +77,11 @@ public sealed class RelationChainSegmenter(ITrackerProvider tracker, ILogger log
             if (current.TotalEpisodes == 0)
                 break;
             // the current cour's sequel is always exactly one hop away
-            logger.LogDebug("({Provider}) Reading season {SeasonNumber} from the relation chain", tracker.Name, 2);
             var relations = await tracker.GetRelations(current.Entry, cancellationToken);
-            EntryRef? sequel = relations == null ? null : SequelIn(relations);
+            EntryRef? sequel = relations == null ? null : SequelIn(relations, current.Entry, TitleMatching.Display(current.Titles));
             EntryState? next = sequel == null ? null : await tracker.ReadEntry(sequel, cancellationToken);
             if (next == null) {
                 // the episode lies past every cour we could reach; writing it to the last one would exceed its length
-                logger.LogInformation("({Provider}) No cour covers episode {EpisodeNumber}; not updating", tracker.Name, episodeCount);
                 return new ChainWalk(null, total, parts, relations == null ? "sequel-fetch-failed" : "no-cour-covers-episode");
             }
 
@@ -163,10 +161,10 @@ public sealed class RelationChainSegmenter(ITrackerProvider tracker, ILogger log
     private static DerivedSegmentation Derived(MatchScope scope, IReadOnlyList<MatchRange> ranges) =>
         new(new Match(scope, ranges, []), null);
 
-    private EntryRef? SequelIn(IReadOnlyList<EntryRelation> relations) {
+    private EntryRef? SequelIn(IReadOnlyList<EntryRelation> relations, EntryRef entry, string? title) {
         EntryRef? sequel = relations.FirstOrDefault(relation => relation.Kind == RelationKind.Sequel)?.Entry;
         if (sequel == null)
-            logger.LogDebug("({Provider}) The entry has no sequel among its relations", tracker.Name);
+            logger.LogDebug("({Provider}) {Subject} has no sequel", tracker.Name, string.IsNullOrEmpty(title) ? $"Entry {entry.AlternativeId ?? entry.Id.ToString()}" : $"\"{title}\"");
         return sequel;
     }
 }

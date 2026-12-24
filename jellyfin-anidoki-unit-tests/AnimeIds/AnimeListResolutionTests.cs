@@ -4,8 +4,6 @@ using System.IO;
 using System.Xml.Serialization;
 using jellyfin_anidoki.AnimeIds;
 using jellyfin_anidoki.Trackers.Mal;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 
 namespace jellyfin_anidoki_unit_tests.AnimeIds;
@@ -18,7 +16,6 @@ namespace jellyfin_anidoki_unit_tests.AnimeIds;
 /// the resolution logic reads.
 /// </summary>
 public class AnimeListResolutionTests {
-    private readonly ILogger _logger = new NullLogger<AnimeListResolutionTests>();
 
     /// <summary>
     /// Bleach, TVDB 74796. Nine AniDB entries share this TVDB ID; only the
@@ -86,10 +83,11 @@ public class AnimeListResolutionTests {
     [Test]
     public void AbsoluteEpisodeLookup_DoesNotSubtractOffsetBeforeRangeCheck() {
         var returned = AnimeListHelpers.GetAniDbByEpisodeOffset(
-            _logger, absoluteEpisodeNumber: 35, seasonNumber: 2, episodeNumber: 5, related: SplitCourRows());
+            absoluteEpisodeNumber: 35, seasonNumber: 2, episodeNumber: 5, related: SplitCourRows());
 
         Assert.IsTrue(returned.aniDbId == 302);
         Assert.IsTrue(returned.episodeOffset == -30);
+        Assert.That(returned.how, Is.EqualTo("by absolute number"));
     }
 
     /// <summary>
@@ -128,7 +126,7 @@ public class AnimeListResolutionTests {
     [Test]
     public void AbsoluteEpisodeLookup_DoesNotCollapseSequelOntoParentSeries() {
         var returned = AnimeListHelpers.GetAniDbByEpisodeOffset(
-            _logger, absoluteEpisodeNumber: 41, seasonNumber: 17, episodeNumber: 41, related: BleachRows());
+            absoluteEpisodeNumber: 41, seasonNumber: 17, episodeNumber: 41, related: BleachRows());
 
         Assert.IsTrue(returned.aniDbId != 2369, "Sequel season resolved to the parent series");
         Assert.IsTrue(returned.aniDbId == 19079);
@@ -145,7 +143,7 @@ public class AnimeListResolutionTests {
     [Test]
     public void AbsoluteEpisodeLookup_StillMatchesWithinTheCorrectSeason() {
         var returned = AnimeListHelpers.GetAniDbByEpisodeOffset(
-            _logger, absoluteEpisodeNumber: 41, seasonNumber: 2, episodeNumber: 41, related: BleachRows());
+            absoluteEpisodeNumber: 41, seasonNumber: 2, episodeNumber: 41, related: BleachRows());
 
         Assert.IsTrue(returned.aniDbId == 2369);
         Assert.IsTrue(returned.episodeOffset == -20, "The mapping's offset must be returned, not null");
@@ -159,10 +157,10 @@ public class AnimeListResolutionTests {
     public void SeasonLookup_SelectsCorrectCourWithinSeason17() {
         var rows = BleachRows();
 
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 17, 1, rows).aniDbId == 15449);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 17, 14, rows).aniDbId == 17765);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 17, 27, rows).aniDbId == 18220);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 17, 41, rows).aniDbId == 19079);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(17, 1, rows).aniDbId == 15449);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(17, 14, rows).aniDbId == 17765);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(17, 27, rows).aniDbId == 18220);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(17, 41, rows).aniDbId == 19079);
     }
 
     /// <summary>
@@ -175,16 +173,16 @@ public class AnimeListResolutionTests {
     public void SeasonLookup_SplitCourSelectsCorrectPartAndOffset() {
         var rows = MushokuRows();
 
-        var firstCour = AnimeListHelpers.SeasonLookup(_logger, 2, 6, rows);
+        var firstCour = AnimeListHelpers.SeasonLookup(2, 6, rows);
         Assert.IsTrue(firstCour.aniDbId == 17236);
         Assert.IsTrue(firstCour.episodeOffset == null || firstCour.episodeOffset == 0);
 
-        var boundary = AnimeListHelpers.SeasonLookup(_logger, 2, 13, rows);
+        var boundary = AnimeListHelpers.SeasonLookup(2, 13, rows);
         Assert.IsTrue(boundary.aniDbId == 18104);
         Assert.IsTrue(boundary.episodeOffset == 12);
         Assert.IsTrue(13 - boundary.episodeOffset == 1, "First episode of the second cour must map to episode 1");
 
-        var lastEpisode = AnimeListHelpers.SeasonLookup(_logger, 2, 24, rows);
+        var lastEpisode = AnimeListHelpers.SeasonLookup(2, 24, rows);
         Assert.IsTrue(lastEpisode.aniDbId == 18104);
         Assert.IsTrue(24 - lastEpisode.episodeOffset == 12);
     }
@@ -196,8 +194,8 @@ public class AnimeListResolutionTests {
     public void SeasonLookup_DoesNotCrossSeasonBoundaries() {
         var rows = MushokuRows();
 
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 1, 6, rows).aniDbId == 14758);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 3, 6, rows).aniDbId == 18727);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(1, 6, rows).aniDbId == 14758);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(3, 6, rows).aniDbId == 18727);
     }
 
     /// <summary>
@@ -274,12 +272,12 @@ public class AnimeListResolutionTests {
     public void SeasonLookup_MonogatariResolvesEachSeasonToItsOwnSeries() {
         var rows = MonogatariRows();
 
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 1, 1, rows).aniDbId == 6327);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 2, 1, rows).aniDbId == 8658);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 3, 1, rows).aniDbId == 9183);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 4, 1, rows).aniDbId == 11350);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 5, 1, rows).aniDbId == 13033);
-        Assert.IsTrue(AnimeListHelpers.SeasonLookup(_logger, 6, 1, rows).aniDbId == 18424);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(1, 1, rows).aniDbId == 6327);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(2, 1, rows).aniDbId == 8658);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(3, 1, rows).aniDbId == 9183);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(4, 1, rows).aniDbId == 11350);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(5, 1, rows).aniDbId == 13033);
+        Assert.IsTrue(AnimeListHelpers.SeasonLookup(6, 1, rows).aniDbId == 18424);
     }
 
     /// <summary>
@@ -291,7 +289,7 @@ public class AnimeListResolutionTests {
         int[] seasonZeroIds = { 8357, 9453, 11827 };
 
         foreach (var season in new[] { 1, 2, 3, 4, 5, 6 }) {
-            var returned = AnimeListHelpers.SeasonLookup(_logger, season, 1, rows);
+            var returned = AnimeListHelpers.SeasonLookup(season, 1, rows);
             Assert.IsFalse(Array.Exists(seasonZeroIds, id => id == returned.aniDbId),
                 $"TVDB season {season} resolved to a season 0 row ({returned.aniDbId})");
         }
@@ -313,6 +311,7 @@ public class AnimeListResolutionTests {
         List<AnimeListHelpers.AnimeListAnime> rows = list!.Anime!;
         Assert.That(rows[0].MappingList, Is.Null, "the file's shape: no mapping list on the absolute row");
 
-        Assert.That(AnimeListHelpers.SeasonLookup(_logger, 2, 3, rows).aniDbId, Is.EqualTo(200));
+        Assert.That(AnimeListHelpers.SeasonLookup(2, 3, rows).aniDbId, Is.EqualTo(200));
+        Assert.That(AnimeListHelpers.SeasonLookup(2, 3, rows).how, Is.EqualTo("by season"));
     }
 }

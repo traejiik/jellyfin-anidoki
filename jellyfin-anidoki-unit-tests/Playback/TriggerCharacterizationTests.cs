@@ -57,7 +57,7 @@ public partial class TriggerCharacterizationTests {
     private ManualMarkCapabilityRegistry _capabilities = null!;
     private NotificationEventStore _notifications = null!;
     private CapturedLogs _logs = null!;
-    // Null by default: the pipeline's Debug diagnostics read Series.Children, which the mocked library cannot build.
+    // Null by default, so the playback lines stand alone.
     private ILoggerFactory _loggerFactory = NullLoggerFactory.Instance;
     private IHostedService? _host;
     private IHostedService? _second;

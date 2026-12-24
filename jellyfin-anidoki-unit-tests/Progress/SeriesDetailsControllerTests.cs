@@ -53,8 +53,7 @@ public class SeriesDetailsControllerTests {
         paths.SetupGet(path => path.CachePath).Returns(_fixture.Match.Directory);
         var arm = new ArmClient(http, NullLogger<ArmClient>.Instance, () => null);
         var sources = new ProgressSources(_fixture.Match.Library, _fixture.Items, _fixture.Match.WatchState, _fixture.Match.Store, arm,
-            new AnimeListSource(http, paths.Object, NullLogger<AnimeListSource>.Instance, () => null), TimeProvider.System,
-            NullLogger<ProgressSources>.Instance);
+            new AnimeListSource(http, paths.Object, NullLogger<AnimeListSource>.Instance, () => null), TimeProvider.System);
         var details = new SeriesDetails(_fixture.Items, sources, _fixture.Reader, _fixture.Match.Trackers,
             new AniListAiring(http, _memory, TimeProvider.System, NullLogger<AniListAiring>.Instance),
             new AniListPublicRelations(http, _memory, NullLogger<AniListPublicRelations>.Instance),

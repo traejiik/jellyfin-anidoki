@@ -87,6 +87,24 @@ public class ArmClientTests {
         }));
     }
 
+    [TestCase(HttpStatusCode.OK, """{"anidb":7,"anilist":101,"kitsu":0}""", LogLevel.Debug, @"^Looked up AniDB 7 in \d+ ms: AniList 101$")]
+    [TestCase(HttpStatusCode.OK, """{"anidb":7}""", LogLevel.Debug, @"^Looked up AniDB 7 in \d+ ms: no other IDs$")]
+    [TestCase(HttpStatusCode.OK, "null", LogLevel.Debug, "^ARM does not know AniDB 7$")]
+    [TestCase(HttpStatusCode.OK, "<html>", LogLevel.Warning, "^Could not read ARM's answer for AniDB 7: ")]
+    [TestCase(HttpStatusCode.ServiceUnavailable, "", LogLevel.Warning, "^Could not look up AniDB 7: ARM answered 503$")]
+    public async Task ALookupLogsOneLineAndARememberedAnswerNone(HttpStatusCode status, string body, LogLevel level, string line) {
+        var logs = new CapturedLogs();
+        var arm = new ArmClient(Helpers.RecordedSequence([], (status, body)), logs.For<ArmClient>(), () => null);
+
+        await arm.GetIds(7, ArmClient.Source.Anidb);
+        var asked = logs.Entries.Select(entry => (entry.Level, entry.Message)).ToList();
+        await arm.GetIds(7, ArmClient.Source.Anidb, cachedOnly: true);
+
+        Assert.That(asked.Single().Level, Is.EqualTo(level));
+        Assert.That(asked.Single().Message, Does.Match(line));
+        Assert.That(logs.Entries, Has.Count.EqualTo(1));
+    }
+
     [TestCase(null)]
     [TestCase("")]
     [TestCase("ftp://arm.example.test")]

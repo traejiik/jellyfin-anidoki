@@ -10,6 +10,7 @@ using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki_unit_tests.Characterization;
+using jellyfin_anidoki_unit_tests.Logging;
 using jellyfin_anidoki_unit_tests.Matching;
 using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
@@ -222,9 +223,17 @@ public class ProgressExtrasTests {
         var sent = new List<Helpers.SentRequest>();
         var arm = new ArmClient(Helpers.RecordedSequence(sent, (HttpStatusCode.OK, """{"anidb":200,"anilist":101}""")),
             NullLogger<ArmClient>.Instance, () => null);
-        var (item, reader) = await SplitCourLibrary(fixture, memory, arm);
+        var logs = new CapturedLogs();
+        // Before the split cour: each LibraryFixture takes over the library lookups.
+        AddItem(fixture, fixture.Match.Library.Add(MatchApiFixture.Source(new LibraryFixture().Movie("Unknown film"), [1])), true);
+        var (item, reader) = await SplitCourLibrary(fixture, memory, arm, logs);
 
         var row = (await reader.Read(fixture.Alice, null, false, true, CancellationToken.None))?.Rows.Single(row => row.ItemId == item.Id);
+        Assert.That(logs.Entries.Select(entry => entry.Message), Is.EqualTo(new[] {
+            "No match for \"Unknown film\" on AniList", logs.Entries[^1].Message
+        }), "one line per title without a match, then the summary");
+        Assert.That(logs.Entries[^1].Message, Does.Match("^Checked 2 titles against AniList in .+: 1 matched, 1 not$"));
+        Assert.That(logs.Entries.Select(entry => entry.Scope["LogLabel"]), Is.All.EqualTo("Your anime"));
         await reader.Read(fixture.Alice, null, false, true, CancellationToken.None);
 
         Assert.That(row?.MatchState, Is.EqualTo(LibraryMatchState.OnList));
@@ -251,7 +260,8 @@ public class ProgressExtrasTests {
     }
 
     /// <summary>A split cour that only ARM and the anime list map to AniList 101, which the account lists at episode 3.</summary>
-    private static async Task<(SeriesItem Item, LibraryProgress Reader)> SplitCourLibrary(ProgressFixture fixture, MemoryCache memory, ArmClient arm) {
+    private static async Task<(SeriesItem Item, LibraryProgress Reader)> SplitCourLibrary(ProgressFixture fixture, MemoryCache memory, ArmClient arm,
+        CapturedLogs? logs = null) {
         string directory = System.IO.Path.Combine(fixture.Match.Directory, "anidoki");
         System.IO.Directory.CreateDirectory(directory);
         await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(directory, "anime-list-full.xml"), """
@@ -269,7 +279,7 @@ public class ProgressExtrasTests {
             new TrackerLibraryEntry(new EntryRef(ApiName.AniList, 101, null), new ListState(TrackerStatus.Watching, 3, false, null), 6, null, null)
         ]);
         return (item, new LibraryProgress(Sources(fixture, arm), fixture.Match.Trackers, new TrackerLibraryCache(memory, TimeProvider.System),
-            TimeProvider.System, NullLogger<LibraryProgress>.Instance));
+            TimeProvider.System, (logs ?? new CapturedLogs()).For<LibraryProgress>()));
     }
 
     [Test]
@@ -448,7 +458,6 @@ public class ProgressExtrasTests {
         paths.SetupGet(path => path.CachePath).Returns(fixture.Match.Directory);
         var arm = armClient ?? new ArmClient(http, NullLogger<ArmClient>.Instance, () => null);
         var animeList = new AnimeListSource(http, paths.Object, NullLogger<AnimeListSource>.Instance, () => null);
-        return new ProgressSources(fixture.Match.Library, fixture.Items, fixture.Match.WatchState, fixture.Match.Store, arm, animeList, TimeProvider.System,
-            NullLogger<ProgressSources>.Instance);
+        return new ProgressSources(fixture.Match.Library, fixture.Items, fixture.Match.WatchState, fixture.Match.Store, arm, animeList, TimeProvider.System);
     }
 }

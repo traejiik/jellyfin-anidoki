@@ -39,7 +39,6 @@ public sealed class AutomaticResolver(ILogger logger) : ISourceResolver {
             return await ByCrossIds(source, ids, tracker, cancellationToken);
         // A Mixed library syncs a title only through its IDs. Annict and Shikimori match a search on the MAL ID, so they may still search with one.
         if (source.IdsOnly && !(tracker.Name is ApiName.Annict or ApiName.Shikimori && ids.Ids.MyAnimeList is > 0)) {
-            logger.LogInformation("({Provider}) {Title} is in a Mixed library and has no known ID; not searching by title", tracker.Name, source.SearchTitle);
             return new Unresolved(ids.Problem ?? "no-ids", new UnresolvedRecord("", source.SearchTitle ?? ""), None);
         }
         // Annict works differently to the other providers, so it always goes the traditional route.
@@ -55,13 +54,12 @@ public sealed class AutomaticResolver(ILogger logger) : ISourceResolver {
         RelationChainSegmenter chain, CancellationToken cancellationToken) {
         int progress = ids.IdProgress(source);
         EntryState? entry = await tracker.ReadEntry(new EntryRef(tracker.Name, id, null), cancellationToken);
-        if (entry == null) {
-            logger.LogInformation("({Provider}) Could not read the entry matched to {Title}; not updating", tracker.Name, source.SearchTitle);
+        if (entry == null)
             return new Unresolved("not-found", new UnresolvedRecord(id.ToString(), ""), None);
-        }
 
         if (source.Kind == MediaKind.Series && entry.TotalEpisodes > 0 && entry.TotalEpisodes < progress) {
-            logger.LogDebug("({Provider}) The watched episode is past the entry's last episode; checking later seasons and cours", tracker.Name);
+            logger.LogDebug("({Provider}) Episode {EpisodeNumber} is past the end of \"{Title}\", checking its later seasons", tracker.Name, progress,
+                TitleMatching.Display(entry.Titles));
             var walk = await chain.Walk(ChainLink.Of(entry), progress, cancellationToken);
             if (walk.Target == null)
                 return new Unresolved(walk.FailureReason!, Record(ChainLink.Of(entry)), walk.EarlierParts);
@@ -74,28 +72,22 @@ public sealed class AutomaticResolver(ILogger logger) : ISourceResolver {
     /// <summary>Simkl reads and writes by cross IDs; it takes the ID path's episode with no length check or walk.</summary>
     private async Task<SourceResolution> ByCrossIds(SyncSource source, SourceIds ids, ITrackerProvider tracker, CancellationToken cancellationToken) {
         EntryRef? entry = await tracker.FindByCrossIds(ids.ToResolvedIds(), source.SearchTitle, MediaKind.Series, cancellationToken);
-        if (entry == null) {
-            logger.LogInformation("({Provider}) Could not read the entry matched to {Title}; not updating", tracker.Name, source.SearchTitle);
+        if (entry == null)
             return new Unresolved("not-found", new UnresolvedRecord("", source.SearchTitle ?? ""), None);
-        }
 
         return new Resolved(new ResolvedTarget(entry, ids.IdProgress(source), TargetRole.Played, source.SearchTitle ?? ""), ResolvedBy.CrossIds, None);
     }
 
     private async Task<SourceResolution> ByTitle(SyncSource source, SourceIds ids, ITrackerProvider tracker,
         RelationChainSegmenter chain, CancellationToken cancellationToken) {
-        string kind = source.Kind == MediaKind.Series ? "series" : "movie";
-        logger.LogDebug("({Provider}) Searching for the {AnimeType} {Title}", tracker.Name, kind, source.SearchTitle);
         int? mal = ids.Ids.MyAnimeList;
         // Annict, and Shikimori when the IDs give a MAL ID, match on it instead of titles and skip season handling.
         bool ByMalId(EntryCandidate candidate) => tracker.Name == ApiName.Annict || (tracker.Name == ApiName.Shikimori && mal != null && candidate.Entry.Id > 0);
         bool Matches(EntryCandidate candidate) => ByMalId(candidate) ? mal != null && candidate.Entry.Id == mal : TitleMatching.Matches(candidate.Titles, source.CandidateTitles);
 
         var matching = (await tracker.Search(source.SearchTitle, cancellationToken)).Where(Matches).ToList();
-        if (matching.Count == 0) {
-            logger.LogInformation("({Provider}) {Title} was not found by title search", tracker.Name, source.SearchTitle);
+        if (matching.Count == 0)
             return new Unresolved("no-title-match", new UnresolvedRecord("", source.SearchTitle ?? ""), None);
-        }
 
         // An entry named by its own title beats one matched only by a synonym (AniList lists a commercial that has
         // "Your Name." as a synonym before the film); within each group the search order stands.
@@ -105,33 +97,37 @@ public sealed class AutomaticResolver(ILogger logger) : ISourceResolver {
                 matching = named;
         }
 
-        SourceResolution answer = await FromCandidate(matching[0], ByMalId(matching[0]), source, ids, tracker, chain, kind, cancellationToken);
+        int candidates = matching.Select(candidate => candidate.Entry).Distinct().Count();
+        string title = TitleMatching.Display(matching[0].Titles);
+        if (candidates > 1)
+            logger.LogDebug("({Provider}) Found {Count} entries titled \"{Title}\", using the first", tracker.Name, candidates, title);
+        else
+            logger.LogDebug("({Provider}) Found \"{Title}\" by title", tracker.Name, title);
+
+        SourceResolution answer = await FromCandidate(matching[0], ByMalId(matching[0]), source, ids, tracker, chain, cancellationToken);
         // D12: several equal candidates are recorded for review, never acted on. The first is still the one taken, and
         // an unresolved answer keeps its reason, since the executor records Note ?? Reason.
-        int candidates = matching.Select(candidate => candidate.Entry).Distinct().Count();
         if (candidates < 2 || answer is not Resolved resolved)
             return answer;
-        logger.LogDebug("({Provider}) {Count} candidates matched the title; took the first", tracker.Name, candidates);
         return resolved with { Note = $"ambiguous ({candidates} candidates)" };
     }
 
     /// <summary>The first matching search result, followed to the season and cour the episode belongs to.</summary>
     private async Task<SourceResolution> FromCandidate(EntryCandidate candidate, bool byMalId, SyncSource source, SourceIds ids,
-        ITrackerProvider tracker, RelationChainSegmenter chain, string kind, CancellationToken cancellationToken) {
-        logger.LogDebug("({Provider}) Found the matching {AnimeType} {Title}", tracker.Name, kind, TitleMatching.Display(candidate.Titles));
+        ITrackerProvider tracker, RelationChainSegmenter chain, CancellationToken cancellationToken) {
         var match = ChainLink.Of(candidate);
         int episode = ids.TitleProgress(source);
         if (source.Kind == MediaKind.Movie || byMalId)
             return new Resolved(Played(match, episode), ResolvedBy.TitleSearch, None);
         if (source.SeasonNumber > 1) {
             // if this is not the first season, then we need to look up the related season.
-            var season = await chain.FollowSequels(candidate.Entry, source.SeasonNumber - 1, cancellationToken);
+            var season = await chain.FollowSequels(candidate.Entry, source.SeasonNumber - 1, cancellationToken, TitleMatching.Display(candidate.Titles));
             if (season == null) {
-                logger.LogInformation("({Provider}) Could not find season {SeasonNumber} of {Title}", tracker.Name, source.SeasonNumber, TitleMatching.Display(candidate.Titles));
+                logger.LogInformation("({Provider}) Could not update \"{Title}\": season {SeasonNumber} not found", tracker.Name, TitleMatching.Display(candidate.Titles), source.SeasonNumber);
                 return new Unresolved("sequel-fetch-failed", null, None);
             }
 
-            logger.LogDebug("({Provider}) The season being watched is {Title}", tracker.Name, TitleMatching.Display(season.Titles));
+            logger.LogDebug("({Provider}) Season {SeasonNumber} is \"{Title}\"", tracker.Name, source.SeasonNumber, TitleMatching.Display(season.Titles));
             return new Resolved(Played(ChainLink.Of(season), episode), ResolvedBy.SequelChain, None);
         }
 
@@ -155,7 +151,8 @@ public sealed class AutomaticResolver(ILogger logger) : ISourceResolver {
             // first cour without walking.
             //
             // The comparison and the walk use Jellyfin's raw episode number, not the offset one.
-            logger.LogDebug("({Provider}) The watched episode is past the season's last episode; checking later seasons and cours", tracker.Name);
+            logger.LogDebug("({Provider}) Episode {EpisodeNumber} is past the end of \"{Title}\", checking its later seasons", tracker.Name, source.EpisodeNumber,
+                TitleMatching.Display(match.Titles));
             var walk = await chain.Walk(match, source.EpisodeNumber, cancellationToken);
             if (walk.Target == null)
                 return new Unresolved(walk.FailureReason!, Record(match), walk.EarlierParts);
@@ -187,7 +184,7 @@ public sealed class AutomaticResolver(ILogger logger) : ISourceResolver {
             }
         }
 
-        logger.LogInformation("({Provider}) Could not find the special {ItemName} among the relations of {Title}", tracker.Name, name, source.SearchTitle);
+        logger.LogInformation("({Provider}) Could not find the special \"{ItemName}\" among the entries related to \"{Title}\"", tracker.Name, name, source.SearchTitle);
         return new Unresolved("no-special-match", null, None);
     }
 
