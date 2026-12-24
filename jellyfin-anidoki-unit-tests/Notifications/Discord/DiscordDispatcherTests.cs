@@ -14,6 +14,7 @@ using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
+using jellyfin_anidoki_unit_tests.Logging;
 using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using MediaBrowser.Common.Configuration;
@@ -21,12 +22,14 @@ using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Drawing;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Serialization;
 using MediaBrowser.Model.Session;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -45,6 +48,7 @@ public class DiscordDispatcherTests {
     private NotificationEventStore _notifications = null!;
     private Mock<ILibraryManager> _library = null!;
     private Mock<ISessionManager> _sessions = null!;
+    private CapturedLogs _logs = null!;
     private sealed class Handler : HttpMessageHandler {
         public int Calls;
         public HttpStatusCode Status = HttpStatusCode.OK;
@@ -81,8 +85,8 @@ public class DiscordDispatcherTests {
         _sessions = new Mock<ISessionManager>();
         _sessions.SetupGet(s => s.Sessions).Returns([]);
         _dispatcher = new(_settings, new(clients.Object), new(new Mock<IImageProcessor>().Object),
-            users.Object, _library.Object, new Mock<IServerApplicationHost>().Object, _clock, _notifications, _sessions.Object,
-            NullLogger<DiscordNotificationDispatcher>.Instance);
+            users.Object, _library.Object, Mock.Of<IServerApplicationHost>(host => host.SystemId == "server"), _clock, _notifications, _sessions.Object,
+            (_logs = new CapturedLogs()).For<DiscordNotificationDispatcher>());
     }
     [TearDown]
     public async Task Cleanup() {
@@ -130,6 +134,63 @@ public class DiscordDispatcherTests {
         for (int i = 1; i < 10; i++)
             Assert.That(_dispatcher.Enqueue(summary with { OperationId = Guid.NewGuid() }), Is.True);
         Assert.That(_dispatcher.Enqueue(summary with { OperationId = Guid.NewGuid() }), Is.False);
+    }
+
+    // ---- What the log says about a delivery ----
+
+    [TestCase(HttpStatusCode.OK, LogLevel.Information, "Sent the result for TRIGUN to Discord")]
+    [TestCase(HttpStatusCode.InternalServerError, LogLevel.Warning, "Could not send the result for TRIGUN to Discord: Discord delivery could not be confirmed. It will not be resent automatically.")]
+    [TestCase(HttpStatusCode.Forbidden, LogLevel.Warning, "Could not send the result for TRIGUN to Discord: Discord rejected this webhook. Replace it or send a test before resuming.")]
+    public async Task EveryDeliveryLeavesOneLine(HttpStatusCode status, LogLevel level, string line) {
+        _handler.Status = status;
+        ShowIsVisible();
+        _dispatcher.Enqueue(Played());
+        await _dispatcher.StartAsync(CancellationToken.None);
+        await OperationTestSupport.WaitUntil(() => _logs.Entries.Count > 0);
+        await Settle();
+
+        var entry = _logs.Entries.Single();
+        Assert.That((entry.Level, entry.Message), Is.EqualTo((level, line)));
+        Assert.That(_handler.Calls, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ARateLimitedDeliveryIsLoggedOnceItIsGivenUp() {
+        _handler.Status = HttpStatusCode.TooManyRequests;
+        _handler.Body = "{\"retry_after\":0,\"global\":true}";
+        ShowIsVisible();
+        _dispatcher.Enqueue(Played());
+        await _dispatcher.StartAsync(CancellationToken.None);
+        await OperationTestSupport.WaitUntil(() => _logs.At(LogLevel.Warning).Length > 0);
+
+        Assert.That(_logs.At(LogLevel.Debug), Has.Length.EqualTo(2), "two waits before two retries");
+        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not send the result for TRIGUN to Discord: Discord rate limited delivery." }));
+    }
+
+    [Test]
+    public async Task ADeliveryThatWaitedTooLongIsLogged() {
+        _dispatcher.Enqueue(Played());
+        _clock.Now += TimeSpan.FromMinutes(3);
+        await _dispatcher.StartAsync(CancellationToken.None);
+        await OperationTestSupport.WaitUntil(() => _logs.Entries.Count > 0);
+
+        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not send the result for TRIGUN to Discord: It waited too long." }));
+    }
+
+    [Test]
+    public async Task ATestMessageIsLoggedAsOneAndTheWebhookNeverIs() {
+        var completion = _dispatcher.Test(_user, _revision, null)!;
+        await _dispatcher.StartAsync(CancellationToken.None);
+        await completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] { "Sent a test message to Discord" }));
+        Assert.That(_logs.Entries.Any(entry => entry.Message.Contains("webhooks", StringComparison.Ordinal)), Is.False);
+    }
+
+    private void ShowIsVisible() {
+        var item = new Mock<BaseItem>();
+        item.Setup(i => i.IsVisible(It.IsAny<User>(), It.IsAny<bool>())).Returns(true);
+        _library.Setup(library => library.GetItemById(It.IsAny<Guid>())).Returns(item.Object);
     }
 
     // ---- Phase 7 D10: Discord only when Jellyfin could not show the result ----

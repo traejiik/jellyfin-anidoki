@@ -182,7 +182,7 @@ An administrator must set the server **Public address** so the bold show title l
 
   Results Jellyfin had no toast for, such as a watched mark that updated your trackers straight away or an automatic retry, still post at once. Watched-checkbox confirmations, which you answer on the card itself, are never posted.
 
-Webhook URLs, like tracker tokens and client secrets, are kept in the AniDōki database in the Jellyfin data folder and are never returned to clients. Delivery is bounded and best effort: only explicit Discord rate limits are retried, at most twice. An ambiguous network response is not resent. A rejected webhook pauses that saved revision until it is replaced or a test succeeds.
+Webhook URLs, like tracker tokens and client secrets, are kept in the AniDōki database in the Jellyfin data folder and are never returned to clients. Delivery is bounded and best effort: only explicit Discord rate limits are retried, at most twice. An ambiguous network response is not resent. A rejected webhook pauses that saved revision until it is replaced or a test succeeds. The [AniDōki log](#where-the-logs-are) has a line for each result sent to Discord, and a warning with the reason for each one that could not be.
 
 ## Upgrading
 

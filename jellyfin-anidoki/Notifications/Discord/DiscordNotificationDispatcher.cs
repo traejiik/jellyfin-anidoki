@@ -78,7 +78,11 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
                 var claimed = new List<Job>();
                 lock (_lock) {
                     var now = clock.GetUtcNow();
-                    foreach (var expired in _jobs.Where(j => !j.Sending && j.Deadline <= now).ToArray()) { _jobs.Remove(expired); expired.Completion?.TrySetResult(new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero)); }
+                    foreach (var expired in _jobs.Where(j => !j.Sending && j.Deadline <= now).ToArray()) {
+                        _jobs.Remove(expired);
+                        LogFailure(expired, "It waited too long.");
+                        expired.Completion?.TrySetResult(new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero));
+                    }
                     foreach (var old in _destinationBackoff.Where(p => p.Value <= now).Select(p => p.Key).ToArray())
                         _destinationBackoff.Remove(old);
                     if (_globalBackoff <= now)
@@ -96,7 +100,16 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
                     running.Add(Send(job, cancellation));
                 await Task.Delay(100, cancellation);
             }
-        } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { } finally { await Task.WhenAll(running); lock (_lock) { foreach (var job in _jobs) job.Completion?.TrySetResult(new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero)); _jobs.Clear(); } }
+        } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { } finally {
+            await Task.WhenAll(running);
+            lock (_lock) {
+                foreach (var job in _jobs) {
+                    LogFailure(job, "Jellyfin is stopping.");
+                    job.Completion?.TrySetResult(new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero));
+                }
+                _jobs.Clear();
+            }
+        }
     }
     private async Task Send(Job job, CancellationToken cancellation) {
         if (job.Gated && job.Summary is { } waited && await ShownElsewhere(job, waited, cancellation)) {
@@ -140,12 +153,31 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
                     _globalBackoff = job.Due;
                 else
                     _destinationBackoff[job.Destination] = job.Due;
+                logger.LogDebug("Discord limited how often it takes messages, so AniDōki tries again in {DelaySeconds} s", result.Delay.TotalSeconds);
                 return;
             }
             _jobs.Remove(job);
+            LogResult(job, result);
             settings.Health(job.User, job.Revision, result.Message);
             job.Completion?.TrySetResult(result);
         }
+    }
+
+    private void LogResult(Job job, DiscordDeliveryResult result) {
+        if (result.Kind != DiscordDeliveryKind.Delivered)
+            LogFailure(job, result.Message);
+        else if (job.Test || job.Summary == null)
+            logger.LogInformation("Sent a test message to Discord");
+        else
+            logger.LogInformation("Sent the result for {SeriesName} to Discord", job.Summary.ShowTitle);
+    }
+
+    /// <param name="reason">Never the webhook or an exception's text, which could hold it.</param>
+    private void LogFailure(Job job, string reason) {
+        if (job.Test || job.Summary == null)
+            logger.LogWarning("Could not send a test message to Discord: {ErrorMessage}", reason);
+        else
+            logger.LogWarning("Could not send the result for {SeriesName} to Discord: {ErrorMessage}", job.Summary.ShowTitle, reason);
     }
 
     /// <summary>
