@@ -54,6 +54,7 @@ public sealed class PlaybackListener(
     private readonly ILogger<PlaybackListener> _logger = loggerFactory.CreateLogger<PlaybackListener>();
     private readonly IAsyncDelayer _delayer = new Delayer();
     private readonly ProgressLogGate _progressLines = new();
+    private readonly PlaybackLibraries _libraries = new(libraryManager, animeList, loggerFactory.CreateLogger<PlaybackListener>());
     private readonly ConcurrentDictionary<Task, byte> _settling = new();
     private readonly ConcurrentDictionary<Guid, Refusal> _refused = new();
     private int _retrying;
@@ -103,11 +104,7 @@ public sealed class PlaybackListener(
     /// <summary>Completes when the stops and refused watches being worked on have been judged or tried.</summary>
     internal Task Settled() => Task.WhenAll(_settling.Keys);
 
-    private void PlaybackStarted(object? sender, PlaybackProgressEventArgs e) {
-        if (e.Item != null && _logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Playback started for {ItemName} at {PositionSeconds} s", e.Item.Name, Seconds(e.PlaybackPositionTicks));
-        Observe(e, PlaybackEventKind.Start);
-    }
+    private void PlaybackStarted(object? sender, PlaybackProgressEventArgs e) => Observe(e, PlaybackEventKind.Start);
 
     /// <summary>
     /// Says when the user's trackers will be updated for this playback: at their completion percentage, or on player
@@ -148,23 +145,28 @@ public sealed class PlaybackListener(
     /// <summary>Feeds a start or progress report to each user's watch. A failure here never reaches Jellyfin.</summary>
     private void Observe(PlaybackProgressEventArgs e, PlaybackEventKind kind) {
         try {
-            if (e.Item is not BaseItem item)
-                return;
-            var seen = PlaybackObservation.From(e, kind);
-            foreach (User user in e.Users) {
-                TrackerTarget target = ChosenTarget(user.Id);
-                PlaybackDecision decision = watches.Observe(user, item, seen, target);
-                if (kind == PlaybackEventKind.Start)
-                    LogUpdateMoment(item, user.Id, seen.Strongest, decision.Target ?? target);
-                if (kind == PlaybackEventKind.Progress)
-                    LogProgress(e, item, user.Id, decision, target);
-                if (decision.Crossed)
-                    Crossed(e, item, user.Id, decision);
-            }
+            if (e.Item is BaseItem item && _libraries.Include(item, kind == PlaybackEventKind.Start, Clock.GetUtcNow()))
+                Measure(e, item, kind);
         } catch (Exception exception) {
             _logger.LogDebug(exception, "Could not measure the playback report for {ItemName}", e.Item?.Name);
         }
         RetryRefused();
+    }
+
+    private void Measure(PlaybackProgressEventArgs e, BaseItem item, PlaybackEventKind kind) {
+        if (kind == PlaybackEventKind.Start && _logger.IsEnabled(LogLevel.Debug))
+            _logger.LogDebug("Playback started for {ItemName} at {PositionSeconds} s", item.Name, Seconds(e.PlaybackPositionTicks));
+        var seen = PlaybackObservation.From(e, kind);
+        foreach (User user in e.Users) {
+            TrackerTarget target = ChosenTarget(user.Id);
+            PlaybackDecision decision = watches.Observe(user, item, seen, target);
+            if (kind == PlaybackEventKind.Start)
+                LogUpdateMoment(item, user.Id, seen.Strongest, decision.Target ?? target);
+            if (kind == PlaybackEventKind.Progress)
+                LogProgress(e, item, user.Id, decision, target);
+            if (decision.Crossed)
+                Crossed(e, item, user.Id, decision);
+        }
     }
 
     /// <summary>Where the watch is and why it counted or not yet: when that changes, and once a minute while it plays.</summary>
@@ -298,22 +300,24 @@ public sealed class PlaybackListener(
         try {
             foreach (User user in e.Users)
                 _progressLines.Forget(ProgressSession(e, user.Id));
-            BaseItem? item = e.Item;
-            if (item == null || e.Users.Count == 0)
-                return;
-            var context = PlaybackNotificationContext.Capture(item, e.Session);
-            long stopped = Stopwatch.GetTimestamp();
-            foreach (User user in e.Users) {
-                StopDecision stop = Judge(user, item, e);
-                if (stop.Unsettled is { } unsettled)
-                    Track(Settle(item, user, stop, unsettled, e.PlayedToCompletion, context, stopped));
-                else
-                    Conclude(item, user.Id, stop, e.PlayedToCompletion, context, stopped);
-            }
+            if (e.Item is BaseItem item && e.Users.Count > 0 && _libraries.Include(item, false, Clock.GetUtcNow()))
+                JudgeStop(e, item);
         } catch (Exception exception) {
             _logger.LogError(exception, "Could not start the playback update");
         }
         RetryRefused();
+    }
+
+    private void JudgeStop(PlaybackStopEventArgs e, BaseItem item) {
+        var context = PlaybackNotificationContext.Capture(item, e.Session);
+        long stopped = Stopwatch.GetTimestamp();
+        foreach (User user in e.Users) {
+            StopDecision stop = Judge(user, item, e);
+            if (stop.Unsettled is { } unsettled)
+                Track(Settle(item, user, stop, unsettled, e.PlayedToCompletion, context, stopped));
+            else
+                Conclude(item, user.Id, stop, e.PlayedToCompletion, context, stopped);
+        }
     }
 
     /// <summary>

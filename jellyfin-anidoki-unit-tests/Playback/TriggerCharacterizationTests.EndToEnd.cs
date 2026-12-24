@@ -312,27 +312,73 @@ public partial class TriggerCharacterizationTests {
     }
 
     /// <summary>
-    /// A library the admin left out: no tracker hears of it and no toast appears. The update that found out is still listed. The
-    /// same film in a library that is on updates as usual.
+    /// A library the admin left out: its playback is not measured or stored, starts no update and is not in Sync History. The same
+    /// film in a library that is on updates as usual.
     /// </summary>
     [Test]
     public async Task AnItemOutsideTheAnimeLibrariesReachesNoTracker([Values(AnimeLibraryMode.Off, AnimeLibraryMode.Dedicated)] AnimeLibraryMode mode) {
         var user = await StartTrace(TraceProviders);
         var film = Seed(TraceItem.Film, 1420);
+        InLibrary(film, mode);
+
+        bool off = mode == AnimeLibraryMode.Off;
+        var player = new Player(this, user, film, "play", "web").Start("17 05:00:00", 0).PlayTo("17 05:10:00", 600);
+        Assert.That(_watches.Count, Is.EqualTo(off ? 0 : 1));
+        player.PlayTo("17 05:23:00", 1380).Stop("17 05:23:01").Stop("17 05:23:02");
+
+        Assert.That(await Result(user, "web"), Is.EqualTo(off ? Seen.Nothing : Seen.Once));
+        await _checkpoints.Flush();
+        Assert.That(_checkpoints.Load(user.Id, film.Id), Has.Count.EqualTo(off ? 0 : 1));
+        if (off) {
+            Assert.That(_logs.Entries.Select(line => line.Message), Is.EqualTo(new[] {
+                "Ignoring the playback of Fixture Movie, because it is not in an anime library or has no anime ID in a Mixed library"
+            }), "one line for the whole playback");
+        }
+        Assert.That(TraceProviders.Select(provider => _harness.Tracker(provider).Reads.Count == 0), Is.All.EqualTo(off));
+    }
+
+    /// <summary>The admin turns the library on during the film. What was played before that is Jellyfin's saved position.</summary>
+    [Test]
+    public async Task ALibraryTurnedOnDuringPlaybackIsMeasuredFromThen() {
+        var user = await StartTrace(TraceProviders);
+        var film = Seed(TraceItem.Film, 1420);
+        var films = InLibrary(film, AnimeLibraryMode.Off);
+        var player = new Player(this, user, film, "play", "web").Start("17 05:00:00", 0).PlayTo("17 05:05:00", 300);
+
+        _harness.Configuration.AnimeLibraries = [new AnimeLibrary { LibraryId = films, Mode = AnimeLibraryMode.Dedicated }];
+        Saved(user, film, 300);
+        player.PlayTo("17 05:23:00", 1380).Stop("17 05:23:01");
+
+        Assert.That(await Result(user, "web"), Is.EqualTo(Seen.Once));
+    }
+
+    /// <summary>When the libraries cannot be read, the playback is measured, and the update checks again.</summary>
+    [Test]
+    public async Task PlaybackIsMeasuredWhenTheLibrariesCannotBeRead() {
+        var user = await StartTrace(TraceProviders);
+        var film = Seed(TraceItem.Film, 1420);
+        InLibrary(film, AnimeLibraryMode.Dedicated);
+        _harness.Library.Library.Setup(library => library.GetVirtualFolders()).Throws(new IOException("fixture"));
+
+        var player = new Player(this, user, film, "play", "web").Start("17 05:00:00", 0).PlayTo("17 05:05:00", 300);
+
+        Assert.That(_watches.Count, Is.EqualTo(1));
+        InLibrary(film, AnimeLibraryMode.Dedicated);
+        player.PlayTo("17 05:23:00", 1380).Stop("17 05:23:01");
+        Assert.That(await Result(user, "web"), Is.EqualTo(Seen.Once));
+    }
+
+    /// <summary>Puts the item in a library of its own with this mode, and returns the library.</summary>
+    private Guid InLibrary(BaseItem item, AnimeLibraryMode mode) {
         // Jellyfin takes the folder right under its root as the library's.
         var root = new AggregateFolder { Id = Guid.NewGuid() };
         var folder = new Folder { Id = Guid.NewGuid(), Path = "/media/films", ParentId = root.Id };
-        film.ParentId = folder.Id;
+        item.ParentId = folder.Id;
         _harness.Library.Library.Setup(library => library.GetItemById(folder.Id)).Returns(folder);
         _harness.Library.Library.Setup(library => library.GetItemById(root.Id)).Returns(root);
         var films = Guid.NewGuid();
         _harness.Library.Library.Setup(library => library.GetVirtualFolders()).Returns([new VirtualFolderInfo { ItemId = films.ToString(), Name = "Films", Locations = [folder.Path] }]);
         _harness.Configuration.AnimeLibraries = [new AnimeLibrary { LibraryId = films, Mode = mode }];
-
-        new Player(this, user, film, "play", "web").Start("17 05:00:00", 0).PlayTo("17 05:23:00", 1380).Stop("17 05:23:01").Stop("17 05:23:02");
-
-        bool off = mode == AnimeLibraryMode.Off;
-        Assert.That(await Result(user, "web"), Is.EqualTo(off ? new Seen(1, "0 0 0", 1, 0, 0) : Seen.Once));
-        Assert.That(TraceProviders.Select(provider => _harness.Tracker(provider).Reads.Count == 0), Is.All.EqualTo(off));
+        return films;
     }
 }
