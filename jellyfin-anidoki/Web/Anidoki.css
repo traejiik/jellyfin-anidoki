@@ -540,12 +540,11 @@
 .anidoki :is(.doki-toast-icon, .doki-icon-action, .doki-undo-tile):is(:hover, :focus-visible) :is(.doki-toast-tip, .doki-icon-tip, .doki-undo-tip) { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
 /* A table icon sits at the row's end, so its tooltip opens to its left, inside the table's rounded shell. */
 .anidoki .doki-icon-tip { top: 50%; bottom: auto; left: auto; right: calc(100% + 4px); transform: translateY(-50%); }
-/* A table icon is a 32px circle, quiet until it is pointed at, focused or running, then fully visible in the accent. Its
-   margin keeps the 44px it takes up, and ::after the 44px target. */
-.anidoki .doki-icon-action { width: 32px; height: 32px; margin: 6px; border-radius: 50%; color: var(--doki-muted); opacity: .65; transition: color .12s, opacity .12s, background-color .12s; }
+/* A table icon's area is a 32px circle with no fill, quiet until it is pointed at, focused or running, then fully visible in
+   the accent. Its margin keeps the 44px it takes up, which on a touch screen is the target too (::after). */
+.anidoki .doki-icon-action { width: 32px; height: 32px; margin: 6px; border-radius: 50%; color: var(--doki-muted); opacity: .65; transition: color .12s, opacity .12s; }
 .anidoki .doki-icon-action::before { width: 16px; height: 16px; }
-.anidoki .doki-icon-action::after { content: ''; position: absolute; inset: -6px; }
-.anidoki :is(.doki-icon-action:hover, .doki-undo[data-open] > .doki-icon-action) { background: var(--doki-pill); }
+@media (pointer: coarse) { .anidoki .doki-icon-action::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; } }
 .anidoki .doki-icon-action:is(:hover, :focus-visible, [aria-busy="true"]) { color: var(--doki-accent); opacity: 1; }
 .anidoki .doki-icon-action[aria-disabled="true"] { cursor: progress; }
 .anidoki .doki-icon-action[aria-busy="true"]::before { animation: doki-tracker-spin 900ms linear infinite; }
@@ -1023,9 +1022,10 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 .anidoki .doki-update-table td.doki-update-actions { padding: 0 8px; vertical-align: middle; text-align: end; white-space: nowrap; }
 .anidoki .doki-update-table td.doki-update-actions:empty { padding: 0; }
 /* Undo for several trackers: a speech bubble over the icon, its tail on the icon, with each tracker's logo and All. The
-   tail's tip is at the edge of the icon's circle, and ::before fills the gap beside it, so a mouse moving up never leaves.
-   In a narrow table it wraps rather than overflow. */
-.anidoki .doki-undo { position: relative; display: inline-grid; width: 44px; height: 44px; }
+   tail's tip is at the edge of the icon's circle. Only the circle opens it; once open, the 44px around the icon and ::before
+   fill the gap, so a mouse moving up never leaves. In a narrow table it wraps rather than overflow. */
+.anidoki .doki-undo { position: relative; display: inline-grid; width: 44px; height: 44px; pointer-events: none; }
+.anidoki :is(.doki-undo[data-open], .doki-undo > *) { pointer-events: auto; }
 .anidoki .doki-undo-bubble {
     position: absolute; inset-inline-end: -12px; bottom: 47px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
     box-sizing: border-box; width: max-content; max-width: 100cqi; padding: 4px; border: 1px solid var(--doki-edge); border-radius: 27px;
