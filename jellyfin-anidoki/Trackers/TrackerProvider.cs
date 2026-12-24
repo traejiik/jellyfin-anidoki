@@ -341,6 +341,13 @@ public sealed class TrackerProvider(ApiName name, ITrackerClient client, TimePro
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 
+    /// <summary>The status a write confirmed, for toasts and Sync History; null when it confirmed none.</summary>
+    internal static Status? ConfirmedStatus(WriteReceipt? receipt) => receipt?.Status switch {
+        null => null,
+        TrackerStatus.Completed when receipt.Rewatching == true => Status.Rewatching,
+        { } acknowledged => ToClientStatus(acknowledged)
+    };
+
     internal static Status ToClientStatus(TrackerStatus status) => status switch {
         TrackerStatus.Watching => Status.Watching,
         TrackerStatus.Completed => Status.Completed,
