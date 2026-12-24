@@ -99,6 +99,10 @@ public class WatchResumeTests {
         public StopDecision Stop(long? seconds = null, bool completed = false) => test._tracker.Stop(user ?? test._user, item ?? test._episode,
             new PlaybackObservation(PlaybackEventKind.Stop, _play, id, id, source, (seconds ?? _at) * Second, PlayedToCompletion: completed));
 
+        /// <summary>Jellyfin stops a player it has not heard from, where that last reported and without its play session.</summary>
+        public StopDecision StopByJellyfin(long seconds) => test._tracker.Stop(user ?? test._user, item ?? test._episode,
+            new PlaybackObservation(PlaybackEventKind.Stop, null, id, id, source, seconds * Second));
+
         private Device See(PlaybackEventKind kind, long seconds, bool paused, bool automated) {
             _at = seconds;
             Last = test._tracker.Observe(user ?? test._user, item ?? test._episode,
@@ -305,6 +309,67 @@ public class WatchResumeTests {
         Wait(1);
         Assert.That(phone.Report(701).Last.CreditedTicks / Second, Is.EqualTo(701), "it had played on");
         Assert.That(phone.Last.SkippedTicks, Is.Zero);
+    }
+
+    /// <summary>
+    /// 24 December: a player sent nothing after its start, Jellyfin stopped it after eight minutes, and it reported 784 s at the
+    /// fourteenth. It had played on, so that is not a skip.
+    /// </summary>
+    [Test]
+    public void APlayerThatPlayedOnAfterJellyfinStoppedItIsNotChargedForTheSilence([Values(false, true)] bool pausedOnReturn) {
+        var tv = On("tv").Start(0);
+        tv.PlayTo(481, automated: true);
+        tv.StopByJellyfin(0);
+        Wait(359);
+        tv.Report(784, pausedOnReturn);
+
+        Assert.That((tv.Last.PlayedTicks / Second, tv.Last.SkippedTicks / Second), Is.EqualTo((784, 0)));
+    }
+
+    /// <summary>A first stop that did not count says nothing about the last one, once the episode counted in between.</summary>
+    [Test]
+    public void TheStopOfAnEpisodeThatCountedAfterAnEarlierStopSaysSo() {
+        var tv = On("tv").Start(0).PlayTo(600);
+        Assert.That(tv.Stop().Decision.Reason, Is.EqualTo(DecisionReason.BelowTarget));
+
+        tv.PlayTo(1300);
+
+        Assert.That(tv.Stop().Decision.Reason, Is.EqualTo(DecisionReason.AlreadyCounted));
+    }
+
+    /// <summary>The silence covers only what could have been played in it, and only once.</summary>
+    [Test]
+    public void ASeekAfterTheSilenceIsStillASkip() {
+        var tv = On("tv").Start(0).PlayTo(60);
+        tv.StopByJellyfin(60);
+        Wait(100);
+        tv.Report(1060);
+        Assert.That(tv.Last.SkippedTicks / Second, Is.GreaterThan(700));
+
+        long skipped = tv.Last.SkippedTicks;
+        Wait(1);
+        tv.Report(1300);
+        Assert.That((tv.Last.SkippedTicks - skipped) / Second, Is.GreaterThan(200));
+    }
+
+    /// <summary>A paused player that Jellyfin stopped did not play, a killed app starts again, and a player's own stop is a stop.</summary>
+    [TestCase("paused")]
+    [TestCase("started again")]
+    [TestCase("stopped itself")]
+    public void OnlyAPlayerThatWasPlayingAndGoesOnGetsTheSilence(string how) {
+        var tv = On("tv").Start(0).PlayTo(60);
+        if (how == "paused")
+            tv.Report(60, paused: true);
+        if (how == "stopped itself")
+            tv.Stop(60);
+        else
+            tv.StopByJellyfin(60);
+        Wait(600);
+        if (how == "started again")
+            tv.Start(60);
+        tv.Report(600);
+
+        Assert.That(tv.Last.SkippedTicks / Second, Is.GreaterThan(500));
     }
 
     [Test]

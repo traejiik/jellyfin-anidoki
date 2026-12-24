@@ -12,7 +12,7 @@ To let users connect their own tracking accounts, enable user authentication pag
 
 **Let users set up their own notifications**, under **Notifications and Toasts**, is on by default. Turned off, users' settings pages show "Your administrator manages notifications." instead of their Notifications section: everyone gets the tracker update toasts, including those for updates that didn't happen, and nothing is sent to Discord. Each user's own choices and webhook are kept, and come back when the switch is turned on again.
 
-Administrators choose which libraries hold anime under **Sync Behaviour**. **Dedicated** libraries are matched normally. **Mixed** libraries sync only titles that carry an AniList, AniDB, MyAnimeList or Kitsu ID, and movies whose TMDB ID the [anime list](https://github.com/Anime-Lists/anime-lists) maps to an anime, and never guess by title. **Off** libraries, and libraries added later until they are given a mode, are not synced. Music and photo libraries are not listed. Users sync only from these libraries, and only the ones they can open in Jellyfin. Until an administrator chooses, every library is scanned as Dedicated.
+Administrators choose which libraries hold anime under **Sync Behaviour**. **Dedicated** libraries are matched normally. **Mixed** libraries sync only titles that carry an AniList, AniDB, MyAnimeList or Kitsu ID, and movies whose TMDB ID the [anime list](https://github.com/Anime-Lists/anime-lists) maps to an anime, and never guess by title. **Off** libraries, and libraries added later until they are given a mode, are not synced, and what you play from them is neither measured nor listed in Sync History. Music and photo libraries are not listed. Users sync only from these libraries, and only the ones they can open in Jellyfin. Until an administrator chooses, every library is scanned as Dedicated.
 
 The admin's **Sync History** lists every user's updates from playback, watched marks and retries over the last 30 days, ten to a page, and can be narrowed to one user; it is read-only. The **User Management** table shows each user's last update and a line for any account that needs attention.
 
@@ -182,7 +182,7 @@ An administrator must set the server **Public address** so the bold show title l
 
   Results Jellyfin had no toast for, such as a watched mark that updated your trackers straight away or an automatic retry, still post at once. Watched-checkbox confirmations, which you answer on the card itself, are never posted.
 
-Webhook URLs, like tracker tokens and client secrets, are kept in the AniDōki database in the Jellyfin data folder and are never returned to clients. Delivery is bounded and best effort: only explicit Discord rate limits are retried, at most twice. An ambiguous network response is not resent. A rejected webhook pauses that saved revision until it is replaced or a test succeeds.
+Webhook URLs, like tracker tokens and client secrets, are kept in the AniDōki database in the Jellyfin data folder and are never returned to clients. Delivery is bounded and best effort: only explicit Discord rate limits are retried, at most twice. An ambiguous network response is not resent. A rejected webhook pauses that saved revision until it is replaced or a test succeeds. The [AniDōki log](#where-the-logs-are) has a line for each result sent to Discord, and a warning with the reason for each one that could not be.
 
 ## Upgrading
 
@@ -239,6 +239,7 @@ Here the user had skipped too much. Watching the skipped part, choosing Relaxed 
 | `Jellyfin did not count it as finished` | Trackers update on player exit, and playback stopped before Jellyfin's own percentage |
 | `a later watch of this item went on from here` | Another device continued the episode, and that one is measured |
 | `another watch of this item counted` | The episode already counted on another device |
+| `Ignoring the playback of` | The episode is in an **Off** library, or has no anime ID in a **Mixed** one. See [Admin and user pages](#admin-and-user-pages) |
 
 ### Reporting a problem
 

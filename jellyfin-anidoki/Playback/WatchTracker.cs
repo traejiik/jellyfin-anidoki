@@ -81,8 +81,10 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
             if (seen.PositionTicks is not long position)
                 return Unmeasured(DecisionReason.NoPosition) with { WatchId = watch.Id, Identity = match.Source, Match = match.Reason, Target = watch.Target };
             int? percent = item.RunTimeTicks is > 0 ? PercentOf(watch) : null;
-            if (!seen.IsAutomated)
+            if (!seen.IsAutomated) {
                 watch.DropGuesses();
+                watch.EndSilence(playedOn: seen.PlaySessionId != null && !resumed);
+            }
             WatchState? before = watch.State;
             SkipRules skips = watch.SkipsNow();
             DecisionReason reason = watch.CountedElsewhere ? DecisionReason.CountedElsewhere
@@ -126,8 +128,11 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
                     watch.Stopped = false;
                     watch.Unsettled = null;
                 }
-                if (crossed)
+                if (crossed) {
+                    // An earlier stop's verdict is out of date now that the watch counted.
+                    watch.Verdict = null;
                     Finish(watches, watch, now);
+                }
                 return crossed ? DecisionReason.ReachedTarget
                     : state.ThresholdCrossed ? DecisionReason.AlreadyCounted
                     : before == null ? DecisionReason.Began
@@ -201,6 +206,8 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
 
             watch.Verdict = verdict;
             watch.StoppedCompleted = seen.PlayedToCompletion;
+            // Jellyfin itself stops a player it has not heard from, and only then leaves out the play session. It may still be playing.
+            watch.SilentSince = seen.PlaySessionId == null && watch.PlaySessions.Count > 0 && before is { LastPaused: false } ? before.LastAt : null;
             // Nothing is known about the time until the next report, so it is treated as a pause. A stop behind the last
             // position is Jellyfin's, at the last place the client reported, and takes nothing back.
             if (before != null) {
@@ -637,6 +644,19 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         public void DropGuesses() {
             if (State is { } state && Confirmed is { } confirmed)
                 State = confirmed with { ThresholdCrossed = state.ThresholdCrossed, ProgressReports = state.ProgressReports, ShowsViewing = state.ShowsViewing };
+        }
+
+        /// <summary>When the player last reported, if it was playing and Jellyfin then stopped it for its silence.</summary>
+        public DateTimeOffset? SilentSince { get; set; }
+
+        /// <summary>
+        /// The player reports again. If it <paramref name="playedOn"/> in the same play session, without a new start, the silence is
+        /// measured like the time between any two reports; otherwise it stays a pause.
+        /// </summary>
+        public void EndSilence(bool playedOn) {
+            if (playedOn && SilentSince is { } since && State is { } state)
+                State = state with { LastPaused = false, LastAt = since };
+            SilentSince = null;
         }
 
         /// <summary>The last position the client itself reported.</summary>

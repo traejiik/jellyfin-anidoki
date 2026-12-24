@@ -231,6 +231,22 @@ public partial class TriggerCharacterizationTests {
 
     // ---- Positions nobody reported ----
 
+    /// <summary>24 December, on an anime episode: silent from the start, stopped by Jellyfin after eight minutes, back at 784 s and played to the end.</summary>
+    [Test]
+    public async Task AnEpisodeCountsWhenItsPlayerWasSilentAndJellyfinStoppedIt(
+        [Values(SeekProtection.Relaxed, SeekProtection.Balanced, SeekProtection.Strict)] SeekProtection protection) {
+        var user = await StartTrace();
+        _harness.Configuration.UserConfig!.Single(config => config.UserId == user.Id).SeekProtection = protection;
+        var player = new Player(this, user, TraceEpisode(1440), "play", "tv").Start("17 01:05:16", 0);
+        for (int second = 1; second <= 481; second++)
+            player.Guess($"17 01:{5 + (16 + second) / 60:00}:{(16 + second) % 60:00}", second);
+        player.Under(null).StopAt("17 01:13:20", 0, completed: false);
+        player.Under("play").Report("17 01:19:16", 784).PlayTo("17 01:30:12", 1440).Stop("17 01:30:13");
+        await _runner.Drain();
+
+        Assert.That(Operations(user), Is.EqualTo(1));
+    }
+
     /// <summary>The app was killed at 1080 s. Jellyfin guesses on for five minutes, past 80%, then stops the playback where it was left.</summary>
     [Test]
     public async Task ThePercentageIsNeverReachedByAGuess() {
