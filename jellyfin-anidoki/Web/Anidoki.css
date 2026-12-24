@@ -530,19 +530,22 @@
 @property --doki-tip-wait { syntax: '<time>'; inherits: true; initial-value: .7s; }
 @keyframes doki-tip-warm { to { --doki-tip-wait: 0s; } }
 .anidoki :is(.doki-toast-actions, .doki-update-table-actions tbody):is(:hover, :focus-within) { animation: doki-tip-warm 0s linear .7s forwards; }
-.anidoki :is(.doki-toast-tip, .doki-icon-tip) {
+.anidoki :is(.doki-toast-tip, .doki-icon-tip, .doki-undo-tip) {
     position: absolute; bottom: calc(100% + 4px); left: 50%; z-index: 1; transform: translateX(-50%); padding: 4px 8px;
     border-radius: var(--tjk-radius-sm); background: var(--doki-text); color: var(--doki-solid-surface);
     font-size: .86em; font-weight: 600; line-height: 1.4; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .08s;
 }
 /* The first action starts at the card's content edge, so its tooltip does too instead of running past the card. */
 .anidoki .doki-toast-icon:first-child .doki-toast-tip { left: 0; transform: none; }
-.anidoki :is(.doki-toast-icon, .doki-icon-action):is(:hover, :focus-visible) :is(.doki-toast-tip, .doki-icon-tip) { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
+.anidoki :is(.doki-toast-icon, .doki-icon-action, .doki-undo-tile):is(:hover, :focus-visible) :is(.doki-toast-tip, .doki-icon-tip, .doki-undo-tip) { opacity: 1; transition: opacity .12s var(--doki-tip-wait, .7s); }
 /* A table icon sits at the row's end, so its tooltip opens to its left, inside the table's rounded shell. */
 .anidoki .doki-icon-tip { top: 50%; bottom: auto; left: auto; right: calc(100% + 4px); transform: translateY(-50%); }
-/* A table icon is smaller and quiet until it is pointed at, focused or running, then fully visible in the accent. */
-.anidoki .doki-icon-action { color: var(--doki-muted); opacity: .65; transition: color .12s, opacity .12s; }
+/* A table icon is a 32px circle, quiet until it is pointed at, focused or running, then fully visible in the accent. Its
+   margin keeps the 44px it takes up, and ::after the 44px target. */
+.anidoki .doki-icon-action { width: 32px; height: 32px; margin: 6px; border-radius: 50%; color: var(--doki-muted); opacity: .65; transition: color .12s, opacity .12s, background-color .12s; }
 .anidoki .doki-icon-action::before { width: 16px; height: 16px; }
+.anidoki .doki-icon-action::after { content: ''; position: absolute; inset: -6px; }
+.anidoki :is(.doki-icon-action:hover, .doki-undo[data-open] > .doki-icon-action) { background: var(--doki-pill); }
 .anidoki .doki-icon-action:is(:hover, :focus-visible, [aria-busy="true"]) { color: var(--doki-accent); opacity: 1; }
 .anidoki .doki-icon-action[aria-disabled="true"] { cursor: progress; }
 .anidoki .doki-icon-action[aria-busy="true"]::before { animation: doki-tracker-spin 900ms linear infinite; }
@@ -992,8 +995,12 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 /* History (5.7): a table of its own, so the Users table's fixed last column and stacking do not apply. Trigger, When and
    User are fixed just past their longest value ("Edited in AniDōki"); Episode and Result share the rest and wrap, since
    the result's reason is what people open History for. */
-.anidoki .doki-update-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--doki-type-small); }
-.anidoki .doki-update-table thead { background: var(--doki-ground); }
+.anidoki .doki-update-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--doki-type-small); }
+/* The undo bubble opens past its row, so this shell does not clip: the header's own corners follow the shell's instead. */
+.anidoki .doki-history > .doki-table-shell { overflow: visible; }
+.anidoki .doki-update-table th:first-child { border-start-start-radius: calc(var(--tjk-radius-md) - 1px); }
+.anidoki .doki-update-table th:last-child { border-start-end-radius: calc(var(--tjk-radius-md) - 1px); }
+.anidoki .doki-update-table th { background: var(--doki-ground); }
 .anidoki .doki-update-table th { padding: 12px 16px; font-size: var(--doki-type-caption); font-weight: 700; color: var(--doki-muted); text-align: start; }
 .anidoki .doki-update-table td { padding: 12px 16px; border-top: 1px solid var(--doki-edge); vertical-align: top; }
 .anidoki .doki-update-table th.doki-update-trigger, .anidoki .doki-update-table th.doki-update-when, .anidoki .doki-update-table th.doki-update-user { width: 8rem; padding-inline: 10px; }
@@ -1009,11 +1016,45 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
 .anidoki .doki-update-line[data-tone="attention"] { color: var(--tjk-warning); }
 .anidoki .doki-update-notes > .doki-update-line { margin-top: 2px; }
 .anidoki .doki-update-notes > .doki-update-line:focus { outline: none; }
-/* The user's own History: a narrow last column for the row's actions, centred on the row. */
+/* The user's own History: a narrow last column for the row's actions (Retry now, then Undo), centred on the row's height and
+   kept at its end, so every row's Undo is in line when another row has both. */
 .anidoki .doki-update-table th.doki-update-actions { width: calc(var(--doki-action-count, 1) * 44px + 16px); padding-inline: 8px; }
 /* No block padding: the 44px target is the height of a one-line row, so an icon does not make its row taller. */
-.anidoki .doki-update-table td.doki-update-actions { padding: 0 8px; vertical-align: middle; text-align: center; white-space: nowrap; }
+.anidoki .doki-update-table td.doki-update-actions { padding: 0 8px; vertical-align: middle; text-align: end; white-space: nowrap; }
 .anidoki .doki-update-table td.doki-update-actions:empty { padding: 0; }
+/* Undo for several trackers: a speech bubble over the icon, its tail on the icon, with each tracker's logo and All. The
+   tail's tip is at the edge of the icon's circle, and ::before fills the gap beside it, so a mouse moving up never leaves.
+   In a narrow table it wraps rather than overflow. */
+.anidoki .doki-undo { position: relative; display: inline-grid; width: 44px; height: 44px; }
+.anidoki .doki-undo-bubble {
+    position: absolute; inset-inline-end: -12px; bottom: 47px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+    box-sizing: border-box; width: max-content; max-width: 100cqi; padding: 4px; border: 1px solid var(--doki-edge); border-radius: 27px;
+    background-color: var(--doki-solid-surface); background-color: rgb(from var(--doki-solid-surface) r g b / 1);
+    box-shadow: 0 8px 24px rgb(0 0 0 / .4); visibility: hidden; opacity: 0; transition: opacity .08s, visibility 0s .08s;
+}
+.anidoki .doki-undo[data-open] .doki-undo-bubble { visibility: visible; opacity: 1; transition: opacity .12s .1s, visibility 0s .1s; }
+.anidoki .doki-undo[data-open] > .doki-icon-action { color: var(--doki-accent); opacity: 1; }
+.anidoki .doki-undo-bubble::before { content: ''; position: absolute; inset-inline: 0; top: 100%; height: 5px; }
+.anidoki .doki-undo-bubble::after {
+    content: ''; position: absolute; inset-inline-end: 27px; bottom: -7px; box-sizing: border-box; width: 13px; height: 13px; border: solid var(--doki-edge); border-width: 0 1px 1px 0;
+    border-bottom-right-radius: 3px; background: inherit; transform: rotate(45deg); pointer-events: none;
+}
+.anidoki .doki-undo-tile { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.anidoki .doki-undo-tile > .doki-provider-logo { box-sizing: border-box; width: 32px; height: 32px; padding: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--doki-edge); transition: box-shadow .12s; }
+.anidoki .doki-undo-tile:is(:hover, :focus-visible) > .doki-provider-logo { box-shadow: 0 0 0 2px var(--doki-accent); }
+.anidoki .doki-undo-tile:focus-visible { outline: none; }
+.anidoki .doki-undo-tile[aria-busy="true"] { cursor: progress; }
+.anidoki .doki-undo-tile[aria-busy="true"] > .doki-provider-logo { box-shadow: none; opacity: .5; }
+.anidoki .doki-undo-tile[aria-busy="true"]::before {
+    content: ''; position: absolute; inset: 3px; z-index: 1; border: 2px solid var(--doki-accent); border-right-color: transparent; border-radius: 50%;
+    animation: doki-tracker-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .anidoki .doki-undo-tile[aria-busy="true"]::before { animation: none; } }
+.anidoki .doki-undo-all { position: relative; min-width: 52px; height: 44px; margin-inline-start: 9px; padding: 0 14px; border: 0; border-radius: 22px; background: transparent; color: var(--doki-text); font: inherit; font-weight: 600; cursor: pointer; }
+.anidoki .doki-undo-all[hidden] { display: none; }
+.anidoki .doki-undo-all::before { content: ''; position: absolute; inset-inline-start: -5px; top: 10px; width: 1px; height: 24px; background: var(--doki-edge); }
+.anidoki .doki-undo-all:is(:hover, :focus-visible) { background: var(--doki-pill); }
+.anidoki .doki-undo-all:focus-visible { outline: 2px solid var(--doki-accent); outline-offset: -2px; }
 .anidoki .doki-update-skeleton { display: block; width: 70%; height: .75rem; margin-block: .25rem; border-radius: var(--tjk-radius-pill); background: var(--doki-edge); }
 .anidoki .doki-update-table td.doki-update-message { padding: 16px; color: var(--doki-muted); }
 .anidoki .doki-update-message > p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
@@ -1048,10 +1089,14 @@ body:has(.anidoki :is(.doki-dialog, .doki-confirm):modal) { overflow: hidden; }
     .anidoki .doki-update-meta { display: block; margin-bottom: 2px; color: var(--doki-muted); font-size: var(--doki-type-caption); }
     .anidoki .doki-update-table td.doki-update-result { margin-top: 4px; }
     .anidoki .doki-update-table td.doki-update-message { padding: 4px 0; }
-    /* An entry with an action keeps its icon at the far right, centred on the whole entry. */
+    /* An entry with an action keeps its icons at the far right, centred on the whole entry and side by side, so the undo
+       bubble does not open over Retry now. */
     .anidoki .doki-update-table tr.doki-update-has-action { position: relative; padding-inline-end: calc(14px + 44px + 8px); }
-    .anidoki .doki-update-table td.doki-update-actions { position: absolute; inset-block: 0; inset-inline-end: 8px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0; }
+    .anidoki .doki-update-table tr.doki-update-has-action[data-actions="2"] { padding-inline-end: calc(14px + 88px + 8px); }
+    .anidoki .doki-update-table td.doki-update-actions { position: absolute; inset-block: 0; inset-inline-end: 8px; display: flex; align-items: center; padding: 0; }
     .anidoki .doki-update-table td.doki-update-actions:empty { display: none; }
+    /* A tooltip naming several trackers wraps, since one line would run past the table's edge. */
+    .anidoki .doki-update-table .doki-icon-tip { width: max-content; max-width: 11rem; white-space: normal; text-align: start; }
 }
 /* The admin's table has a User column too, so it stacks sooner. */
 @container doki-history (max-width: 48rem) {

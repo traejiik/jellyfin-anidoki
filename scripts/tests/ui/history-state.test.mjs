@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { importConfiguration } from './load-configuration.mjs';
-const { relativeTime, relativeLabel, lastUpdateCell, lastUpdateLine, attentionText, resultLine, historyRow, pageRange, retryNowLabel, retryNowMessage, historyUpdated, undoLabel, undoMessage } = await importConfiguration('HistoryStateJs.js');
+const { relativeTime, relativeLabel, lastUpdateCell, lastUpdateLine, attentionText, resultLine, historyRow, pageRange, retryNowLabel, retryNowMessage, historyUpdated, undoLabel, undoAllLabel, undoingSpoken, spokenAnswers, undoMessage } = await importConfiguration('HistoryStateJs.js');
 
 const now = Date.parse('2026-11-22T20:00:00Z');
 const ago = ms => new Date(now - ms).toISOString();
@@ -96,8 +96,9 @@ test('a Retrying line carries its retry for Retry now; no other line does', () =
 
 test('Retry now says what happened, in the wording of the plan', () => {
     const at = () => '9:40 PM';
-    assert.equal(retryNowLabel('AniList'), 'Retry AniList now');
-    assert.equal(retryNowLabel('Mal'), 'Retry MyAnimeList now');
+    assert.equal(retryNowLabel(['AniList']), 'Retry AniList now');
+    assert.equal(retryNowLabel(['Mal']), 'Retry MyAnimeList now');
+    assert.equal(retryNowLabel(['AniList', 'Kitsu']), 'Retry AniList and Kitsu now');
     assert.equal(historyUpdated, 'History updated');
     assert.deepEqual(retryNowMessage('started', 'AniList'), { text: 'Retrying now…', tone: 'muted', spoken: 'Retrying AniList now', reload: false });
     assert.deepEqual(retryNowMessage('running', 'Kitsu'), { text: 'Kitsu is already retrying.', tone: 'muted', spoken: 'Kitsu is already retrying.', reload: false });
@@ -129,4 +130,17 @@ test('Undo is named for its tracker and says what came of it in the toast’s wo
     assert.equal(undoMessage({ refused: 'not-linked' }, 'AniList').text, 'AniList isn’t linked any more, so this can’t be undone.');
     for (const answer of [{ refused: 'not-undoable' }, { refused: 'failed' }, { results: ['Failed'] }, {}])
         assert.deepEqual(undoMessage(answer, 'AniList'), { text: "Couldn't undo. Edit progress to change it.", tone: 'attention', spoken: "Couldn't undo. Edit progress to change it." });
+});
+
+test('undoing several trackers names each of them, and speaks each result with its tracker', () => {
+    assert.equal(undoAllLabel(['Mal', 'AniList', 'Kitsu']), 'Undo all: MyAnimeList, AniList and Kitsu');
+    assert.equal(undoingSpoken(['AniList']), 'Undoing AniList update');
+    assert.equal(undoingSpoken(['AniList', 'Kitsu']), 'Undoing AniList and Kitsu updates');
+    const saved = undoMessage({ results: ['Saved'] }, 'AniList', { restored: { progress: 4 }, brief: true });
+    assert.equal(saved.text, 'Undone · Episode 4');
+    const stale = undoMessage({ results: ['Stale'] }, 'Kitsu', { brief: true });
+    assert.equal(stale.text, 'Not undone. Changed on Kitsu since.', 'only the note about Jellyfin is left out');
+    assert.equal(spokenAnswers([{ provider: 'AniList', message: saved }, { provider: 'Kitsu', message: stale }]),
+        'AniList: Undone · Episode 4. Kitsu: Not undone. Changed on Kitsu since.');
+    assert.equal(spokenAnswers([{ provider: 'AniList', message: retryNowMessage('started', 'AniList') }]), 'Retrying AniList now', 'one tracker keeps its own words');
 });
