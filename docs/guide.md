@@ -128,10 +128,10 @@ A settings page left open while AniDōki was updated cannot save: it says "AniD�
 
 Your **Sync History**, on your personal settings page, lists your updates from the last 30 days with one line per tracker, such as "AniList updated", "AniList failed, retrying" or "No change needed". When a tracker rejects your sign-in, for example because you revoked AniDōki's access, its account row says so and offers **Sign in again**; nothing is sent to that tracker until you do. The same line appears on the administrator's User Management table.
 
-Two actions sit at the end of a line in your own Sync History:
+Two actions sit at the end of an update in your own Sync History. Each is one icon for all the trackers it applies to:
 
-- **Retry now** on a line that is waiting to retry runs that retry straight away instead of at its turn. It counts as one of the four tries, not an extra one. If the tracker is limiting requests, the line says when the retry will run instead.
-- **Undo** on a line that reads "updated", from playback, a watched mark or a retry, puts that tracker back where it was before the update, with the same rules as the toast's [Undo](#playback-update-notifications). Edits made in AniDōki, including an earlier undo, are not undone here.
+- **Retry now** appears when a tracker is waiting to retry, and runs that retry straight away instead of at its turn. It counts as one of the four tries, not an extra one. If a tracker is limiting requests, its line says when the retry will run instead.
+- **Undo** appears when a tracker reads "updated", from playback, a watched mark or a retry. It puts a tracker back where it was before the update, with the same rules as the toast's [Undo](#playback-update-notifications), and its line says what happened. When an update reached several trackers, hover over or tap **Undo** to open a small bubble: choose one tracker's logo, or **All**. Edits made in AniDōki, including an earlier undo, are not undone here.
 
 The administrator's Sync History has neither action.
 
@@ -154,7 +154,8 @@ Under the results, a toast offers up to three actions:
 Undo is offered only for a change AniDōki made, from the toast or card that showed it or from your [Sync History](#retries-history-and-attention). It has these limits:
 
 - It is available for 24 hours.
-- If the entry changed on the tracker since, nothing is written and the toast says so.
+- If the entry changed on the tracker since, nothing is written to it and the toast or History says so.
+- A tracker you have unlinked since is left as it is; the others are still undone.
 - It never removes a title from your list, never starts or ends a rewatch, and never changes a rating.
 - Jellyfin's watched mark stays as it is.
 
