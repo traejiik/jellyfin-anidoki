@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Logging;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -48,6 +49,7 @@ public static class LibraryFilter {
                 logger.LogDebug("Ignoring \"{ItemName}\": {Reason}", item.Name, WhyExcluded(animeLibraries, libraryManager, item));
             return scope;
         } catch (Exception e) {
+            using IDisposable? label = logger.Label("Libraries");
             logger.LogWarning(e, "Ignoring \"{ItemName}\": could not check its library", item.Name);
             return LibraryScope.Excluded;
         }
@@ -76,6 +78,7 @@ public static class LibraryFilter {
                 .ToHashSet(StringComparer.Ordinal);
         } catch (Exception e) {
             // Each item is still checked on its own later, so reading everything is slower but never wrong.
+            using IDisposable? label = logger.Label("Libraries");
             logger.LogWarning(e, "Could not read the anime libraries' folders, reading every library");
             return items.ToList();
         }

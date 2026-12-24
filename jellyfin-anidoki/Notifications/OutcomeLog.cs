@@ -81,7 +81,7 @@ internal static class OutcomeLog {
         _ => step
     };
 
-    private static string Failed(string step, string tracker) => step switch {
+    internal static string Failed(string step, string tracker) => step switch {
         "stale" => "entry keeps changing",
         "unauthorized" => "sign-in expired, link the account again",
         "rate-limited" => "too many requests",
@@ -90,7 +90,7 @@ internal static class OutcomeLog {
     };
 
     /// <summary>The resolver's reason codes; see <see cref="ProviderWriteOutcome.Reason"/>.</summary>
-    private static string Unresolved(string reason) => reason switch {
+    internal static string Unresolved(string reason) => reason switch {
         "no-cour-covers-episode" or "past-entry-end" => "no season covers this episode",
         "no-ids" => "no anime ID, and Mixed libraries are not searched by title",
         "anidb-conflict" => "its AniDB ID belongs to another title",
@@ -102,7 +102,7 @@ internal static class OutcomeLog {
     private static int? Episode(ProviderWriteOutcome outcome, OutcomeDetail? detail) =>
         outcome.StatusOnly || detail?.PlannedAgainst?.TotalEpisodes == 1 ? null : detail?.PlannedChange?.Progress ?? detail?.TargetEpisode ?? detail?.SourceEpisode;
 
-    private static string Words(TrackerStatus status) => status switch {
+    internal static string Words(TrackerStatus status) => status switch {
         TrackerStatus.OnHold => "on hold",
         TrackerStatus.PlanToWatch => "plan to watch",
         _ => status.ToString().ToLowerInvariant()

@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using jellyfin_anidoki.AnimeIds;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Settings;
@@ -70,7 +71,9 @@ public sealed class ManualMarkService(ManualMarkStore store, IUserManager users,
                 request.UserId, "", request.SourceItemId, request.SourceTitle, request.SourceEpisode, false, collector.Outcomes)).Outcomes;
             store.Complete(operationId, collector.HasConfirmedChange ? ManualMarkState.Partial : ManualMarkState.Unconfirmed,
                 outcomes, "Updating stopped. A transmitted tracker update may have taken effect; it will not be retried automatically.");
-            loggers.CreateLogger<ManualMarkService>().LogWarning("Manual tracker operation ended without a complete confirmed result");
+            ILogger logger = loggers.CreateLogger<ManualMarkService>();
+            using IDisposable? label = logger.Label("Marks");
+            logger.LogWarning("The tracker update ended without a clear result");
         }
     }
 

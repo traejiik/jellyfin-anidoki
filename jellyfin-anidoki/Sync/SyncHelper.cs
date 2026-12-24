@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Settings;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Entities;
@@ -69,15 +70,14 @@ public class SyncHelper {
                     var found = convertedWatchList.FirstOrDefault(item => item?.ids?.AniDb != null && int.TryParse(animeListAnime?.AnimeListAnime?.Anidbid, out int convertedAniDbId) && item.ids.AniDb == convertedAniDbId);
                     if (found != null) {
                         var season = series.Children.Select(season => season as Season).FirstOrDefault(season => season?.IndexNumber == found.season);
-                        if (season != null) {
+                        if (season != null)
                             seasons.Add((season, found));
-                            logger.LogDebug("Matched {SeriesName} season {SeasonNumber} to AniDB ID {AniDbId}", series.Name, season.IndexNumber, animeListAnime.AnimeListAnime.Anidbid);
-                        } else {
-                            logger.LogDebug("{SeriesName} has no season {SeasonNumber} in Jellyfin for AniDB ID {AniDbId}", series.Name, found.season, animeListAnime.AnimeListAnime.Anidbid);
-                        }
+                        else
+                            logger.LogDebug("\"{SeriesName}\" season {SeasonNumber} is not in the library, for AniDB {AniDbId}", series.Name, found.season, animeListAnime.AnimeListAnime.Anidbid);
                     }
                 } else {
-                    logger.LogDebug("An anime list row for {SeriesName} has no AniDB ID", series.Name);
+                    using IDisposable? label = logger.Label("Anime list");
+                    logger.LogDebug("An entry for \"{SeriesName}\" has no AniDB ID", series.Name);
                 }
 
             }
@@ -104,7 +104,7 @@ public class SyncHelper {
             if (seasons != null) {
                 seasonsList = seasons.ToList();
             } else {
-                logger.LogDebug("The anime list has no seasons for AniDB ID {AniDbId}", id.AniDb.Value);
+                logger.LogDebug("No season for AniDB {AniDbId} in the anime list", id.AniDb.Value);
                 return null;
             }
 

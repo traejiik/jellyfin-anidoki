@@ -60,7 +60,6 @@ public sealed class RelatedMerger(ArmClient arm, ILogger<RelatedMerger> logger) 
                 }
             }
         }
-        logger.LogDebug("Merged {Count} related entries", kept.Count);
         return kept.Select(entry => entry.Entry).ToList();
     }
 
@@ -100,7 +99,7 @@ public sealed class RelatedMerger(ArmClient arm, ILogger<RelatedMerger> logger) 
         try {
             found = await arm.GetIds(relation.Entry.EntryId, source.Value);
         } catch (Exception error) when (error is not OperationCanceledException) {
-            logger.LogDebug("({Provider}) Could not look up the IDs of a related entry: {ErrorMessage}", provider, error.Message);
+            logger.LogDebug("({Provider}) Could not look up a related entry: {ErrorMessage}", provider, error.Message);
             return own;
         }
         if (found == null)

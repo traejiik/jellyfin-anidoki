@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Settings;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -38,6 +39,9 @@ internal static class PlaybackNotificationPublisher {
                 return;
             store.Publish(new(Guid.NewGuid(), context.OperationId, 0, DateTimeOffset.UtcNow, user, context.SessionId,
                 context.SourceItemId, context.SourceTitle, context.SourceEpisode, context.IsMovie, outcomes));
-        } catch (Exception error) { logger.LogWarning(error, "Could not deliver a playback update notification; tracker writes are unaffected"); }
+        } catch (Exception error) {
+            using IDisposable? label = logger.Label("Toasts");
+            logger.LogWarning(error, "Could not show the result on screen; trackers were still updated");
+        }
     }
 }

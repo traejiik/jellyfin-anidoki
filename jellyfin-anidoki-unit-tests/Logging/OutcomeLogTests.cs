@@ -169,8 +169,8 @@ public class OutcomeLogTests {
         await harness.NewSync(loggers: _logs).SyncFromProvider(harness.UserId.ToString(), context);
 
         Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] {
-            "(AniList) Unknown maps to no Jellyfin season; no AniDB ID is known for tracker entry 1099",
-            $"(AniList) Marked 4 episodes of Alpha season 1 as played for user {harness.UserId}"
+            "(AniList) \"Unknown\" is not in the library: no known AniDB ID",
+            "(AniList) Marked 4 episodes of \"Alpha\" season 1 as played"
         }));
         Assert.That(_logs.At(LogLevel.Warning), Is.Empty);
         Assert.That(_logs.At(LogLevel.Error), Is.Empty);

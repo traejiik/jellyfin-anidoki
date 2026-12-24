@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Logging;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -40,8 +41,8 @@ public sealed class AnimeLibrarySeeding(ILibraryManager libraryManager, IUserMan
                     plugin.SaveConfiguration();
             }
             if (result.Libraries > 0)
-                logger.LogInformation("Set the anime libraries from the users' earlier choices ({Count} libraries, {UserCount} users); the admin page asks to review them",
-                    result.Libraries, result.Users);
+                logger.LogInformation("Set {Count} anime {Noun} from the choices of {UserCount} {UserNoun}; review them on the admin page",
+                    result.Libraries, result.Libraries == 1 ? "library" : "libraries", result.Users, LogText.Plural(result.Users, "user"));
         } catch (Exception error) {
             logger.LogError(error, "Could not set the anime libraries from the users' earlier choices");
         }

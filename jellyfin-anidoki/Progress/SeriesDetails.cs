@@ -68,12 +68,12 @@ public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, S
                     return null;
                 reads.Add((tracker, entry));
             } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
-                logger.LogDebug("({Provider}) Could not read related entries: {ErrorMessage}", request.Provider, error.Message);
+                logger.LogDebug("({Provider}) Could not read the related entries of \"{SeriesName}\": {ErrorMessage}", request.Provider, source.Info.Title, error.Message);
                 reads.Add((tracker, null));
             }
         }
 
-        var related = await Task.WhenAll(reads.Select(read => ReadRelations(read.Tracker, read.Entry, cancellationToken)));
+        var related = await Task.WhenAll(reads.Select(read => ReadRelations(read.Tracker, read.Entry, source.Info.Title, cancellationToken)));
         var lists = new List<ProviderRelations>(reads.Count);
         for (int index = 0; index < reads.Count; index++) {
             var provider = reads[index].Tracker.Name;
@@ -86,13 +86,13 @@ public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, S
         return new RelatedView(await merger.Merge(lists, cancellationToken));
     }
 
-    private async Task<IReadOnlyList<EntryRelation>> ReadRelations(ITrackerProvider tracker, EntryRef? entry, CancellationToken cancellationToken) {
+    private async Task<IReadOnlyList<EntryRelation>> ReadRelations(ITrackerProvider tracker, EntryRef? entry, string title, CancellationToken cancellationToken) {
         if (entry == null)
             return [];
         try {
             return await tracker.GetRelations(entry, cancellationToken) ?? [];
         } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
-            logger.LogDebug("({Provider}) Could not read related entries: {ErrorMessage}", tracker.Name, error.Message);
+            logger.LogDebug("({Provider}) Could not read the related entries of \"{SeriesName}\": {ErrorMessage}", tracker.Name, title, error.Message);
             return [];
         }
     }
@@ -106,7 +106,7 @@ public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, S
             var hits = await LibraryHits(userId, ApiName.AniList, related, applySaved && Linked(userId, ApiName.AniList), cancellationToken);
             return new RelatedView(related.Select((relation, index) => Entry(ApiName.AniList, relation, hits[index])).ToList());
         } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
-            logger.LogDebug("({Provider}) Could not read related entries: {ErrorMessage}", ApiName.AniList, error.Message);
+            logger.LogDebug("({Provider}) Could not read the related entries of \"{SeriesName}\": {ErrorMessage}", ApiName.AniList, source.Info.Title, error.Message);
             return new RelatedView([]);
         }
     }
@@ -172,7 +172,7 @@ public sealed class SeriesDetails(ISeriesItems items, ProgressSources sources, S
             }
             return new AiringView(entryId is > 0 ? await airing.Read(entryId.Value, cancellationToken) : null);
         } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
-            logger.LogDebug("({Provider}) Could not read the airing schedule: {ErrorMessage}", ApiName.AniList, error.Message);
+            logger.LogDebug("({Provider}) Could not read when the next episode airs: {ErrorMessage}", ApiName.AniList, error.Message);
             return new AiringView(null);
         }
     }

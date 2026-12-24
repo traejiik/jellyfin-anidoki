@@ -32,6 +32,7 @@ internal static class LogLabel {
         "NotificationDeliveryService" => "Toasts",
         "AuthController" => "Sign-in",
         "AnimeListSource" => "Anime list",
+        "SeriesDetails" or "SeriesProgressReader" or "RelatedMerger" => "Popup",
         "MatchSweepService" or "MatchLibrary" => "Matches",
         "SettingsController" or "PagesController" or "AnimeLibrarySeeding" => "Settings",
         _ => null

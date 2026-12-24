@@ -138,9 +138,9 @@ public class DiscordDispatcherTests {
 
     // ---- What the log says about a delivery ----
 
-    [TestCase(HttpStatusCode.OK, LogLevel.Information, "Sent the result for TRIGUN to Discord")]
-    [TestCase(HttpStatusCode.InternalServerError, LogLevel.Warning, "Could not send the result for TRIGUN to Discord: Discord delivery could not be confirmed. It will not be resent automatically.")]
-    [TestCase(HttpStatusCode.Forbidden, LogLevel.Warning, "Could not send the result for TRIGUN to Discord: Discord rejected this webhook. Replace it or send a test before resuming.")]
+    [TestCase(HttpStatusCode.OK, LogLevel.Information, "Sent the result for \"TRIGUN\"")]
+    [TestCase(HttpStatusCode.InternalServerError, LogLevel.Warning, "Could not send the result for \"TRIGUN\": Discord answered 500")]
+    [TestCase(HttpStatusCode.Forbidden, LogLevel.Warning, "Could not send the result for \"TRIGUN\": Discord answered 403")]
     public async Task EveryDeliveryLeavesOneLine(HttpStatusCode status, LogLevel level, string line) {
         _handler.Status = status;
         ShowIsVisible();
@@ -164,7 +164,7 @@ public class DiscordDispatcherTests {
         await OperationTestSupport.WaitUntil(() => _logs.At(LogLevel.Warning).Length > 0);
 
         Assert.That(_logs.At(LogLevel.Debug), Has.Length.EqualTo(2), "two waits before two retries");
-        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not send the result for TRIGUN to Discord: Discord rate limited delivery." }));
+        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not send the result for \"TRIGUN\": rate limit reached" }));
     }
 
     [Test]
@@ -174,7 +174,7 @@ public class DiscordDispatcherTests {
         await _dispatcher.StartAsync(CancellationToken.None);
         await OperationTestSupport.WaitUntil(() => _logs.Entries.Count > 0);
 
-        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not send the result for TRIGUN to Discord: It waited too long." }));
+        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not send the result for \"TRIGUN\": waited too long" }));
     }
 
     [Test]
@@ -183,7 +183,7 @@ public class DiscordDispatcherTests {
         await _dispatcher.StartAsync(CancellationToken.None);
         await completion.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] { "Sent a test message to Discord" }));
+        Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] { "Sent a test message" }));
         Assert.That(_logs.Entries.Any(entry => entry.Message.Contains("webhooks", StringComparison.Ordinal)), Is.False);
     }
 

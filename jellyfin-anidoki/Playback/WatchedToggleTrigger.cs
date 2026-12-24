@@ -74,7 +74,7 @@ public sealed class WatchedToggleTrigger(
             try {
                 await Run(batch);
             } catch (Exception error) {
-                _logger.LogError(error, "Could not update trackers for a watched mark");
+                _logger.LogError(error, "Could not update trackers after a watched mark");
             }
         }
     }
@@ -87,7 +87,7 @@ public sealed class WatchedToggleTrigger(
             return;
         List<ToggleMark> kept = batch.Where(mark => !SyncHelper.MediaShouldBeIgnored(mark.Item)).ToList();
         if (kept.Count == 0) {
-            _logger.LogDebug("Ignoring {ItemName}; every paired episode carries the ignore tag", first.Item.Name);
+            _logger.LogDebug("Ignoring \"{ItemName}\": has the ignore tag", first.Item.Name);
             return;
         }
 
@@ -104,7 +104,7 @@ public sealed class WatchedToggleTrigger(
                 _logger.LogWarning("Did not update {Subject}: AniDoki database unavailable ({ErrorMessage})", OperationSources.Quoted(item), error);
                 break;
             default:
-                _logger.LogDebug("Dropped the watched mark for {ItemName}, because a recent watch already updated trackers", item.Name);
+                _logger.LogDebug("Ignored the watched mark on {Subject}: already updated by watching it", OperationSources.Quoted(item));
                 break;
         }
     }

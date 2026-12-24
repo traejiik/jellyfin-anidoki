@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki_unit_tests.Logging;
 using jellyfin_anidoki_unit_tests.Operations;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -65,12 +67,14 @@ public class SeriesInboundTests {
     private SeriesInbound _inbound = null!;
     private OperationStore _store = null!;
     private OperationRunner _runner = null!;
+    private CapturedLogs _logs = null!;
 
     [SetUp]
     public void SetUp() {
+        _logs = new CapturedLogs();
         _fixture = new ProgressFixture();
         _played = new FakePlayedEpisodes();
-        _inbound = new SeriesInbound(_fixture.Reader, _played, NullLogger<SeriesInbound>.Instance, new MemoryCache(new MemoryCacheOptions()));
+        _inbound = new SeriesInbound(_fixture.Reader, _played, _logs.For<SeriesInbound>(), new MemoryCache(new MemoryCacheOptions()));
         (_store, _runner) = OperationTestSupport.Create(_fixture.Match.Directory);
         _fixture.Shared(_fixture.Match.Season, Range(1, 12, A), Range(13, 24, B), Range(25, 36, C), Range(37, 48, D));
         _played.Season(_fixture.Match.Season, 48, played: [1, 2, 3]);
@@ -136,6 +140,17 @@ public class SeriesInboundTests {
 
         Assert.That(_played.Marks.Where(mark => mark.SourceKey == _fixture.Match.Key), Is.Empty);
         Assert.That(actions[0].Outcome, Is.EqualTo(OutcomeKind.NoChange));
+        Assert.That(_logs.At(LogLevel.Information)[0], Does.EndWith("\" is already played as far as AniList says"), "the season spans four entries");
+    }
+
+    [Test]
+    public async Task ASeasonWithOneEntrySaysHowFarTheTrackerIs() {
+        _fixture.Personal(_fixture.Match.Season, [Range(1, 48, A)], []);
+        _fixture.Match.Catalogue.Add(A, 48, new ListState(TrackerStatus.Watching, 3, false, 0));
+
+        await Run();
+
+        Assert.That(_logs.At(LogLevel.Information)[0], Does.EndWith("\" is already played up to AniList's episode 3"));
     }
 
     [Test]
@@ -179,6 +194,7 @@ public class SeriesInboundTests {
         var result = await Apply(Take(preview.PreviewId)!);
 
         Assert.That(result.Message, Is.EqualTo("Marked 1 episode played and 4 episodes unplayed"));
+        Assert.That(_logs.At(LogLevel.Information).Single(), Does.Match("^\\(AniList\\) Marked 1 episode of \".+\" as played and 4 as unplayed$"));
         Assert.That(_played.Saves.Where(save => !save.Played).Select(save => save.Item),
             Is.EqualTo(season.MarkUnplayed.Select(episode => episode.ItemId)));
         Assert.That(_played.Episodes(_fixture.Match.Season, _fixture.Alice).Single(episode => episode.Number == 11).Played, Is.True);

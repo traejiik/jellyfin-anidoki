@@ -2,11 +2,13 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
+using jellyfin_anidoki_unit_tests.Logging;
 using jellyfin_anidoki_unit_tests.Matching;
 using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
@@ -24,15 +26,17 @@ public class EntryEditorTests {
     private EntryEditor _editor = null!;
     private OperationStore _store = null!;
     private OperationRunner _runner = null!;
+    private CapturedLogs _logs = null!;
 
     [SetUp]
     public void SetUp() {
+        _logs = new CapturedLogs();
         _fixture = new ProgressFixture();
         _tracker = new WritableTracker(_fixture.Match.Catalogue);
         _fixture.Match.Trackers.Link(_fixture.Alice, _tracker);
         _fixture.Shared(_fixture.Match.Season, Range(1, 12, A), Range(13, 24, B), Range(25, 36, C), Range(37, 48, D));
         _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 8, false, 0, 70));
-        _editor = new EntryEditor(_fixture.Items, _fixture.Reader, _fixture.Match.Trackers, NullLogger<EntryEditor>.Instance);
+        _editor = new EntryEditor(_fixture.Items, _fixture.Reader, _fixture.Match.Trackers, _logs.For<EntryEditor>());
         (_store, _runner) = OperationTestSupport.Create(_fixture.Match.Directory);
     }
 
@@ -80,6 +84,20 @@ public class EntryEditorTests {
         Assert.That(outcome.Finished, Is.True);
         Assert.That(outcome.Results.Single().Result, Is.EqualTo(EditResultKind.Saved));
         Assert.That(_tracker.Writes.Single().Change, Is.EqualTo(new EntryChange(10, TrackerStatus.Watching, Score: 90)));
+    }
+
+    [Test]
+    public async Task ASavedEditLogsWhatItChanged() {
+        await Save(Edit(status: TrackerStatus.OnHold, progress: 3, score: 90));
+
+        Assert.That(_logs.At(LogLevel.Information).Single(), Does.Match("^\\(AniList\\) Edited \".+\": episode 8 → 3, watching → on hold, score$"));
+    }
+
+    [Test]
+    public async Task AStaleEditSaysWhereTheEntryChanged() {
+        await Save(Edit(shown: Shown(progress: 9), progress: 11));
+
+        Assert.That(_logs.At(LogLevel.Information).Single(), Does.Match("^\\(AniList\\) Did not edit \".+\": changed on AniList since the popup opened$"));
     }
 
     [Test]

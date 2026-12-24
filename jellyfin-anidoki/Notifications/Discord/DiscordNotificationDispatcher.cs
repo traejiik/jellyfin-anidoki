@@ -80,7 +80,7 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
                     var now = clock.GetUtcNow();
                     foreach (var expired in _jobs.Where(j => !j.Sending && j.Deadline <= now).ToArray()) {
                         _jobs.Remove(expired);
-                        LogFailure(expired, "It waited too long.");
+                        LogFailure(expired, "waited too long");
                         expired.Completion?.TrySetResult(new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero));
                     }
                     foreach (var old in _destinationBackoff.Where(p => p.Value <= now).Select(p => p.Key).ToArray())
@@ -104,7 +104,7 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
             await Task.WhenAll(running);
             lock (_lock) {
                 foreach (var job in _jobs) {
-                    LogFailure(job, "Jellyfin is stopping.");
+                    LogFailure(job, "Jellyfin is stopping");
                     job.Completion?.TrySetResult(new(DiscordDeliveryKind.Cancelled, TimeSpan.Zero));
                 }
                 _jobs.Clear();
@@ -153,7 +153,7 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
                     _globalBackoff = job.Due;
                 else
                     _destinationBackoff[job.Destination] = job.Due;
-                logger.LogDebug("Discord limited how often it takes messages, so AniDōki tries again in {DelaySeconds} s", result.Delay.TotalSeconds);
+                logger.LogDebug("Rate limit reached, trying again in {DelaySeconds} s", (int)Math.Ceiling(result.Delay.TotalSeconds));
                 return;
             }
             _jobs.Remove(job);
@@ -165,19 +165,19 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
 
     private void LogResult(Job job, DiscordDeliveryResult result) {
         if (result.Kind != DiscordDeliveryKind.Delivered)
-            LogFailure(job, result.Message);
+            LogFailure(job, result.Reason);
         else if (job.Test || job.Summary == null)
-            logger.LogInformation("Sent a test message to Discord");
+            logger.LogInformation("Sent a test message");
         else
-            logger.LogInformation("Sent the result for {SeriesName} to Discord", job.Summary.ShowTitle);
+            logger.LogInformation("Sent the result for \"{SeriesName}\"", job.Summary.ShowTitle);
     }
 
     /// <param name="reason">Never the webhook or an exception's text, which could hold it.</param>
     private void LogFailure(Job job, string reason) {
         if (job.Test || job.Summary == null)
-            logger.LogWarning("Could not send a test message to Discord: {ErrorMessage}", reason);
+            logger.LogWarning("Could not send a test message: {Reason}", reason);
         else
-            logger.LogWarning("Could not send the result for {SeriesName} to Discord: {ErrorMessage}", job.Summary.ShowTitle, reason);
+            logger.LogWarning("Could not send the result for \"{SeriesName}\": {Reason}", job.Summary.ShowTitle, reason);
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
         bool canShow = session?.SupportedCommands?.Contains(GeneralCommandType.DisplayMessage) == true;
         switch (DeliveryGate.AtDue(settings.OnlyWhenUnseen(job.User), notifications.WasSeen(job.User, summary.OperationId), canShow)) {
             case DeliveryChoice.Skip:
-                logger.LogInformation("Skipped the Discord message for {SeriesName}: its toast was seen", summary.ShowTitle);
+                logger.LogInformation("Did not send \"{SeriesName}\": toast was seen", summary.ShowTitle);
                 return true;
             case DeliveryChoice.Native when session is not null:
                 try {
@@ -197,10 +197,10 @@ public sealed class DiscordNotificationDispatcher(DiscordSettingsService setting
                     timeout.CancelAfter(TimeSpan.FromSeconds(10));
                     var message = new MessageCommand { Header = NativeMessageText.Header, Text = NativeMessageText.Text(summary), TimeoutMs = NativeMessageText.TimeoutMs };
                     await sessions.SendMessageCommand(null, session.Id, message, timeout.Token);
-                    logger.LogInformation("Sent the result for {SeriesName} to the Jellyfin app instead of Discord", summary.ShowTitle);
+                    logger.LogInformation("Sent the result for \"{SeriesName}\" to the Jellyfin app instead", summary.ShowTitle);
                     return true;
                 } catch (Exception e) when (e is not OperationCanceledException || !cancellation.IsCancellationRequested) {
-                    logger.LogWarning("Could not send the result for {SeriesName} to the Jellyfin app: {ErrorMessage}", summary.ShowTitle, e.Message);
+                    logger.LogWarning("Could not send the result for \"{SeriesName}\" to the Jellyfin app: {ErrorMessage}", summary.ShowTitle, e.Message);
                     return false;
                 }
             default:

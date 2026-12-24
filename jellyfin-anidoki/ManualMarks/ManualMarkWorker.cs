@@ -21,7 +21,7 @@ public sealed class ManualMarkWorker(ManualMarkQueue queue, ManualMarkStore stor
             switch (runner.EnqueueOnce(request.UserId, OperationKind.ConfirmedManual, source, operation => service.Execute(operationId, operation), claim, operationId,
                 new RetrySubject(request.SourceItemId, OperationKind.ConfirmedManual), "a confirmed mark")) {
                 case OperationRunner.Admission.Duplicate:
-                    logger.LogDebug("Dropped the confirmed mark for {Title}, because a recent watch already updated trackers", request.SourceTitle);
+                    logger.LogDebug("Ignored the watched mark on {Subject}: already updated by watching it", OperationSources.Quoted(source));
                     // The in-memory prompt says no further confirmation is needed, as it does after a playback update.
                     store.Supersede(request.UserId, request.SourceItemId);
                     break;

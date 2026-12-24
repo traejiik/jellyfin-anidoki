@@ -108,7 +108,7 @@ public sealed class PagesController : ControllerBase {
         Stream? stream = Plugin.Instance.GetType().Assembly.GetManifestResourceStream(view.EmbeddedResourcePath);
 
         if (stream == null) {
-            _logger.LogError("Could not find the embedded page {Resource}", view.EmbeddedResourcePath);
+            _logger.LogError("Could not find the page \"{Resource}\" inside the plugin", view.EmbeddedResourcePath);
             return NotFound();
         }
 

@@ -83,7 +83,7 @@ public class Sync {
     /// <param name="userId">ID of the user that you want to update the library of.</param>
     public async Task SyncFromProvider(string userId, OperationContext operation) {
         if (Plugin.Instance?.StorageError is { } storageError) {
-            _logger.LogWarning("({Provider}) The sync from the tracker was skipped because AniDoki storage is unavailable: {StorageError}", _apiName, storageError);
+            _logger.LogWarning("({Provider}) Did not sync from the tracker: AniDoki database unavailable ({ErrorMessage})", _apiName, storageError);
             operation.Result = OperationState.Failed;
             operation.Message = "AniDoki storage is unavailable, so nothing was imported.";
             return;
@@ -91,7 +91,7 @@ public class Sync {
 
         InboundPlanResult? plan = await Plan(Guid.Parse(userId), operation);
         if (plan == null) {
-            _logger.LogWarning("({Provider}) The tracker returned no anime for user {UserId}; check that the account is linked and its list is not empty", _apiName, userId);
+            _logger.LogWarning("({Provider}) The list of user {UserId} is empty or could not be read; check that the right account is linked", _apiName, LogLabel.Short(Guid.Parse(userId)));
             operation.Result = OperationState.NoChange;
             operation.Message = "The tracker returned no anime for the selected statuses. Check that the account is linked.";
             return;
@@ -103,8 +103,8 @@ public class Sync {
             long started = Stopwatch.GetTimestamp();
             foreach (InboundSeasonPlan season in plan.Seasons)
                 Apply(user, season);
-            if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("({Provider}) Applied {Count} season plans in {ElapsedMs} ms", _apiName, plan.Seasons.Count, LogText.ElapsedMs(started));
+            _logger.LogDebug("({Provider}) Applied the changes to {Count} {Noun} in {Duration}", _apiName, plan.Seasons.Count, LogText.Plural(plan.Seasons.Count, "season"),
+                LogText.Since(started));
         }
         operation.Result = OperationState.Succeeded;
         operation.Message = plan.EntryCount == 1 ? "Checked 1 tracker entry." : $"Checked {plan.EntryCount} tracker entries.";
@@ -132,7 +132,7 @@ public class Sync {
         if (_apiName is ApiName.AniList or ApiName.Kitsu) {
             user = await source.GetUser();
             if (user == null || user.Id == 0) {
-                _logger.LogWarning("({Provider}) Could not read the linked user of user {UserId}; nothing was read from the tracker", _apiName, userId);
+                _logger.LogWarning("({Provider}) Could not read the linked account of user {UserId}", _apiName, LogLabel.Short(Guid.Parse(userId)));
                 return null;
             }
         }
@@ -164,18 +164,16 @@ public class Sync {
         var completedList = await GetAnimeList(userId.ToString());
         if (completedList == null)
             return null;
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("({Provider}) Read {Count} tracker entries in {ElapsedMs} ms", _apiName, completedList.Count, LogText.ElapsedMs(started));
+        string read = LogText.Since(started);
 
         started = Stopwatch.GetTimestamp();
         var (found, unresolved) = await GetMetadataIdsFromAnime(completedList, operation);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("({Provider}) Looked up IDs for {Count} tracker entries in {ElapsedMs} ms", _apiName, completedList.Count, LogText.ElapsedMs(started));
+        string lookedUp = LogText.Since(started);
 
         started = Stopwatch.GetTimestamp();
         List<InboundSeasonPlan> seasons = await PlanLibrary(userId, found);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("({Provider}) Planned {Count} seasons from the library in {ElapsedMs} ms", _apiName, seasons.Count, LogText.ElapsedMs(started));
+        _logger.LogDebug("({Provider}) Read {Count} list {Noun} in {ReadDuration}, looked up their IDs in {LookupDuration}, compared {SeasonCount} {SeasonNoun} in {CompareDuration}",
+            _apiName, completedList.Count, completedList.Count == 1 ? "entry" : "entries", read, lookedUp, seasons.Count, LogText.Plural(seasons.Count, "season"), LogText.Since(started));
         return new InboundPlanResult(completedList.Count, seasons, unresolved);
     }
 
@@ -184,12 +182,12 @@ public class Sync {
         var userLibrary = SyncHelper.GetUsersJellyfinLibrary(userId, _userManager, _libraryManager, _logger);
         var user = _userManager.GetUserById(userId);
         if (user == null) {
-            _logger.LogWarning("User {UserId} was not found in Jellyfin; nothing was planned", userId);
+            _logger.LogWarning("Synced nothing: user {UserId} is not in Jellyfin", LogLabel.Short(userId));
             return plans;
         }
         foreach (BaseItem baseItem in userLibrary) {
             if (SyncHelper.MediaShouldBeIgnored(baseItem)) {
-                _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", baseItem.Name);
+                _logger.LogDebug("Ignoring \"{ItemName}\": has the ignore tag", baseItem.Name);
             } else if (baseItem is Series series) {
                 (ArmClient.Source? source, int? providerId) = SyncHelper.GetSeriesProviderId(series);
 
@@ -201,7 +199,7 @@ public class Sync {
                             plans.Add(InboundPlanner.ForSeason(season, found, DateTime.UtcNow));
                     }
                 } else {
-                    _logger.LogDebug("Skipping {SeriesName}; it has no AniList or AniDB ID", series.Name);
+                    _logger.LogDebug("Skipped \"{SeriesName}\": no AniList or AniDB ID", series.Name);
                 }
             }
         }
@@ -213,14 +211,15 @@ public class Sync {
 
     private void Apply(User user, InboundSeasonPlan plan) {
         if (plan.SeasonIgnored) {
-            _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", plan.Season.Name);
+            _logger.LogDebug("Ignoring \"{SeriesName}\" season {SeasonNumber}: has the ignore tag", plan.Season.SeriesName, plan.Season.IndexNumber);
             return;
         }
 
         foreach (Episode ignored in plan.IgnoredEpisodes)
-            _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", ignored.Name);
+            _logger.LogDebug("Ignoring {Subject}: has the ignore tag", OperationSources.Quoted(ignored));
         Mark(user, plan.Season, plan.Episodes, plan.PlayedDate, plan.MarksSeason);
-        _logger.LogInformation("({Provider}) Marked {Count} episodes of {SeriesName} season {SeasonNumber} as played for user {UserId}", _apiName, plan.Episodes.Count, plan.Season.SeriesName, plan.Season.IndexNumber, user.Id);
+        _logger.LogInformation("({Provider}) Marked {Count} {Noun} of \"{SeriesName}\" season {SeasonNumber} as played", _apiName, plan.Episodes.Count,
+            LogText.Plural(plan.Episodes.Count, "episode"), plan.Season.SeriesName, plan.Season.IndexNumber);
     }
 
     /// <summary>
@@ -241,10 +240,9 @@ public class Sync {
         for (var i = 0; i < animeList.Count; i++) {
             operation.ReportProgress(i, animeList.Count);
             Anime entry = animeList[i];
-            _logger.LogDebug("({Provider}) Looking up IDs for tracker entry {EntryId} ({Title})", _apiName, entry.Id, entry.Title);
             var ids = await _arm.GetIds(animeList[i].Id, ArmClient.MapFromApiName(_apiName));
             if (ids?.AniDb == null) {
-                _logger.LogInformation("({Provider}) {Title} maps to no Jellyfin season; no AniDB ID is known for tracker entry {EntryId}", _apiName, animeList[i].Title, animeList[i].Id);
+                _logger.LogInformation("({Provider}) \"{Title}\" is not in the library: no known AniDB ID", _apiName, animeList[i].Title);
                 unresolved.Add(new InboundUnresolved(animeList[i], "no-anidb-id"));
                 continue;
             }
@@ -252,7 +250,7 @@ public class Sync {
             AnimeListHelpers.AnimeListXml? animeListXml = await _animeList.Read();
             AnimeListHelpers.AnimeListAnime? season = AnimeListHelpers.GetAniDbSeason(ids.AniDb.Value, animeListXml);
             if (season == null || (!int.TryParse(season.Defaulttvdbseason, out var seasonNumber) && season.Defaulttvdbseason != "a")) {
-                _logger.LogInformation("({Provider}) {Title} maps to no Jellyfin season; the anime list has no season for AniDB ID {AniDbId}", _apiName, animeList[i].Title, ids.AniDb.Value);
+                _logger.LogInformation("({Provider}) \"{Title}\" is not in the library: no season for AniDB {AniDbId} in the anime list", _apiName, animeList[i].Title, ids.AniDb.Value);
                 unresolved.Add(new InboundUnresolved(animeList[i], "no-season"));
                 await Sleep(operation.CancellationToken);
                 continue;
@@ -277,7 +275,7 @@ public class Sync {
             }
 
             animeIdProgress.Add(syncAnimeMetadata);
-            _logger.LogDebug("({Provider}) Found IDs for {Title}: AniDB ID {AniDbId}, season {SeasonNumber}", _apiName, animeList[i].Title, ids.AniDb.Value, seasonNumber);
+            _logger.LogDebug("({Provider}) Matched list entry \"{Title}\" to season {SeasonNumber}, AniDB {AniDbId}", _apiName, animeList[i].Title, seasonNumber, ids.AniDb.Value);
             if (i != animeList.Count - 1) {
                 await Sleep(operation.CancellationToken);
             }
@@ -291,11 +289,7 @@ public class Sync {
     /// Wait between tracker requests so we don't hammer the API, and stop here if the operation was cancelled.
     /// </summary>
     private async Task Sleep(CancellationToken cancellationToken) {
-        _logger.LogDebug("Waiting {DelayMs} ms before the next tracker entry", _apiTimeOutLength);
-        long started = Stopwatch.GetTimestamp();
         await _delayer.Delay(TimeSpan.FromMilliseconds(_apiTimeOutLength));
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Waited {ElapsedMs} ms before the next tracker entry", LogText.ElapsedMs(started));
         cancellationToken.ThrowIfCancellationRequested();
     }
 

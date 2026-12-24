@@ -47,7 +47,6 @@ public class SyncProviderFromLocal(
     /// already holds the user's sync gate.
     /// </summary>
     public async Task SyncFromLocal(OperationContext operation) {
-        _logger.LogDebug("Starting a sync to trackers for user {UserId}", _userId);
         await SyncEpisodes(LatestWatchedEpisodes.For(_userId, userManager, libraryManager, _logger), operation);
     }
 
@@ -66,29 +65,26 @@ public class SyncProviderFromLocal(
             }
             Episode episode = targets[i];
             if (SyncHelper.MediaShouldBeIgnored(episode)) {
-                _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", episode.Name);
+                _logger.LogDebug("Ignoring {Subject}: has the ignore tag", OperationSources.Quoted(episode));
             } else {
                 long seasonStarted = Stopwatch.GetTimestamp();
                 // A season that throws may have reached a tracker, so it is paced like one that did.
                 bool asked = true;
+                bool synced = false;
                 try {
                     asked = await pipeline.Run(episode, _userId, true, collector, SyncUpdateSource.ManualSync, operation.CancellationToken);
+                    synced = true;
                 } catch (OperationCanceledException) when (operation.CancellationToken.IsCancellationRequested) {
                     operation.Message = $"Cancelled after {i} of {Seasons(targets.Count)}. Updates already sent were kept.";
                     throw;
                 } catch (Exception e) {
-                    _logger.LogError(e, "Could not sync {SeriesName} season {SeasonNumber}", episode.SeriesName, episode.ParentIndexNumber);
+                    _logger.LogError(e, "Could not sync \"{SeriesName}\" season {SeasonNumber}", episode.SeriesName, episode.ParentIndexNumber);
                 }
-                if (_logger.IsEnabled(LogLevel.Debug))
-                    _logger.LogDebug("Synced {SeriesName} season {SeasonNumber} in {ElapsedMs} ms", episode.SeriesName, episode.ParentIndexNumber, LogText.ElapsedMs(seasonStarted));
+                if (synced)
+                    _logger.LogDebug("Synced \"{SeriesName}\" season {SeasonNumber} in {Duration}", episode.SeriesName, episode.ParentIndexNumber, LogText.Since(seasonStarted));
                 // Only a season that asked a tracker counts toward its rate limits.
-                if (asked && i < targets.Count - 1) {
-                    _logger.LogDebug("Waiting 2 seconds before the next season");
-                    long waitStarted = Stopwatch.GetTimestamp();
+                if (asked && i < targets.Count - 1)
                     await delayer.Delay(TimeSpan.FromSeconds(2));
-                    if (_logger.IsEnabled(LogLevel.Debug))
-                        _logger.LogDebug("Waited {ElapsedMs} ms before the next season", LogText.ElapsedMs(waitStarted));
-                }
             }
             operation.ReportProgress(i + 1, targets.Count);
         }

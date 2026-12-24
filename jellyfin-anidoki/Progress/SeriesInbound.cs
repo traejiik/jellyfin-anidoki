@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.ManualMarks;
 using jellyfin_anidoki.Playback;
@@ -198,7 +199,7 @@ public sealed class SeriesInbound(SeriesProgressReader reader, IPlayedEpisodes e
                     episodes.Mark(plan.Source, user, [], true);
             } catch (Exception error) when (error is not OperationCanceledException) {
                 failed = writeError = true;
-                logger.LogWarning("({Provider}) Could not apply the preview to {SeriesName}: {ErrorMessage}", tracker.Name, title, error.Message);
+                logger.LogWarning("({Provider}) Could not sync \"{SeriesName}\" to Jellyfin: {ErrorMessage}", tracker.Name, title, error.Message);
             } finally {
                 played += marked;
                 unplayed += cleared;
@@ -221,7 +222,11 @@ public sealed class SeriesInbound(SeriesProgressReader reader, IPlayedEpisodes e
                 return;
             }
         }
-        logger.LogInformation("({Provider}) Applied the Jellyfin preview for {SeriesName}", tracker.Name, item.Name);
+        if (played + unplayed > 0)
+            logger.LogInformation("({Provider}) Marked {Count} {Noun} of \"{SeriesName}\" as {Result}", tracker.Name, played > 0 ? played : unplayed,
+                LogText.Plural(played > 0 ? played : unplayed, "episode"), item.Name, played == 0 ? "unplayed" : unplayed == 0 ? "played" : $"played and {unplayed} as unplayed");
+        else
+            logger.LogInformation("({Provider}) \"{SeriesName}\" is already played as far as {Tracker} says", tracker.Name, item.Name, tracker.Name);
     }
 
     private static void RefusePreview(OperationContext operation, ApiName provider, InboundConfirmation confirmation) {
@@ -248,7 +253,7 @@ public sealed class SeriesInbound(SeriesProgressReader reader, IPlayedEpisodes e
             try {
                 SeasonMatch season = await reader.Resolve(source, userId, tracker, applySavedMatches, operation.CancellationToken);
                 if (season.Match == null) {
-                    logger.LogInformation("({Provider}) Could not find an entry for {SeriesName}: {ErrorMessage}", tracker.Name, title, season.Unresolved);
+                    logger.LogInformation("({Provider}) Could not find \"{SeriesName}\" on {Tracker}: {Reason}", tracker.Name, title, tracker.Name, OutcomeLog.Unresolved(season.Unresolved ?? ""));
                     operation.Record(Outcome(tracker.Name, source, title, OutcomeKind.Unresolved, "resolve", null));
                     continue;
                 }
@@ -257,16 +262,16 @@ public sealed class SeriesInbound(SeriesProgressReader reader, IPlayedEpisodes e
                 var toMark = plan.ToMark;
                 bool marksSeason = plan.MarksSeason;
                 if (toMark.Count == 0) {
-                    logger.LogInformation("({Provider}) {SeriesName} is already played as far as the tracker says", tracker.Name, title);
+                    logger.LogInformation("({Provider}) \"{SeriesName}\" is already played {Reached}", tracker.Name, title, ReachedText(season, tracker.Name));
                     operation.Record(Outcome(tracker.Name, source, title, OutcomeKind.NoChange, Step, null));
                     continue;
                 }
                 episodes.Mark(source, userId, toMark.Select(episode => episode.Item).ToList(), marksSeason);
-                logger.LogInformation("({Provider}) Marked {Count} episodes of {SeriesName} played", tracker.Name, toMark.Count, title);
+                logger.LogInformation("({Provider}) Marked {Count} {Noun} of \"{SeriesName}\" as played", tracker.Name, toMark.Count, LogText.Plural(toMark.Count, "episode"), title);
                 operation.Record(Outcome(tracker.Name, source, title, OutcomeKind.Confirmed, Step, toMark.Max(episode => episode.Number)));
             } catch (TrackerFailureException e) {
                 var (kind, step) = Execution.Executor.FailureKindOutcome(e.Kind);
-                logger.LogWarning("({Provider}) Could not read {SeriesName} to sync it to Jellyfin: {ErrorMessage}", tracker.Name, title, e.Message);
+                logger.LogWarning("({Provider}) Could not sync \"{SeriesName}\" to Jellyfin: {ErrorMessage}", tracker.Name, title, e.Message);
                 operation.Record(Outcome(tracker.Name, source, title, kind, step, null));
             }
             operation.ReportProgress(i + 1, sources.Count);
@@ -318,6 +323,11 @@ public sealed class SeriesInbound(SeriesProgressReader reader, IPlayedEpisodes e
         { Status: TrackerStatus.Completed } => state.TotalEpisodes > 0 ? Math.Max(state.TotalEpisodes, state.List.Progress) : int.MaxValue,
         { } list => list.Progress
     };
+
+    /// <summary>How far the tracker is, for the log: its episode when the season is one entry with a known number.</summary>
+    private static string ReachedText(SeasonMatch season, ApiName tracker) =>
+        season.Entries.Count == 1 && Reached(season.Entries.Values.Single()) is > 0 and < int.MaxValue and var episode
+            ? string.Create(CultureInfo.InvariantCulture, $"up to {tracker}'s episode {episode}") : $"as far as {tracker} says";
 
     private static string SeasonTitle(SeriesItem item, LibrarySource source) =>
         SourceKeys.Parse(source.Info.SourceKey)?.SeasonNumber is { } number
