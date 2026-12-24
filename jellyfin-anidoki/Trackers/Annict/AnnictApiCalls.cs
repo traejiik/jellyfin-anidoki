@@ -158,7 +158,7 @@ public class AnnictApiCalls {
                 AnnictMediaList.AnnictUserMediaListLibraryEntries next = paginatedResult!.AnnictSearchData!.Viewer!.AnnictUserMediaListLibraryEntries!;
                 // A page that says there is more without moving on would be asked for forever.
                 if (next.PageInfo!.HasNextPage && next.PageInfo.EndCursor == cursor) {
-                    _logger.LogWarning("({Provider}) Could not read the next page of the list; the page cursor did not move", ApiName.Annict);
+                    _logger.LogWarning("({Provider}) Could not read the rest of the list: Annict sent the same page twice", ApiName.Annict);
                     return null;
                 }
 

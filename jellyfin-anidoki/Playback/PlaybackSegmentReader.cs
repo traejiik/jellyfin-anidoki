@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using jellyfin_anidoki.Logging;
 using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -38,7 +39,9 @@ public sealed class PlaybackSegmentReader(IMediaSegmentManager segments, ILibrar
 
     /// <summary>Reads the segments of the version that is playing. A failure is logged and gives <see cref="PlaybackSegments.Unread"/>, so it never stops a watch.</summary>
     /// <param name="versionId">The version of <paramref name="item"/> being played, or null for the item itself.</param>
-    public async Task<PlaybackSegments> ReadAsync(BaseItem item, Guid? versionId = null) {
+    /// <param name="watchId">The watch they are read for, for the log.</param>
+    public async Task<PlaybackSegments> ReadAsync(BaseItem item, Guid? versionId = null, Guid? watchId = null) {
+        using IDisposable? label = logger.Label("Playback", watchId);
         try {
             BaseItem played = Version(item, versionId) ?? item;
             if (played.RunTimeTicks is not long runtime || runtime <= 0)
@@ -48,9 +51,9 @@ public sealed class PlaybackSegmentReader(IMediaSegmentManager segments, ILibrar
             Log(item, read);
             return read;
         } catch (OperationCanceledException) {
-            logger.LogDebug("Reading the media segments of {ItemName} was cancelled", item.Name);
+            // The playback ended first, and its stop says so.
         } catch (Exception exception) {
-            logger.LogWarning("Could not read the media segments of {ItemName}: {ErrorMessage}", item.Name, exception.Message);
+            logger.LogWarning("Could not read the skip markers of \"{ItemName}\": {ErrorMessage}", item.Name, exception.Message);
         }
         return PlaybackSegments.Unread;
     }
@@ -79,12 +82,13 @@ public sealed class PlaybackSegmentReader(IMediaSegmentManager segments, ILibrar
     private void Log(BaseItem item, PlaybackSegments read) {
         if (!logger.IsEnabled(LogLevel.Debug))
             return;
+        string ignored = read.Ignored == 0 ? "" : $" (ignored {read.Ignored} that cannot be used)";
         if (read.Markers.Count == 0)
-            logger.LogDebug("Found no media segments for {ItemName}; ignored {IgnoredCount}", item.Name, read.Ignored);
+            logger.LogDebug("\"{ItemName}\" has no skip markers{Ignored}", item.Name, ignored);
         else
-            logger.LogDebug("Found {Count} media segments for {ItemName}, covering {RecognisedSeconds} s: {Segments}; ignored {IgnoredCount}", read.Markers.Count,
-                item.Name, Seconds(read.Ranges.Length), string.Join(", ", read.Markers.Select(marker => $"{marker.Type} {Seconds(marker.Range.Start)}-{Seconds(marker.Range.End)} s")), read.Ignored);
+            logger.LogDebug("\"{ItemName}\" has skip markers: {Markers}{Ignored}", item.Name, string.Join(", ", read.Markers.Select(Text).Distinct()), ignored);
     }
 
-    private static long Seconds(long ticks) => ticks / TimeSpan.TicksPerSecond;
+    private static string Text(PlaybackSegment marker) =>
+        $"{marker.Type.ToString().ToLowerInvariant()} {LogText.Position(marker.Range.Start)}–{LogText.Position(marker.Range.End)}";
 }

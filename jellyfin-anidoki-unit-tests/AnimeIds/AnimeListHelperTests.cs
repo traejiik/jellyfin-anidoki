@@ -69,6 +69,6 @@ public class AnimeListHelperTests {
 
         Assert.That(AnimeListHelpers.GetAniDbSeason(1, empty), Is.Null);
         Assert.That(AnimeListHelpers.ListAllSeasonOfAniDbSeries(1, empty), Is.Null);
-        Assert.That(await AnimeListHelpers.GetAniDbId(NullLogger.Instance, movie, 1, 1, empty), Is.EqualTo(((int?)null, (int?)null)));
+        Assert.That(await AnimeListHelpers.GetAniDbId(NullLogger.Instance, movie, 1, 1, empty), Is.EqualTo(((int?)null, (int?)null, (string?)null)));
     }
 }

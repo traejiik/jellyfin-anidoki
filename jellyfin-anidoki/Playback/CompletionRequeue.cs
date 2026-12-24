@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Execution;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Operations;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -30,12 +31,12 @@ public sealed class CompletionRequeue(
         try {
             int interrupted = ledger.Interrupted().Count(Requeue);
             if (interrupted > 0)
-                _logger.LogInformation("Requeued {Count} watch updates interrupted by the last restart", interrupted);
+                _logger.LogInformation("Continuing {Count} {Noun} the last restart interrupted", interrupted, LogText.Plural(interrupted, "update"));
             int unrecorded = ledger.Unrecorded().Count(Recover);
             if (unrecorded > 0)
-                _logger.LogInformation("Queued {Count} watch updates that could not be recorded before the last restart", unrecorded);
+                _logger.LogInformation("Continuing {Count} {Noun} that could not be saved before the last restart", unrecorded, LogText.Plural(unrecorded, "update"));
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            _logger.LogWarning("Could not requeue watch updates interrupted by the last restart: {ErrorMessage}", error.Message);
+            _logger.LogWarning("Could not continue the updates the last restart interrupted: {ErrorMessage}", error.Message);
         }
         return Task.CompletedTask;
     }
@@ -67,19 +68,19 @@ public sealed class CompletionRequeue(
         BaseItem? item = libraryManager.GetItemById(itemId);
         if (item != null && !SyncHelper.MediaShouldBeIgnored(item))
             return item;
-        _logger.LogDebug("Did not requeue a watch update, because its item is gone or ignored");
+        _logger.LogDebug("Dropped an update: episode is gone or ignored");
         return null;
     }
 
     /// <summary>As the trigger ran it, without a toast: the player session it belonged to ended with the restart.</summary>
     private bool Enqueue(BaseItem item, Guid userId, OperationKind kind, OperationClaim claim, EarlierRuns earlier, Action? duplicate = null) {
         switch (runner.EnqueueOnce(userId, kind, OperationSources.Describe(item), operation => replay.Run(item, userId, kind, null, operation, earlier), claim,
-            retry: new RetrySubject(item.Id, kind))) {
+            retry: new RetrySubject(item.Id, kind), origin: "before the restart")) {
             case OperationRunner.Admission.Started:
-                _logger.LogDebug("Requeued the {OperationKind} update for {ItemName}", kind, item.Name);
+                _logger.LogDebug("Continuing the update of {Subject}", OperationSources.Quoted(item));
                 return true;
             case OperationRunner.Admission.Unavailable(var error):
-                _logger.LogWarning("Update for {ItemName} was not requeued because AniDoki storage is unavailable, so the next restart tries again: {ErrorMessage}", item.Name, error);
+                _logger.LogWarning("Could not continue the update of {Subject}, trying again at the next restart: AniDoki database unavailable ({ErrorMessage})", OperationSources.Quoted(item), error);
                 return false;
             default:
                 duplicate?.Invoke();

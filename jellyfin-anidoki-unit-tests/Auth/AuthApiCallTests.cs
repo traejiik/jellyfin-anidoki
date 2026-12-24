@@ -10,12 +10,14 @@ using jellyfin_anidoki.Common;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki_unit_tests.Characterization;
+using jellyfin_anidoki_unit_tests.Logging;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using jellyfin_anidoki_unit_tests.Trackers.Shikimori;
 using jellyfin_anidoki_unit_tests.Trackers.Simkl;
 using MediaBrowser.Controller;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
@@ -32,11 +34,11 @@ public class AuthApiCallTests {
         }
     }
 
-    private static AuthApiCall Create(HttpMessageHandler handler) {
+    private static AuthApiCall Create(HttpMessageHandler handler, ILoggerFactory? logs = null) {
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handler));
         return new AuthApiCall(factory.Object, new Mock<IServerApplicationHost>().Object, new Mock<IHttpContextAccessor>().Object,
-            new NullLoggerFactory(), new MemoryCache(new MemoryCacheOptions()), new Mock<IAsyncDelayer>().Object, new UserConfig {
+            logs ?? new NullLoggerFactory(), new MemoryCache(new MemoryCacheOptions()), new Mock<IAsyncDelayer>().Object, new UserConfig {
                 UserApiAuth = new[] { new UserApiAuth { Name = ApiName.AniList, AccessToken = "accessToken", RefreshToken = "refreshToken" } }
             });
     }
@@ -52,6 +54,18 @@ public class AuthApiCallTests {
         var response = await Create(handler).AuthenticatedApiCall(ApiName.AniList, AuthApiCall.CallType.POST, "https://graphql.anilist.co", stringContent: new StringContent("{}"));
 
         Assert.That(response, Is.Null);
+    }
+
+    [Test]
+    public async Task ARefusedRequestLogsTheAnswerAndTheEndOfTheAddress() {
+        var logs = new CapturedLogs();
+        var handler = new SequenceHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{\"error\":\"down\"}") });
+
+        await Create(handler, logs).AuthenticatedApiCall(ApiName.AniList, AuthApiCall.CallType.PATCH, "https://example.test/api/edge/library-entries/123?token=x",
+            stringContent: new StringContent("{}"));
+
+        Assert.That(logs.At(LogLevel.Warning), Is.EqualTo(new[] { "(AniList) AniList answered 503 to PATCH library-entries/123" }));
+        Assert.That(logs.At(LogLevel.Debug), Is.EqualTo(new[] { "(AniList) AniList answered:\n{\n  \"error\": \"down\"\n}" }));
     }
 
     /// <summary>

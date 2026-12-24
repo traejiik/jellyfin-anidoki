@@ -41,7 +41,6 @@ public sealed class MatchResolver(ISourceResolver automatic, MatchStore matches,
         string? note = await ShadowNote(source, tracker, cancellationToken);
         if (note == null)
             return answer;
-        logger.LogDebug("({Provider}) Saved match check: {SavedMatchNote}", tracker.Name, note);
         return answer switch {
             Resolved resolved => resolved with { Note = Join(resolved.Note, note) },
             Unresolved unresolved => unresolved with { Note = Join(unresolved.Note ?? unresolved.Reason, note) },
@@ -103,7 +102,13 @@ public sealed class MatchResolver(ISourceResolver automatic, MatchStore matches,
             Match? match = matches.GetEffective(userId, tracker.Name, source.SourceKey, true);
             if (match == null)
                 return null;
-            return await ThroughMatch(match, source, tracker, cancellationToken) switch {
+            SourceResolution answer = await ThroughMatch(match, source, tracker, cancellationToken);
+            logger.LogDebug("({Provider}) Saved match would {Answer}", tracker.Name, answer switch {
+                Resolved { Played: var played } => $"give \"{played.Title}\" episode {played.TargetEpisode}",
+                Unresolved { Reason: var reason } => $"not update this episode ({reason})",
+                _ => "ignore this episode"
+            });
+            return answer switch {
                 Resolved { Played: var played } => $"saved match would resolve to {played.Title} ep {played.TargetEpisode}",
                 Ignored => "saved match would ignore this episode",
                 Unresolved { Reason: var reason } => $"saved match would not sync this episode: {reason}",

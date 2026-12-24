@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Execution;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Operations;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -57,7 +58,7 @@ public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, Trig
             }
             return started;
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogWarning("Could not read the tracker retries that are due: {ErrorMessage}", error.Message);
+            logger.LogWarning("Could not read or save the waiting retries: {ErrorMessage}", error.Message);
             return 0;
         } finally {
             _gate.Exit();
@@ -75,18 +76,23 @@ public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, Trig
             if (check is not RetryRun.Ready ready)
                 return check;
             RetryRun run = Start(ready.Row);
-            if (run is RetryRun.Started)
-                logger.LogInformation("({Provider}) Retry for {ItemName} was started early by the user", ready.Row.Provider,
-                    libraryManager.GetItemById(ready.Row.SourceItem)?.Name);
+            if (run is RetryRun.Started started)
+                LogStartedByUser(ready.Row, started.OperationId);
             return run;
         }
+    }
+
+    private void LogStartedByUser(RetryRow row, Guid operationId) {
+        using IDisposable? label = logger.Label("Sync", operationId);
+        string subject = libraryManager.GetItemById(row.SourceItem) is { } item ? OperationSources.Quoted(item) : "an update";
+        logger.LogInformation("({Provider}) Trying {Subject} again now: started by the user", row.Provider, subject);
     }
 
     private RetryRun Start(RetryRow row) {
         BaseItem? item = libraryManager.GetItemById(row.SourceItem);
         if (item == null || SyncHelper.MediaShouldBeIgnored(item)) {
             retries.Remove(row.Id);
-            logger.LogDebug("({Provider}) Dropped a retry, because its item is gone or ignored", row.Provider);
+            logger.LogDebug("({Provider}) Dropped an update: episode is gone or ignored", row.Provider);
             return new RetryRun.Refused(RetryRun.Gone);
         }
         Guid operationId = Guid.NewGuid();
@@ -98,10 +104,9 @@ public sealed class RetryWorker(RetryQueue retries, OperationRunner runner, Trig
         var handle = runner.Enqueue(row.UserId, OperationKind.Retry, OperationSources.Describe(item),
             operation => replay.Run(item, row.UserId, row.Trigger, row.Provider, operation, earlier), operationId, retry: subject);
         if (handle == null) {
-            logger.LogWarning("({Provider}) Retry for {ItemName} was not started because AniDoki storage is unavailable", row.Provider, item.Name);
+            logger.LogWarning("({Provider}) Could not try {Subject} again: AniDoki database unavailable", row.Provider, OperationSources.Quoted(item));
             return new RetryRun.Unavailable();
         }
-        logger.LogDebug("({Provider}) Retrying {ItemName}, attempt {Attempt}", row.Provider, item.Name, row.Attempt);
         return new RetryRun.Started(operationId);
     }
 }

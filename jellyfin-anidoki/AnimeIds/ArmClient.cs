@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -40,15 +41,13 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
             if (Uri.TryCreate(customArmServerBaseUrl, UriKind.Absolute, out Uri? baseUri) && (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps)) {
                 baseUrl = baseUri.AbsoluteUri.TrimEnd('/');
             } else {
-                logger.LogWarning("The ARM server URL {Url} is not a valid http or https address; using the public server", customArmServerBaseUrl);
+                logger.LogWarning("The ARM server address \"{Url}\" is not valid, using the public server", customArmServerBaseUrl);
             }
         }
 
         var key = (baseUrl, source, metadataId);
-        if (_cache.TryGetValue(key, out var cached) && _clock.GetUtcNow() < cached.Expires) {
-            logger.LogDebug("ARM IDs for {Source} ID {MetadataId} came from the cache", source, metadataId);
+        if (_cache.TryGetValue(key, out var cached) && _clock.GetUtcNow() < cached.Expires)
             return Copy(cached.Ids);
-        }
 
         if (cachedOnly)
             return null;
@@ -59,7 +58,7 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
         try {
             response = await httpClient.GetAsync($"{baseUrl}/api/v2/ids?source={source.ToString().ToLower()}&id={metadataId}");
         } catch (Exception e) {
-            logger.LogWarning("The ARM lookup of {Source} ID {MetadataId} failed before a response arrived: {ErrorMessage}", source, metadataId, e.Message);
+            logger.LogWarning("Could not reach ARM for {Source} {MetadataId}: {ErrorMessage}", NameOf(source), metadataId, e.Message);
             return null;
         }
         string streamText;
@@ -68,15 +67,12 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
             streamText = await streamReader.ReadToEndAsync();
         }
 
-        // A payload that deserialises is not necessarily a usable result. ARM
-        // returns literal `null` for an unknown ID and a partially-populated
-        // object when the offline database has the entry but not yet the
-        // cross-references. Those are very different situations, so the raw
-        // response is logged and each case is reported separately below.
-        if (logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("ARM answered {StatusCode} for {Source} ID {MetadataId} in {ElapsedMs} ms: {ResponseBody}", (int)response.StatusCode, source, metadataId, LogText.ElapsedMs(started), LogText.Truncate(streamText));
+        long elapsedMs = LogText.ElapsedMs(started);
+        // A payload that deserialises is not necessarily a usable result. ARM returns literal `null` for an unknown ID and
+        // a partially-populated object when the offline database has the entry but not yet the cross-references. Those are
+        // very different situations, so each is reported separately below.
         if (!response.IsSuccessStatusCode) {
-            logger.LogWarning("The ARM server returned {StatusCode} for {Source} ID {MetadataId}; treating it as no result", (int)response.StatusCode, source, metadataId);
+            logger.LogWarning("Could not look up {Source} {MetadataId}: ARM answered {StatusCode}", NameOf(source), metadataId, (int)response.StatusCode);
             return null;
         }
 
@@ -84,14 +80,16 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
         try {
             deserializedResponse = JsonSerializer.Deserialize<OfflineDatabaseResponse>(streamText);
         } catch (JsonException e) {
-            logger.LogWarning("The ARM answer for {Source} ID {MetadataId} could not be read: {ErrorMessage}", source, metadataId, e.Message);
+            logger.LogWarning("Could not read ARM's answer for {Source} {MetadataId}: {ErrorMessage}", NameOf(source), metadataId, e.Message);
             return null;
         }
 
-        if (deserializedResponse == null)
+        if (deserializedResponse == null) {
+            logger.LogDebug("ARM does not know {Source} {MetadataId}", NameOf(source), metadataId);
             return null;
+        }
 
-        logger.LogDebug("ARM IDs for {Source} ID {MetadataId}: AniDB {AniDbId}, AniList {AniListId}, MyAnimeList {MalId}, Kitsu {KitsuId}", source, metadataId, Fmt(deserializedResponse.AniDb), Fmt(deserializedResponse.Anilist), Fmt(deserializedResponse.MyAnimeList), Fmt(deserializedResponse.Kitsu));
+        logger.LogDebug("Looked up {Source} {MetadataId} in {ElapsedMs} ms: {FoundIds}", NameOf(source), metadataId, elapsedMs, Found(deserializedResponse, source));
 
         Store(key, deserializedResponse);
         return deserializedResponse;
@@ -114,7 +112,18 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
     private static OfflineDatabaseResponse Copy(OfflineDatabaseResponse ids) =>
         new() { Anilist = ids.Anilist, AniDb = ids.AniDb, MyAnimeList = ids.MyAnimeList, Kitsu = ids.Kitsu };
 
-    private static string Fmt(int? value) => value?.ToString() ?? "<none>";
+    private static string Found(OfflineDatabaseResponse ids, Source asked) {
+        string[] found = new[] { (Source.Anidb, ids.AniDb), (Source.Anilist, ids.Anilist), (Source.Myanimelist, ids.MyAnimeList), (Source.Kitsu, ids.Kitsu) }
+            .Where(id => id.Item1 != asked && id.Item2 is > 0).Select(id => $"{NameOf(id.Item1)} {id.Item2}").ToArray();
+        return found.Length == 0 ? "no other IDs" : string.Join(", ", found);
+    }
+
+    private static string NameOf(Source source) => source switch {
+        Source.Anidb => "AniDB",
+        Source.Anilist => "AniList",
+        Source.Myanimelist => "MyAnimeList",
+        _ => "Kitsu"
+    };
 
     public class OfflineDatabaseResponse {
         [JsonPropertyName("anilist")] public int? Anilist { get; set; }

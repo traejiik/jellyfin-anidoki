@@ -39,7 +39,7 @@ public sealed class ManualMarkRequestFilter(AuthenticatedSessionResolver resolve
             resolved = await resolver.Resolve(context.HttpContext);
             if (resolved.Identity == null)
                 apiKey = (await authorization.GetAuthorizationInfo(context.HttpContext.Request))?.IsApiKey == true;
-        } catch (Exception) { resolved = new(null, 403); logger.LogWarning("Manual request identity unavailable; tracker update withheld"); }
+        } catch (Exception) { resolved = new(null, 403); logger.LogWarning("Did not update trackers: could not tell who marked the episode"); }
         var identity = resolved.Identity;
         var action = context.ActionDescriptor as ControllerActionDescriptor;
         var known = IsPlayedAction(action?.ControllerTypeInfo.FullName, action?.MethodInfo.Name ?? "", context.HttpContext.Request.Method);
@@ -56,7 +56,7 @@ public sealed class ManualMarkRequestFilter(AuthenticatedSessionResolver resolve
             // A capture failure must not prevent Jellyfin's own action or permit fallback.
             withhold = true;
             item = null;
-            logger.LogWarning("Manual request metadata unavailable; tracker update withheld");
+            logger.LogWarning("Did not update trackers: marked episode could not be read");
         }
         var capture = new ManualMarkRequestContext(identity?.UserId ?? Guid.Empty, identity?.AuthenticationKey ?? "", itemId,
             withhold, alreadyPlayed, known && targetUser == identity?.UserId && item is Episode);
@@ -79,10 +79,10 @@ public sealed class ManualMarkRequestFilter(AuthenticatedSessionResolver resolve
                     [.. trackers.Links(identity.UserId).Keys.Order().Select(provider => provider.ToString())]);
                 if (capture.ShouldPrompt) {
                     if (store.CreateOrGet(request) == null)
-                        logger.LogWarning("Manual confirmation capacity reached; tracker update withheld");
+                        logger.LogWarning("Did not update trackers: too many marks are waiting for an answer");
                 } else if (!alreadyPlayed && item is not Episode || targetUser != identity.UserId)
                     store.RecordSuppressed(request, "This mark changes Jellyfin only. Use manual sync for bulk marks, movies or another user's trackers.");
-            } catch (Exception) { logger.LogWarning("Manual confirmation capture failed; no automatic tracker fallback was scheduled"); }
+            } catch (Exception) { logger.LogWarning("Did not update trackers: could not ask for confirmation"); }
         } finally { context.HttpContext.Items.Remove(ManualMarkRequestContext.ItemKey); }
     }
 }

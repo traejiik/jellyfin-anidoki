@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using jellyfin_anidoki.Logging;
 using Jellyfin.Database.Implementations.Entities;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
@@ -18,17 +19,14 @@ namespace jellyfin_anidoki;
 internal sealed class PlayedMarker(IUserDataManager userDataManager, ILogger logger) {
     /// <summary>Marks the episodes played on <paramref name="playedDate"/>, then the season unless <paramref name="marksSeason"/> is false.</summary>
     public void Mark(User user, Season season, IReadOnlyList<Episode> episodes, DateTime playedDate, bool marksSeason) {
-        foreach (Episode episode in episodes) {
-            logger.LogDebug("Marking {SeriesName} season {SeasonNumber} episode {EpisodeNumber} as played for user {UserId}", episode.Series.Name, episode.Season.IndexNumber, episode.IndexNumber, user.Id);
+        foreach (Episode episode in episodes)
             MarkItem(user, episode, playedDate);
-        }
 
         if (!marksSeason) {
-            logger.LogDebug("Not marking {ItemName} itself as played; one or more of its episodes carry the ignore tag", season.Name);
+            logger.LogDebug("Did not mark \"{SeriesName}\" season {SeasonNumber} itself as played: some of its episodes have the ignore tag", season.SeriesName, season.IndexNumber);
         } else {
             // this could fail because show has ovas, hard to detect. todo warn users
             MarkItem(user, season, playedDate);
-            logger.LogDebug("Marked {ItemName} itself as played", season.Name);
         }
     }
 

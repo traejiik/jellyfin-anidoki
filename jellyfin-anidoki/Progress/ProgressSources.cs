@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -9,17 +8,16 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.AnimeIds;
-using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Resolution;
 using jellyfin_anidoki.Trackers;
 using MediaBrowser.Controller.Entities.TV;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace jellyfin_anidoki.Progress;
 
 public sealed class ProgressSources(IMatchLibrary library, ISeriesItems items, ISeasonWatchState watchState,
-    MatchStore matches, ArmClient arm, AnimeListSource animeList, TimeProvider clock, ILogger<ProgressSources> logger) {
+    MatchStore matches, ArmClient arm, AnimeListSource animeList, TimeProvider clock) {
     /// <summary>How long a source ARM could not place is left alone before it is asked again.</summary>
     internal static readonly TimeSpan MissFor = TimeSpan.FromHours(1);
 
@@ -78,7 +76,6 @@ public sealed class ProgressSources(IMatchLibrary library, ISeriesItems items, I
         if (unknown.Count == 0)
             return;
 
-        long started = Stopwatch.GetTimestamp();
         var lookUp = LocalTargets(cachedOnly: false);
         await Parallel.ForEachAsync(unknown, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
             async (source, token) => {
@@ -88,8 +85,6 @@ public sealed class ProgressSources(IMatchLibrary library, ISeriesItems items, I
                 else
                     _misses.TryRemove(key, out _);
             });
-        logger.LogDebug("({Provider}) Looked up {Count} titles the ID cache did not have in {ElapsedMs} ms", provider, unknown.Count,
-            LogText.ElapsedMs(started));
     }
 
     internal async Task<EntryRef?> Known(LibrarySource source, ApiName provider, bool cachedOnly) =>
@@ -114,7 +109,8 @@ public sealed class ProgressSources(IMatchLibrary library, ISeriesItems items, I
         if (direct is { } directId)
             return (new EntryRef(provider, directId, null), last.Kind == MediaKind.Movie ? SyncSource.MovieProgress : last.EpisodeNumber);
 
-        SourceIds resolved = await new SourceIdResolver(arm, animeList, logger).Resolve(last, cachedOnly, localList);
+        // Asked for every episode of every title, so it stays silent: Your anime logs one summary, and the titles it could not match.
+        SourceIds resolved = await new SourceIdResolver(arm, animeList, NullLogger.Instance).Resolve(last, cachedOnly, localList);
         int? id = provider switch {
             ApiName.AniList => resolved.Ids.Anilist ?? last.FallbackAniListId,
             ApiName.Mal => resolved.Ids.MyAnimeList,

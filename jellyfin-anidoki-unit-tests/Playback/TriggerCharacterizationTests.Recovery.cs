@@ -27,12 +27,12 @@ public partial class TriggerCharacterizationTests {
         Refuse(_directory, table);
         var player = new Player(this, user, item, "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:19:00", 1140);
         Assert.That(Operations(user), Is.Zero);
-        Assert.That(Lines(LogLevel.Warning, "Playback update for"), Is.EqualTo(1));
+        Assert.That(Lines(LogLevel.Warning, "Could not save that "), Is.EqualTo(1));
         return (user, item, player);
     }
 
     private async Task Settled() {
-        await WaitUntil(() => Lines(LogLevel.Information, "Recorded the watch of") > 0);
+        await WaitUntil(() => Lines(LogLevel.Information, "Saved that ") > 0);
         await _runner.Drain();
     }
 
@@ -104,8 +104,8 @@ public partial class TriggerCharacterizationTests {
             player.Stop($"17 05:{minute}:00");
         await _host!.StopAsync(CancellationToken.None);
 
-        Assert.That(Lines(LogLevel.Warning, "Gave up starting the playback update"), Is.GreaterThan(0));
-        Assert.That(Lines(LogLevel.Debug, "Could not start the playback update for"), Is.GreaterThanOrEqualTo(PlaybackListener.MaxRefusals - 2));
+        Assert.That(Lines(LogLevel.Warning, "Gave up saving that "), Is.GreaterThan(0));
+        Assert.That(Lines(LogLevel.Debug, "Could not save that "), Is.GreaterThanOrEqualTo(PlaybackListener.MaxRefusals - 2));
         Assert.That(Operations(user), Is.Zero);
     }
 

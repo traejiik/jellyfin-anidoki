@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Trackers;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Library;
@@ -18,6 +19,7 @@ namespace jellyfin_anidoki.Matching;
 [Route("AniDoki/matches")]
 [Authorize(Policy = Policies.RequiresElevation)]
 [MatchErrors]
+[LogLabel("Matches")]
 public sealed class MatchesController(MatchService matches, IUserManager users) : ControllerBase {
     [HttpGet("sources")]
     public IActionResult Sources([FromQuery] string? search, [FromQuery] string? filter, [FromQuery] int page = 1, [FromQuery] string? kind = null) =>
@@ -92,6 +94,7 @@ public sealed class MatchesController(MatchService matches, IUserManager users) 
 [Route("AniDoki/user/matches")]
 [Authorize]
 [MatchErrors]
+[LogLabel("Matches")]
 public sealed class UserMatchesController(MatchService matches, IUserManager users) : ControllerBase {
     [HttpGet("sources")]
     public IActionResult Sources([FromQuery] string? search, [FromQuery] string? filter, [FromQuery] int page = 1, [FromQuery] string? kind = null) =>

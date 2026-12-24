@@ -241,7 +241,7 @@ public class WatchCheckpointStoreTests {
         await writer.Flush();
 
         Assert.That(_store.Load(_user, _item).Select(row => (row.Id, row.PositionTicks)), Is.EqualTo(new[] { (second.Id, 900L), (first.Id, 481L) }));
-        Assert.That(_logs.At(LogLevel.Debug), Has.Some.StartsWith("Could not store"));
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.StartsWith("Could not save unfinished episodes: "));
     }
 
     [Test]
@@ -273,6 +273,6 @@ public class WatchCheckpointStoreTests {
         writer.Add([.. Enumerable.Range(0, WatchCheckpointStore.MaxPartialPerUser + 2).Select(number => new CheckpointChange.Save(Row(item: Guid.NewGuid(), minutes: number)))]);
         await writer.Flush();
 
-        Assert.That(_logs.At(LogLevel.Debug).Single(), Does.StartWith("Forgot 2 unfinished watches"));
+        Assert.That(_logs.At(LogLevel.Debug).Single(), Does.StartWith("Forgot the 2 oldest unfinished episodes: more than "));
     }
 }

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
@@ -55,6 +57,8 @@ public sealed class LibraryProgress(ProgressSources sources, IMatchTrackers trac
     TimeProvider clock, ILogger<LibraryProgress> logger) {
     internal async Task<LibraryProgressView?> Read(Guid userId, ApiName? requested, bool refresh, bool applySaved, CancellationToken cancellationToken,
         bool afterChange = false) {
+        using IDisposable? label = logger.Label("Your anime");
+        long started = Stopwatch.GetTimestamp();
         var links = trackers.Links(userId);
         // The user's default comes first, so with nothing asked for the list opens on it.
         var providers = TrackerOrder.Sort(links.Keys, trackers.Order(userId)).Select(provider => new LibraryProvider(provider, Supports(provider))).ToList();
@@ -68,7 +72,7 @@ public sealed class LibraryProgress(ProgressSources sources, IMatchTrackers trac
         try {
             entries = await lists.Read(userId, provider, generation, tracker, refresh, cancellationToken, afterChange);
         } catch (Exception error) when (ProgressSources.IsUpstreamFailure(error, cancellationToken)) {
-            logger.LogDebug("({Provider}) Could not read the library list: {ErrorMessage}", provider, error.Message);
+            logger.LogDebug("({Provider}) Could not read the list: {ErrorMessage}", provider, error.Message);
             return null;
         }
         if (entries == null || !trackers.Links(userId).TryGetValue(provider, out var currentGeneration) || currentGeneration != generation)
@@ -113,6 +117,8 @@ public sealed class LibraryProgress(ProgressSources sources, IMatchTrackers trac
             }
             var episodeNumbers = target == null ? source.Episodes : mappedEpisodes.Select(episode => episode.Source).ToList();
             var entry = target == null ? null : byId[target.Id].FirstOrDefault();
+            if (target == null)
+                logger.LogDebug("No match for \"{ItemName}\" on {Provider}", item.Name, provider);
             LibraryMatchState state = target == null ? LibraryMatchState.Unresolved
                 : entry == null ? LibraryMatchState.NotOnList : LibraryMatchState.OnList;
             int? unlogged = entry == null ? null : item.IsMovie ? Math.Clamp(1 - entry.List.Progress, 0, 1)
@@ -123,6 +129,9 @@ public sealed class LibraryProgress(ProgressSources sources, IMatchTrackers trac
                 item.IsMovie ? 1 : entry?.TotalEpisodes, entry?.IsAiring, entry?.NextAiringAtUtc > now ? entry.NextAiringAtUtc : null));
         }
 
+        int unmatched = rows.Count(row => row.MatchState == LibraryMatchState.Unresolved);
+        logger.LogDebug("Checked {Count} {Noun} against {Provider} in {Duration}: {Matched} matched, {Unmatched} not", rows.Count, LogText.Plural(rows.Count, "title"),
+            provider, LogText.Since(started), rows.Count - unmatched, unmatched);
         var statusCounts = rows.Where(row => row.Status != null).ToLookup(row => row.Status);
         return new LibraryProgressView(providers, provider, rows.OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.ItemId).ToList(),
             Enum.GetValues<TrackerStatus>().Select(status => new LibraryStatusCount(status, statusCounts[status].Count())).ToList(),

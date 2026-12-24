@@ -171,12 +171,12 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
         try {
             current = await tracker.ReadEntry(edit.Entry, operation.CancellationToken);
             if (current == null) {
-                logger.LogInformation("({Provider}) Could not find {Title} to edit", tracker.Name, edit.Title);
+                logger.LogInformation("({Provider}) Could not find \"{Title}\" to edit", tracker.Name, edit.Title);
                 operation.Record(Outcome(tracker, targetId, edit.Title, OutcomeKind.Unresolved, "resolve", null), Detail(change, null));
                 return;
             }
             if (!Matches(current, wanted.Shown, tracker.Capabilities)) {
-                logger.LogInformation("({Provider}) Skipped the edit to {Title} because it changed on the tracker", tracker.Name, edit.Title);
+                logger.LogInformation("({Provider}) Did not edit \"{Title}\": changed on {Tracker} since the popup opened", tracker.Name, edit.Title, tracker.Name);
                 operation.Record(Outcome(tracker, targetId, edit.Title, OutcomeKind.Skipped, StaleStep, null), Detail(change, current));
                 return;
             }
@@ -196,17 +196,34 @@ public sealed class EntryEditor(ISeriesItems items, SeriesProgressReader reader,
             WriteReceipt? receipt = await tracker.Apply(current, change, operation.CancellationToken);
             if (receipt is not { Complete: true }
                 || (wanted.Rewatch != null || wanted.RewatchCount != null) && !await RewatchConfirmed(tracker, current, wanted, receipt, operation.CancellationToken)) {
-                logger.LogWarning("({Provider}) Could not confirm the edit to {Title}", tracker.Name, edit.Title);
+                logger.LogWarning("({Provider}) Sent the edit to \"{Title}\", but {Tracker} did not confirm it", tracker.Name, edit.Title, tracker.Name);
                 operation.Record(Outcome(tracker, targetId, edit.Title, OutcomeKind.Unconfirmed, "edit", receipt), Detail(change, current));
                 return;
             }
-            logger.LogInformation("({Provider}) Saved the edit to {Title}", tracker.Name, edit.Title);
+            logger.LogInformation("({Provider}) Edited \"{Title}\": {Change}", tracker.Name, edit.Title, Changed(current.List, change));
             operation.Record(Outcome(tracker, targetId, edit.Title, OutcomeKind.Confirmed, "edit", receipt), Detail(change, current));
         } catch (TrackerFailureException e) {
             var (kind, step) = Executor.FailureKindOutcome(e.Kind);
-            logger.LogWarning("({Provider}) Could not save the edit to {Title}: {ErrorMessage}", tracker.Name, edit.Title, e.Message);
+            logger.LogWarning("({Provider}) Could not edit \"{Title}\": {Reason}", tracker.Name, edit.Title, OutcomeLog.Failed(step, tracker.Name.ToString()));
             operation.Record(Outcome(tracker, targetId, edit.Title, kind, step, null), Detail(change, current));
         }
+    }
+
+    /// <summary>What an edit changed, for the log: "episode 4 → 3, watching → completed, score".</summary>
+    private static string Changed(ListState? before, EntryChange change) {
+        var parts = new List<string>();
+        if ((before?.Progress ?? 0) != change.Progress)
+            parts.Add($"episode {before?.Progress ?? 0} → {change.Progress}");
+        if (before?.Status != change.Status)
+            parts.Add($"{(before == null ? "not on the list" : OutcomeLog.Words(before.Status))} → {OutcomeLog.Words(change.Status)}");
+        bool goesOn = change.Rewatch == RewatchTransition.None || change.Rewatch == RewatchTransition.Continue && before?.Rewatching == true;
+        if (!goesOn || change.RewatchCount != null && change.RewatchCount != before?.RewatchCount)
+            parts.Add("rewatch");
+        if (change.Score != null || change.ClearScore)
+            parts.Add("score");
+        if (change.DateEdit != null)
+            parts.Add("dates");
+        return parts.Count == 0 ? "nothing changed" : string.Join(", ", parts);
     }
 
     private static async Task<bool> RewatchConfirmed(ITrackerProvider tracker, EntryState before, EntryEditContract edit,

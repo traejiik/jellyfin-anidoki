@@ -132,7 +132,7 @@ public partial class TriggerCharacterizationTests {
     }
 
     /// <summary>
-    /// Captures the playback lines only: the pipeline's Debug diagnostics read Series.Children, which the mocked library cannot build.
+    /// Captures the playback lines only, so a count of them leaves out the pipeline's.
     /// </summary>
     private sealed class PlaybackLogs(CapturedLogs logs) : ILoggerFactory {
         public ILogger CreateLogger(string categoryName) =>

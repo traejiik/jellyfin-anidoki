@@ -91,7 +91,7 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
         try {
             resolved = await Resolve(source, userId, tracker, applySavedMatches, cancellationToken);
         } catch (TrackerFailureException e) {
-            logger.LogWarning("({Provider}) Could not read {SeriesName} for the progress view: {ErrorMessage}", tracker.Name, item.Name, e.Message);
+            logger.LogWarning("({Provider}) Could not read \"{SeriesName}\": {ErrorMessage}", tracker.Name, item.Name, e.Message);
             return new SeasonTrackerContract(tracker.Name, MatchOrigin.Automatic, null, e.Kind.ToString(), [], []);
         }
         return new SeasonTrackerContract(tracker.Name, resolved.Origin, resolved.Unresolved, null, Entries(resolved, watched), MatchRanges(resolved));

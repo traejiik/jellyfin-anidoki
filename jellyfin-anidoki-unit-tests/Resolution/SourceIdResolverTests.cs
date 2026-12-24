@@ -11,8 +11,9 @@ using jellyfin_anidoki.Resolution;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki_unit_tests.Characterization;
+using jellyfin_anidoki_unit_tests.Logging;
 using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using NUnit.Framework;
 
@@ -29,6 +30,7 @@ public class SourceIdResolverTests {
     private PluginConfiguration _configuration = null!;
     private AnimeListIndex _index = null!;
     private readonly List<Uri> _requests = new();
+    private CapturedLogs _logs = null!;
 
     private sealed class RecordingHandler(List<Uri> requests) : HttpMessageHandler {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
@@ -52,6 +54,7 @@ public class SourceIdResolverTests {
         _configuration = new PluginConfiguration { animeListSaveLocation = _directory };
         _index = new AnimeListIndex(() => file);
         _requests.Clear();
+        _logs = new CapturedLogs();
     }
 
     [TearDown]
@@ -63,7 +66,7 @@ public class SourceIdResolverTests {
         var http = new Mock<IHttpClientFactory>();
         http.Setup(factory => factory.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new RecordingHandler(_requests)));
         var resolver = new SourceIdResolver(IdServices.Arm(http.Object, _configuration), IdServices.AnimeList(http.Object, configuration: _configuration),
-            NullLogger.Instance);
+            _logs.CreateLogger("test"));
         var movie = new LibraryFixture().Movie("Fixture Movie", providerIds);
         return await resolver.Resolve(SyncSource.From(movie)! with { IdsOnly = idsOnly });
     }
@@ -75,6 +78,35 @@ public class SourceIdResolverTests {
         Assert.That((ids.Ids.Anilist, ids.Ids.MyAnimeList, ids.Ids.Kitsu, ids.Ids.AniDb), Is.EqualTo(((int?)21, (int?)20, (int?)11, (int?)AniDbId)));
         Assert.That(_requests, Has.Count.EqualTo(1));
         Assert.That(_requests[0].Query, Does.Contain("source=anidb").And.Contain($"id={AniDbId}"));
+    }
+
+    private async Task<string[]> LinesFor(MediaBrowser.Controller.Entities.Video item) {
+        var http = new Mock<IHttpClientFactory>();
+        http.Setup(factory => factory.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new RecordingHandler(_requests)));
+        await new SourceIdResolver(IdServices.Arm(http.Object, _configuration), IdServices.AnimeList(http.Object, configuration: _configuration),
+            _logs.CreateLogger("test")).Resolve(SyncSource.From(item)!);
+        return _logs.At(LogLevel.Debug);
+    }
+
+    [Test]
+    public async Task AMatchIsOneLineSayingWhichEpisodeItIsThere() {
+        File.WriteAllText(Path.Combine(_directory, "anime-list-full.xml"), """
+            <anime-list>
+              <anime anidbid="200" tvdbid="5" defaulttvdbseason="1" episodeoffset="24" />
+            </anime-list>
+            """);
+
+        string[] lines = await LinesFor(new LibraryFixture().Episode("Aoashi", 1, 26, new Dictionary<string, string> { ["Tvdb"] = "5" }));
+
+        Assert.That(lines, Is.EqualTo(new[] { "Matched \"Aoashi\" season 1 episode 26 to AniDB 200 episode 2" }));
+    }
+
+    [Test]
+    public async Task ATitleNoDatabaseKnowsLogsTheIdsJellyfinHolds() {
+        string[] lines = await LinesFor(new LibraryFixture().Episode("Aoashi", 1, 26,
+            new Dictionary<string, string> { ["Tmdb"] = "126437", ["Shoko"] = "C87Iz86v0Sg2", ["Shoko Series"] = "64" }));
+
+        Assert.That(lines, Is.EqualTo(new[] { "\"Aoashi\" has IDs TMDB 126437, Shoko 64, and its season 1 has no IDs" }));
     }
 
     [Test]

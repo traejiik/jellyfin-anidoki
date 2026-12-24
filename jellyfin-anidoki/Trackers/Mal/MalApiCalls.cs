@@ -92,13 +92,12 @@ public class MalApiCalls {
         }
 
         string builtUrl = url.Build();
-        _logger.LogDebug("({Provider}) Searching for anime (GET {Url})", ApiName.Mal, builtUrl);
         var apiCall = await _authApiCall.AuthenticatedApiCall(ApiName.Mal, AuthApiCall.CallType.GET, builtUrl);
         if (apiCall != null) {
             StreamReader streamReader = new StreamReader(await apiCall.Content.ReadAsStreamAsync());
             var animeList = JsonSerializer.Deserialize<SearchAnimeResponse>(await streamReader.ReadToEndAsync());
 
-            _logger.LogDebug("({Provider}) Search finished", ApiName.Mal);
+            _logger.LogDebug("({Provider}) Searched for \"{Title}\"", ApiName.Mal, query);
             return animeList!.Data!.Select(list => list.Anime!).ToList();
         } else {
             return null;
@@ -119,7 +118,6 @@ public class MalApiCalls {
         }
 
         string builtUrl = url.Build();
-        _logger.LogDebug("({Provider}) Reading anime {AnimeId} (GET {Url})", ApiName.Mal, animeId, builtUrl);
         try {
             var apiCall = await _authApiCall.AuthenticatedApiCall(ApiName.Mal, AuthApiCall.CallType.GET, builtUrl);
             if (apiCall != null) {
@@ -174,7 +172,6 @@ public class MalApiCalls {
             if (wholeList && (!Uri.TryCreate(builtUrl, UriKind.Absolute, out var pageUri)
                 || pageUri.GetLeftPart(UriPartial.Path) != endpoint.GetLeftPart(UriPartial.Path) || !visited.Add(builtUrl)))
                 return null;
-            _logger.LogDebug("({Provider}) Reading the user's anime list (GET {Url})", ApiName.Mal, builtUrl);
             var apiCall = await _authApiCall.AuthenticatedApiCall(ApiName.Mal, AuthApiCall.CallType.GET, builtUrl);
             if (apiCall != null) {
                 StreamReader streamReader = new StreamReader(await apiCall.Content.ReadAsStreamAsync());
@@ -197,7 +194,6 @@ public class MalApiCalls {
 
                     if (userAnimeListPage.Paging?.Next != null) {
                         builtUrl = userAnimeListPage.Paging.Next;
-                        _logger.LogDebug("({Provider}) More list pages to read; waiting 2 seconds", ApiName.Mal);
                         await _delayer.Delay(TimeSpan.FromSeconds(2));
                     } else {
                         builtUrl = null;
@@ -210,7 +206,7 @@ public class MalApiCalls {
             }
         }
 
-        _logger.LogDebug("({Provider}) Read {Count} anime list entries in {ElapsedMs} ms", ApiName.Mal, entries.Count, LogText.ElapsedMs(started));
+        _logger.LogDebug("({Provider}) Read {Count} list {Noun} in {Duration}", ApiName.Mal, entries.Count, entries.Count == 1 ? "entry" : "entries", LogText.Since(started));
         return entries.ToList();
     }
 
@@ -271,7 +267,6 @@ public class MalApiCalls {
                 StreamReader streamReader = new StreamReader(await apiCall!.Content.ReadAsStreamAsync());
                 var options = new JsonSerializerOptions();
                 options.Converters.Add(new JsonStringEnumConverter());
-                _logger.LogDebug("({Provider}) Reading the update response for anime {AnimeId} (PUT {Url})", ApiName.Mal, animeId, builtUrl);
                 var responseBody = await streamReader.ReadToEndAsync();
                 updateResponse = JsonSerializer.Deserialize<UpdateAnimeStatusResponse>(responseBody, options);
                 if (updateResponse != null) {
@@ -287,7 +282,7 @@ public class MalApiCalls {
                     if (score != null && MutationAcknowledgement.Number(root, "score", out var returnedScore) && returnedScore is >= 0 and <= 10)
                         updateResponse.AcknowledgedScoreRaw = returnedScore * 10;
                 }
-                _logger.LogDebug("({Provider}) The update of anime {AnimeId} was acknowledged", ApiName.Mal, animeId);
+                _logger.LogDebug("({Provider}) Sent the update for anime {AnimeId}", ApiName.Mal, animeId);
             } else {
                 updateResponse = null;
             }

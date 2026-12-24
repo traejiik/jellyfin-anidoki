@@ -100,7 +100,7 @@ public class SimklApiCalls {
                 StreamReader streamReader = new StreamReader(await pageApiCall.Content.ReadAsStreamAsync());
                 nextPageResult = JsonSerializer.Deserialize<List<SimklMedia>>(await streamReader.ReadToEndAsync());
             } catch (Exception e) {
-                _logger.LogWarning("({Provider}) Could not read the next page of search results: {ErrorMessage}", ApiName.Simkl, e.Message);
+                _logger.LogWarning("({Provider}) Could not read the rest of the search results: {ErrorMessage}", ApiName.Simkl, e.Message);
                 break;
             }
 
@@ -189,7 +189,7 @@ public class SimklApiCalls {
                 }
             }
         } catch (Exception e) {
-            _logger.LogError(e, "({Provider}) Could not read the anime found by ID for {Title}", ApiName.Simkl, title);
+            _logger.LogError(e, "({Provider}) Could not read the anime found for \"{Title}\"", ApiName.Simkl, title);
             return null;
         }
 
@@ -217,7 +217,7 @@ public class SimklApiCalls {
             // Simkl answers an empty list with null or {}: that is a list without the title, not a failed read.
             return deserialized?.Entry ?? [];
         } catch (Exception e) {
-            _logger.LogError(e, "({Provider}) Could not read the user's anime list", ApiName.Simkl);
+            _logger.LogError(e, "({Provider}) Could not read the anime list", ApiName.Simkl);
             return null;
         }
     }
@@ -362,9 +362,9 @@ public class SimklApiCalls {
         if (response is { IsSuccessStatusCode: true })
             return true;
         if (response == null)
-            _logger.LogWarning("({Provider}) Could not save the rating for anime {AnimeId}", ApiName.Simkl, animeId);
+            _logger.LogWarning("({Provider}) Could not save the rating of anime {AnimeId}", ApiName.Simkl, animeId);
         else
-            _logger.LogWarning("({Provider}) Could not save the rating for anime {AnimeId}: {StatusCode}", ApiName.Simkl, animeId, (int)response.StatusCode);
+            _logger.LogWarning("({Provider}) Could not save the rating of anime {AnimeId}: Simkl answered {StatusCode}", ApiName.Simkl, animeId, (int)response.StatusCode);
         return false;
     }
 }

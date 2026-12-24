@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using jellyfin_anidoki.Auth;
 using jellyfin_anidoki.Common;
 using jellyfin_anidoki.Execution;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Operations;
@@ -76,7 +77,7 @@ public sealed class PreviewApply(
             operation.ReportProgress(i + 1, selected.Count);
         }
         operation.Message = Summary(results);
-        _logger.LogInformation("Applied {Count} selected preview rows for user {UserId}", selected.Count, userId);
+        _logger.LogInformation("Applied {Count} {Noun} from the preview", selected.Count, LogText.Plural(selected.Count, "change"));
     }
 
     private async Task ApplyRow(OperationContext operation, PreviewRow row, UserConfig? user, bool applySavedMatches,
@@ -153,9 +154,11 @@ public sealed class PreviewApply(
 
     /// <summary>Records a selected row as not applied, with the step and the note that say why.</summary>
     internal static void Refuse(OperationContext operation, PreviewRow row, string step, string? note, ILogger logger) {
-        logger.LogInformation("({Provider}) {Title}: {Kind} ({Step})", row.Provider, row.TargetTitle, OutcomeKind.Skipped, step);
-        operation.Record(new ProviderWriteOutcome(row.Provider, row.TargetId, row.TargetTitle, OutcomeKind.Skipped, null, null,
-            !ProviderCapabilities.For(row.Provider).TracksProgress, step, false), Detail(row, note));
+        var outcome = new ProviderWriteOutcome(row.Provider, row.TargetId, row.TargetTitle, OutcomeKind.Skipped, null, null,
+            !ProviderCapabilities.For(row.Provider).TracksProgress, step, false);
+        OutcomeDetail detail = Detail(row, note);
+        OutcomeLog.Write(logger, outcome, detail);
+        operation.Record(outcome, detail);
     }
 
     internal static OutcomeDetail Detail(PreviewRow row, string? note) =>

@@ -61,7 +61,7 @@ public sealed class OperationContext {
         try {
             _store.AddAction(OperationId, sequence, outcome, detail);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            _logger.LogWarning("Could not record an outcome for operation {OperationId}: {ErrorMessage}", OperationId, error.Message);
+            LogNotSaved(error);
         }
     }
 
@@ -87,7 +87,7 @@ public sealed class OperationContext {
         try {
             _store.NoteTracker(OperationId, provider, finished);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            _logger.LogWarning("({Provider}) Could not record the tracker's progress for operation {OperationId}: {ErrorMessage}", provider, OperationId, error.Message);
+            LogNotSaved(error);
         }
     }
 
@@ -95,7 +95,9 @@ public sealed class OperationContext {
         try {
             _store.SetProgress(OperationId, done, total);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            _logger.LogWarning("Could not record progress for operation {OperationId}: {ErrorMessage}", OperationId, error.Message);
+            LogNotSaved(error);
         }
     }
+
+    private void LogNotSaved(Exception error) => _logger.LogWarning("Could not save the result to Sync History: {ErrorMessage}", error.Message);
 }

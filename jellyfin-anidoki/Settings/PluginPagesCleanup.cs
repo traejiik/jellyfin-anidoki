@@ -15,7 +15,7 @@ internal static class PluginPagesCleanup {
         try {
             removeRuntime?.Invoke(ownerId);
         } catch (Exception error) {
-            logger.LogWarning(error, "Could not remove AniDoki's runtime page registration");
+            logger.LogWarning(error, "Could not remove AniDoki's old Plugin Pages entry");
         }
 
         try {
@@ -23,7 +23,7 @@ internal static class PluginPagesCleanup {
                 RemoveStored(path, ownerId, logger);
             }
         } catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) {
-            logger.LogWarning(error, "Could not remove AniDoki's stored page registration from {Path}", path);
+            logger.LogWarning(error, "Could not remove AniDoki's old Plugin Pages entry");
         }
     }
 
@@ -35,7 +35,7 @@ internal static class PluginPagesCleanup {
         if (!config.ContainsKey("pages"))
             return;
         if (config["pages"] is not JsonArray pages) {
-            logger.LogWarning("Plugin Pages configuration has an invalid pages collection at {Path}", path);
+            logger.LogWarning("The Plugin Pages settings file is damaged: \"{Path}\"", path);
             return;
         }
 

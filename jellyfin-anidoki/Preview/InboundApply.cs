@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Auth;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Notifications;
 using jellyfin_anidoki.Operations;
 using Jellyfin.Database.Implementations.Entities;
@@ -69,7 +70,7 @@ public sealed class InboundApply(
             operation.ReportProgress(i + 1, selected.Count);
         }
         operation.Message = PreviewApply.Summary(results, inbound: true);
-        _logger.LogInformation("({Provider}) Applied {Count} selected preview rows for user {UserId}", provider, selected.Count, userId);
+        _logger.LogInformation("({Provider}) Applied {Count} {Noun} from the preview", provider, selected.Count, LogText.Plural(selected.Count, "change"));
     }
 
     private void ApplyRow(OperationContext operation, PreviewRow row, User user, Dictionary<int, InboundEntry> entries) {
@@ -84,7 +85,7 @@ public sealed class InboundApply(
         }
 
         sync.Mark(user, season!, episodes, mark.PlayedDate, mark.MarksSeason);
-        _logger.LogInformation("({Provider}) {Title}: {Kind} ({Step})", row.Provider, row.SourceTitle, OutcomeKind.Confirmed, row.Reason);
+        _logger.LogInformation("({Provider}) Marked {Count} {Noun} of \"{Title}\" as played", row.Provider, episodes.Count, LogText.Plural(episodes.Count, "episode"), row.SourceTitle);
         operation.Record(new ProviderWriteOutcome(row.Provider, row.TargetId, row.TargetTitle, OutcomeKind.Confirmed, row.SourceEpisode, null,
             false, row.Reason, true), PreviewApply.Detail(row, null));
     }

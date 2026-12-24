@@ -64,7 +64,8 @@ public class AuthApiCall {
         UserConfig? user = UserConfig;
         UserApiAuth? auth = user?.UserApiAuth?.FirstOrDefault(item => item.Name == provider);
         if (user == null || auth == null) {
-            _logger.LogWarning("({Provider}) No linked account for user {UserId}; link the account on the AniDoki page", provider, user?.UserId);
+            using (_logger.Label("Sign-in"))
+                _logger.LogWarning("({Provider}) No linked account for user {UserId}; link it on the AniDoki page", provider, LogLabel.Short(user?.UserId ?? Guid.Empty));
             TrackerCallScope.Report(TrackerFailureKind.Unauthorized);
             return null;
         }
@@ -104,7 +105,7 @@ public class AuthApiCall {
                 }
             } catch (Exception e) {
                 // no response arrived, so the call can't be treated as a success; a write may still have landed
-                _logger.LogWarning("({Provider}) {CallType} {Url} failed before a response arrived: {ErrorMessage}", provider, callType, url, e.Message);
+                _logger.LogWarning("({Provider}) Could not reach {Tracker}: {ErrorMessage}", provider, provider, e.Message);
                 TrackerCallScope.Report(TrackerFailureKind.Transient, responseReceived: false);
                 return null;
             }
@@ -122,14 +123,14 @@ public class AuthApiCall {
                         try {
                             newAuth = await new ApiAuthentication(provider, _httpClientFactory, _serverApplicationHost, _httpContextAccessor, _loggerFactory, _memoryCache, _delayer).GetToken(user.UserId, refreshToken: auth.RefreshToken);
                         } catch (Exception e) {
-                            _logger.LogWarning("({Provider}) Could not refresh the sign-in of user {UserId}; link the account again on the AniDoki page: {ErrorMessage}", provider, user.UserId, e.Message);
+                            LogNotRenewed(provider, user.UserId, e.Message);
                             TrackerCallScope.Report(TrackerFailureKind.Unauthorized);
                             return null;
                         }
 
                         // No token (Shikimori without an app name) fails the call like a refresh that threw.
                         if (newAuth == null) {
-                            _logger.LogWarning("({Provider}) Could not refresh the sign-in of user {UserId}; link the account again on the AniDoki page", provider, user.UserId);
+                            LogNotRenewed(provider, user.UserId, null);
                             TrackerCallScope.Report(TrackerFailureKind.Unauthorized);
                             return null;
                         }
@@ -142,24 +143,31 @@ public class AuthApiCall {
                         lastFailure = TrackerFailureKind.RateLimited;
                         // The tracker's Retry-After, already applied from the headers above, wins when it is longer.
                         int waitSeconds = Math.Max(timeoutSeconds, (int)Math.Ceiling(((MemoryCacheHelper.RateLimitedUntil(provider, _memoryCache) ?? DateTimeOffset.UtcNow) - DateTimeOffset.UtcNow).TotalSeconds));
-                        _logger.LogWarning("({Provider}) Rate limit exceeded; retrying in {TimeoutSeconds} seconds", provider, waitSeconds);
+                        _logger.LogWarning("({Provider}) Rate limit reached, trying again in {DelaySeconds} s", provider, waitSeconds);
                         MemoryCacheHelper.SetRateLimitingForProvider(provider, _memoryCache, TimeSpan.FromSeconds(timeoutSeconds));
                         timeoutSeconds *= TimeoutIncrementMultiplier;
                         attempts++;
                         continue;
                     default:
-                        _logger.LogWarning("({Provider}) {CallType} {Url} returned {StatusCode}", provider, callType, url, (int)responseMessage.StatusCode);
+                        _logger.LogWarning("({Provider}) {Tracker} answered {StatusCode} to {CallType} {Url}", provider, provider, (int)responseMessage.StatusCode, callType, LogText.Address(url));
                         if (_logger.IsEnabled(LogLevel.Debug))
-                            _logger.LogDebug("({Provider}) Response body: {ResponseBody}", provider, LogText.Truncate(await responseMessage.Content.ReadAsStringAsync()));
+                            _logger.LogDebug("({Provider}) {Tracker} answered:{ResponseBody}", provider, provider, LogText.Body(await responseMessage.Content.ReadAsStringAsync()));
                         TrackerCallScope.Report(TrackerCallScope.FromStatus(responseMessage.StatusCode));
                         return null;
                 }
             }
         }
 
-        _logger.LogWarning("({Provider}) Gave up after {Count} attempts ({FailureKind}); if this repeats, link the account again", provider, attempts, lastFailure);
+        _logger.LogWarning("({Provider}) Gave up after {Count} tries ({Reason}); if this keeps happening, link the account again", provider, attempts,
+            lastFailure == TrackerFailureKind.RateLimited ? "rate limit" : "sign-in refused");
         TrackerCallScope.Report(lastFailure);
         return null;
+    }
+
+    private void LogNotRenewed(ApiName provider, Guid userId, string? reason) {
+        using IDisposable? label = _logger.Label("Sign-in");
+        _logger.LogWarning("({Provider}) Could not renew the sign-in of user {UserId}; link the account again on the AniDoki page{Reason}", provider,
+            LogLabel.Short(userId), string.IsNullOrEmpty(reason) ? "" : $" ({reason})");
     }
 
     /// <summary>

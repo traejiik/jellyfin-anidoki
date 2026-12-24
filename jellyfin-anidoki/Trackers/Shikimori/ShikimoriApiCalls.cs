@@ -157,7 +157,7 @@ public class ShikimoriApiCalls {
             }
 
             if (!data.TryGetValue("animes", out var animes)) {
-                _logger.LogWarning("({Provider}) The GraphQL response has no animes field", ApiName.Shikimori);
+                _logger.LogWarning("({Provider}) Shikimori's answer had no anime in it", ApiName.Shikimori);
                 break;
             }
 
@@ -195,7 +195,7 @@ public class ShikimoriApiCalls {
         }
 
         if (!data.TryGetValue("animes", out var animes)) {
-            _logger.LogWarning("({Provider}) The GraphQL response has no animes field", ApiName.Shikimori);
+            _logger.LogWarning("({Provider}) Shikimori's answer had no anime in it", ApiName.Shikimori);
             return null;
         }
 
@@ -243,7 +243,7 @@ public class ShikimoriApiCalls {
             }
 
             if (!data.TryGetValue("animes", out var animes)) {
-                _logger.LogWarning("({Provider}) The GraphQL response has no animes field", ApiName.Shikimori);
+                _logger.LogWarning("({Provider}) Shikimori's answer had no anime in it", ApiName.Shikimori);
                 return null;
             }
 
@@ -323,12 +323,12 @@ public class ShikimoriApiCalls {
     private async Task<string?> GetUserId() {
         string? shikimoriUserId = _userConfig?.KeyPairs?.FirstOrDefault(keypair => keypair.Key == "ShikimoriUserId")?.Value;
         if (shikimoriUserId == null || string.IsNullOrEmpty(shikimoriUserId)) {
-            _logger.LogDebug("({Provider}) No stored user ID; reading the linked user", ApiName.Shikimori);
             User? user = await GetUserInformation();
             if (user != null) {
+                _logger.LogDebug("({Provider}) Read the linked account", ApiName.Shikimori);
                 shikimoriUserId = user.Id.ToString();
             } else {
-                _logger.LogWarning("({Provider}) Could not read the linked user's ID", ApiName.Shikimori);
+                _logger.LogWarning("({Provider}) Could not read the linked account", ApiName.Shikimori);
                 return null;
             }
         }
@@ -383,20 +383,20 @@ public class ShikimoriApiCalls {
             StreamReader streamReader = new StreamReader(await apiCall.Content.ReadAsStreamAsync());
             response = JsonSerializer.Deserialize<GraphqlResponse<T>>(await streamReader.ReadToEndAsync());
         } catch (Exception e) {
-            _logger.LogError(e, "({Provider}) Could not read the GraphQL response", ApiName.Shikimori);
+            _logger.LogError(e, "({Provider}) Could not read Shikimori's answer", ApiName.Shikimori);
             return null;
         }
 
         // A body of literal null still throws here, as it always has: a failed read, never "not on the list".
         if (response!.Errors != null && response.Errors.Any()) {
             foreach (GraphqlError error in response.Errors) {
-                _logger.LogWarning("({Provider}) The GraphQL request was rejected: {ErrorMessage}", ApiName.Shikimori, error.Message);
+                _logger.LogWarning("({Provider}) Shikimori refused the request: {ErrorMessage}", ApiName.Shikimori, error.Message);
             }
             return null;
         }
 
         if (response.Data == null) {
-            _logger.LogWarning("({Provider}) The GraphQL response has no data", ApiName.Shikimori);
+            _logger.LogWarning("({Provider}) Shikimori's answer had no anime in it", ApiName.Shikimori);
             return null;
         }
 

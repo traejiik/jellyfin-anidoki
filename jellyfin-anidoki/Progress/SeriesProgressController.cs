@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Common;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Settings;
@@ -22,6 +23,7 @@ namespace jellyfin_anidoki.Progress;
 [Route("AniDoki/user/progress")]
 [Authorize]
 [MatchErrors]
+[LogLabel("Popup")]
 public sealed class SeriesProgressController(SeriesProgressReader reader, EntryEditor editor, SeriesOutbound outbound, SeriesInbound inbound,
     ISeriesItems items, IMatchTrackers trackers, OperationRunner runner, OperationStore store, IUserManager users) : ControllerBase {
     /// <summary>A series, season or episode ID opens its series; a movie ID opens the movie.</summary>

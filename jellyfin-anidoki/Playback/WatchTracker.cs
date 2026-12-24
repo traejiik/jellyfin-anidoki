@@ -364,7 +364,7 @@ public sealed class WatchTracker(TimeProvider clock, IServerConfigurationManager
         if (watch.SegmentVersion != version)
             watch.Marked = TickRanges.Empty;
         watch.SegmentVersion = version;
-        watch.Segments = Task.Run(() => segments.ReadAsync(item, version));
+        watch.Segments = Task.Run(() => segments.ReadAsync(item, version, watch.Id));
     }
 
     private static Watch Open(ItemWatches watches, SeekPolicy policy, PlaybackObservation seen, DateTimeOffset now, WatchMatchReason reason) {

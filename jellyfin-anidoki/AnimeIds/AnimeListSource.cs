@@ -61,22 +61,16 @@ public sealed class AnimeListSource {
             if (!animeListXml.Exists) {
                 if (cachedOnly)
                     return null;
-                _logger.LogInformation("The anime list was not found at {Path}; downloading it", path);
-                if (await Update()) {
-                    _logger.LogInformation("Downloaded the anime list to {Path}", path);
-                }
+                if (await Update())
+                    _logger.LogInformation("Downloaded the anime list for the first time");
             }
 
-            long started = Stopwatch.GetTimestamp();
             using (var stream = File.OpenRead(path)) {
                 var serializer = new XmlSerializer(typeof(AnimeListHelpers.AnimeListXml));
-                var list = (AnimeListHelpers.AnimeListXml?)serializer.Deserialize(stream);
-                if (_logger.IsEnabled(LogLevel.Debug))
-                    _logger.LogDebug("Read the anime list in {ElapsedMs} ms", LogText.ElapsedMs(started));
-                return list;
+                return (AnimeListHelpers.AnimeListXml?)serializer.Deserialize(stream);
             }
         } catch (Exception e) {
-            _logger.LogError(e, "Could not read the anime list at {Path}; run the AniDoki Update Anime List task to download it again", path);
+            _logger.LogError(e, "Could not read the anime list; run the \"AniDoki Update Anime List\" task to download it again");
             return null;
         }
     }
@@ -88,8 +82,7 @@ public sealed class AnimeListSource {
     public async Task<bool> Update() {
         long started = Stopwatch.GetTimestamp();
         bool updated = await UpdateFile();
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("Checked the anime list for an update in {ElapsedMs} ms", LogText.ElapsedMs(started));
+        _logger.LogDebug("Checked for an update in {Duration}", LogText.Since(started));
         return updated;
     }
 
@@ -104,7 +97,7 @@ public sealed class AnimeListSource {
             GitFile? formattedResponse = JsonSerializer.Deserialize<GitFile>(streamText);
 
             if (formattedResponse == null) {
-                _logger.LogWarning("Could not update the anime list; the repository's file listing could not be read");
+                _logger.LogWarning("Could not update the anime list: GitHub's answer could not be read");
                 return false;
             }
 
@@ -112,7 +105,7 @@ public sealed class AnimeListSource {
                 return await GetLatestAnimeList(client, path, formattedResponse.DownloadUrl);
             }
         } else {
-            _logger.LogWarning("Could not update the anime list; the repository returned {StatusCode}", (int)response.StatusCode);
+            _logger.LogWarning("Could not update the anime list: GitHub answered {StatusCode}", (int)response.StatusCode);
             return false;
         }
 
@@ -164,7 +157,7 @@ public sealed class AnimeListSource {
             }
             return true;
         } catch (Exception e) {
-            _logger.LogError(e, "Could not download the anime list");
+            _logger.LogError(e, "Could not update the anime list");
             return false;
         }
     }

@@ -233,7 +233,7 @@ public partial class TriggerCharacterizationTests {
 
         new Player(this, user, TraceEpisode(1420), "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:23:00", 1380).Stop("17 05:23:01");
 
-        Assert.That(_logs.At(LogLevel.Warning).Count(line => line.StartsWith("Playback update for", StringComparison.Ordinal)), Is.EqualTo(1), "said once, though later reports and the stop tried again");
-        Assert.That(_logs.At(LogLevel.Debug).Count(line => line.StartsWith("Could not start the playback update for", StringComparison.Ordinal)), Is.GreaterThanOrEqualTo(1));
+        Assert.That(_logs.At(LogLevel.Warning).Count(line => line.StartsWith("Could not save that \"Episode 5\" counted", StringComparison.Ordinal)), Is.EqualTo(1), "said once, though later reports and the stop tried again");
+        Assert.That(_logs.At(LogLevel.Debug).Count(line => line.StartsWith("Could not save that \"Episode 5\" counted on try", StringComparison.Ordinal)), Is.GreaterThanOrEqualTo(1));
     }
 }

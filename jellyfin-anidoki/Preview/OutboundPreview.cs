@@ -76,11 +76,12 @@ public sealed class OutboundPreview(
             }
             Episode episode = targets[i];
             if (SyncHelper.MediaShouldBeIgnored(episode)) {
-                _logger.LogDebug("Ignoring {ItemName}; it carries the ignore tag", episode.Name);
+                _logger.LogDebug("Ignoring {Subject}: has the ignore tag", OperationSources.Quoted(episode));
             } else {
                 long seasonStarted = Stopwatch.GetTimestamp();
                 // A season that throws may have reached a tracker, so it is paced like one that did.
                 bool asked = true;
+                bool completed = false;
                 try {
                     asked = await pipeline.ForEachProvider(episode, userId, true, null, SyncUpdateSource.ManualSync, stopped.Contains, async pass => {
                         foreach (PreviewRow row in await RowsFor(pass, applySavedMatches, operation.CancellationToken)) {
@@ -90,22 +91,19 @@ public sealed class OutboundPreview(
                                 stopped.Add(row.Provider);
                         }
                     }, operation.CancellationToken);
+                    completed = true;
                 } catch (OperationCanceledException) when (operation.CancellationToken.IsCancellationRequested) {
                     operation.Message = Cancelled(i, targets.Count);
                     throw;
                 } catch (Exception e) {
                     incomplete = true;
-                    _logger.LogError(e, "Could not preview {SeriesName} season {SeasonNumber}", episode.SeriesName, episode.ParentIndexNumber);
+                    _logger.LogError(e, "Could not check \"{SeriesName}\" season {SeasonNumber}", episode.SeriesName, episode.ParentIndexNumber);
                 }
-                if (_logger.IsEnabled(LogLevel.Debug))
-                    _logger.LogDebug("Previewed {SeriesName} season {SeasonNumber} in {ElapsedMs} ms", episode.SeriesName, episode.ParentIndexNumber, LogText.ElapsedMs(seasonStarted));
+                if (completed)
+                    _logger.LogDebug("Checked \"{SeriesName}\" season {SeasonNumber} in {Duration}", episode.SeriesName, episode.ParentIndexNumber, LogText.Since(seasonStarted));
                 // Only a season that asked a tracker counts toward its rate limits.
-                if (asked && i < targets.Count - 1) {
-                    long waitStarted = Stopwatch.GetTimestamp();
+                if (asked && i < targets.Count - 1)
                     await delayer.Delay(TimeSpan.FromSeconds(2));
-                    if (_logger.IsEnabled(LogLevel.Debug))
-                        _logger.LogDebug("Waited {ElapsedMs} ms before the next season", LogText.ElapsedMs(waitStarted));
-                }
             }
             operation.ReportProgress(i + 1, targets.Count);
         }
@@ -129,10 +127,7 @@ public sealed class OutboundPreview(
             return [season.FromOutcome(pass.Executor.ResolutionFailureOutcome(failure, pass.Source.SearchTitle))];
 
         SourceResolution resolution = pass.Resolution!;
-        long started = Stopwatch.GetTimestamp();
         IReadOnlyList<PlanStep> steps = await pass.Executor.Plan(resolution, cancellationToken);
-        if (_logger.IsEnabled(LogLevel.Debug))
-            _logger.LogDebug("({Provider}) Planned {ItemName} in {ElapsedMs} ms", pass.Tracker.Name, pass.Source.Item.Name, LogText.ElapsedMs(started));
         var result = steps.Select(step => step switch {
             PlannedTarget planned => season.FromTarget(planned, pass.Tracker.Capabilities),
             PlannedOutcome outcome => season.FromOutcome(outcome),

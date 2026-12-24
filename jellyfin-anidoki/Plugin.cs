@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Storage;
@@ -37,14 +38,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
         StampSettingsVersion();
         Logging.AniDokiLogFile.IncludeDebugLines(PluginConfiguration.LogFileDebug);
         if (Logging.AniDokiLogFile.Folder == null)
-            _logger.LogInformation("Could not set up the AniDoki log file; AniDoki lines go to the Jellyfin log only");
+            _logger.LogWarning("Could not set up the AniDoki log file, writing to Jellyfin's log only");
         try {
             if (PluginConfiguration.enableUserPages)
                 CheckPluginPages(applicationPaths, serverConfigurationManager);
             else
                 RemovePluginPages(applicationPaths);
         } catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) {
-            _logger.LogWarning(error, "Could not initialize AniDoki user-page registration");
+            _logger.LogWarning(error, "Could not add the AniDoki page for users");
         }
     }
 
@@ -83,7 +84,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
         }
         StorageError = Database.Failure ?? legacyError;
         if (StorageError != null) {
-            _logger.LogError("AniDoki storage is unavailable; tracker syncs are paused and settings cannot be saved: {StorageError}", StorageError);
+            _logger.LogError("AniDoki database unavailable ({StorageError}); trackers are not updated and settings cannot be saved", StorageError);
             return;
         }
         try {
@@ -99,13 +100,13 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
             var stored = _secrets.ReadAll();
             if (legacy.Any(pair => !stored.TryGetValue(pair.Key, out var value) || value != pair.Value)) {
                 StorageError = "Credentials moved from the plugin configuration could not be confirmed in the AniDoki database";
-                _logger.LogError("AniDoki storage is unavailable; tracker syncs are paused and settings cannot be saved: {StorageError}", StorageError);
+                _logger.LogError("AniDoki database unavailable ({StorageError}); trackers are not updated and settings cannot be saved", StorageError);
                 return;
             }
-            _logger.LogInformation("Moved {Count} credentials from the plugin configuration into the AniDoki database", legacy.Count);
+            _logger.LogInformation("Moved {Count} {Noun} from the settings file into the database", legacy.Count, Logging.LogText.Plural(legacy.Count, "sign-in"));
         } catch (Exception error) when (error is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or IOException) {
             StorageError = $"Credentials could not be loaded: {error.Message}";
-            _logger.LogError("AniDoki storage is unavailable; tracker syncs are paused and settings cannot be saved: {StorageError}", StorageError);
+            _logger.LogError("AniDoki database unavailable ({StorageError}); trackers are not updated and settings cannot be saved", StorageError);
         }
     }
 
@@ -120,7 +121,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
         PluginConfiguration.simklUpdateAll = true;
         PluginConfiguration.simklUpdateAllHonoured = true;
         SaveConfiguration();
-        _logger.LogInformation("Turned on the Simkl setting to update every episode, which was already in effect");
+        _logger.LogInformation("Turned on \"update every episode\" for Simkl, already in effect before");
     }
 
     /// <summary>Notes that this server has started with the current settings, new ones at their defaults.</summary>
@@ -257,7 +258,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
 
     public override void OnUninstalling() {
         RemovePluginPages(ApplicationPaths);
-        try { Notifications.NotificationWebIntegration.Remove(); } catch (Exception error) { _logger.LogWarning(error, "Could not remove AniDoki's notification bootstrap on uninstall"); }
+        try {
+            Notifications.NotificationWebIntegration.Remove();
+        } catch (Exception error) {
+            using IDisposable? label = _logger.Label("Toasts");
+            _logger.LogWarning(error, "Could not remove toasts from the Jellyfin page");
+        }
         RemoveData();
         base.OnUninstalling();
     }
@@ -268,7 +274,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages {
             if (Directory.Exists(directory))
                 Directory.Delete(directory, true);
         } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
-            _logger.LogWarning(error, "Could not remove AniDoki data at {DataDirectory} on uninstall", directory);
+            using IDisposable? label = _logger.Label("Uninstall");
+            _logger.LogWarning(error, "Could not remove AniDoki's data in \"{DataDirectory}\"", directory);
         }
     }
 

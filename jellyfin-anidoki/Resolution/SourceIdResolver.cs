@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using jellyfin_anidoki.AnimeIds;
+using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Trackers;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -40,6 +41,8 @@ public sealed record SourceIds(ArmClient.OfflineDatabaseResponse Ids, int? AniDb
     /// <summary>Why the source has no IDs when that is not just a gap in the ID databases, as an unresolved reason.</summary>
     public string? Problem { get; init; }
 
+    public bool HasTrackerId => Ids.Anilist is > 0 || Ids.MyAnimeList is > 0 || Ids.Kitsu is > 0;
+
     /// <summary>The reason given when a movie's AniDB ID belongs to another title in the anime list.</summary>
     public const string AniDbConflict = "anidb-conflict";
 }
@@ -49,23 +52,15 @@ public sealed class SourceIdResolver(ArmClient arm, AnimeListSource animeList, I
     public Task<SourceIds> Resolve(SyncSource source) => Resolve(source, cachedOnly: false);
 
     internal async Task<SourceIds> Resolve(SyncSource source, bool cachedOnly, Lazy<Task<AnimeListHelpers.AnimeListXml?>>? localList = null) {
-        var episode = source.Item as Episode;
-        // Diagnostics: prints exactly which provider IDs Jellyfin holds at
-        // each level, plus the season count that drives the absolute-episode path.
-        // Logged at Debug: this runs on every played episode, and the information
-        // is only useful when investigating a mis-resolution. The IsEnabled guard
-        // keeps the provider-ID dumps from being built when Debug is off.
-        if (episode != null && logger.IsEnabled(LogLevel.Debug)) {
-            string Dump(Dictionary<string, string>? ids) => ids == null || ids.Count == 0
-                ? "<none>"
-                : string.Join(", ", ids.Select(kv => $"{kv.Key}={kv.Value}"));
-            logger.LogDebug("Series {SeriesName} has provider IDs {ProviderIds}", episode.Series?.Name, Dump(episode.Series?.ProviderIds));
-            logger.LogDebug("Season {SeasonNumber} has provider IDs {ProviderIds}", episode.Season?.IndexNumber, Dump(episode.Season?.ProviderIds));
-            logger.LogDebug("Episode {EpisodeNumber} ({ItemName}) has provider IDs {ProviderIds}", episode.IndexNumber, episode.Name, Dump(episode.ProviderIds));
-            logger.LogDebug("Series {SeriesName} has {Count} seasons", episode.Series?.Name, episode.Series?.Children.OfType<Season>().Count());
-            logger.LogDebug("The series is named {SeriesName}, originally {OriginalTitle}", episode.SeriesName, episode.Series?.OriginalTitle ?? "<none>");
-        }
+        SourceIds answer = await LookUp(source, cachedOnly, localList);
+        // What Jellyfin holds matters only when it led nowhere. The guard keeps the line from being built when Debug is off.
+        if (!answer.HasTrackerId && logger.IsEnabled(LogLevel.Debug))
+            LogHeldIds(source);
+        return answer;
+    }
 
+    private async Task<SourceIds> LookUp(SyncSource source, bool cachedOnly, Lazy<Task<AnimeListHelpers.AnimeListXml?>>? localList) {
+        var episode = source.Item as Episode;
         // An episode whose series cannot be found has no IDs to look up; title search still runs.
         Series? series = episode?.Series;
         if (episode != null && series == null)
@@ -74,33 +69,28 @@ public sealed class SourceIdResolver(ArmClient arm, AnimeListSource animeList, I
         AnimeListIndex index = animeList.Index;
         MovieAniDbCheck? movieCheck = source.Item is Movie movie ? MovieAniDbCheck.For(movie, index) : null;
         ArmClient.OfflineDatabaseResponse? ids = null;
-        (int? aniDbId, int? episodeOffset) aniDbId = (null, null);
+        (int? aniDbId, int? episodeOffset, string? how) aniDbId = (null, null, null);
         if (source.Item.ProviderIds != null && source.FallbackAniListId is int retrievedAniListId) {
-            logger.LogDebug("Looking up tracker IDs for AniList ID {AniListId}", retrievedAniListId);
-            ids = await arm.GetIds(retrievedAniListId, ArmClient.Source.Anilist, cachedOnly);
-            if (ids is null) {
-                ids = new ArmClient.OfflineDatabaseResponse {
-                    Anilist = retrievedAniListId
-                };
-                logger.LogDebug("ARM has no IDs for AniList ID {AniListId}; using that ID alone", retrievedAniListId);
-            } else {
-                logger.LogDebug("Found tracker IDs for AniList ID {AniListId}", retrievedAniListId);
-            }
+            logger.LogDebug("Matched {Subject} to AniList {AniListId}", OperationSources.Quoted(source.Item), retrievedAniListId);
+            ids = await arm.GetIds(retrievedAniListId, ArmClient.Source.Anilist, cachedOnly)
+                ?? new ArmClient.OfflineDatabaseResponse { Anilist = retrievedAniListId };
         } else if (movieCheck is { Verdict: MovieAniDbVerdict.Trusted or MovieAniDbVerdict.Agrees or MovieAniDbVerdict.Replaced, AniDbId: int checkedAniDbId }) {
             // The anime list has no rows for many movies, so a confirmed AniDB ID goes straight to ARM.
             if (movieCheck.Verdict == MovieAniDbVerdict.Replaced) {
                 AnimeListHelpers.TryGetProviderId(source.Item.ProviderIds, "AniDB", out string? heldAniDbId);
-                logger.LogInformation("The anime list gives {ItemName}'s TMDB ID AniDB ID {ListAniDbId}, not the {AniDbId} Jellyfin holds; using the anime list's",
-                    source.Item.Name, checkedAniDbId, heldAniDbId);
+                logger.LogInformation("Using AniDB {ListAniDbId} for \"{ItemName}\" from its TMDB ID, not the AniDB {AniDbId} in Jellyfin",
+                    checkedAniDbId, source.Item.Name, heldAniDbId);
+            } else {
+                logger.LogDebug("Matched {Subject} to AniDB {AniDbId}", OperationSources.Quoted(source.Item), checkedAniDbId);
             }
             ids = await LookUpAniDb(checkedAniDbId, cachedOnly);
         } else if (movieCheck is { Verdict: MovieAniDbVerdict.Conflicts }) {
             AnimeListHelpers.TryGetProviderId(source.Item.ProviderIds, "AniDB", out string? heldAniDbId);
-            logger.LogWarning("AniDB ID {AniDbId} on {ItemName} belongs to another title in the anime list; not syncing by it until the movie's metadata is fixed",
-                heldAniDbId, source.Item.Name);
+            logger.LogWarning("Did not update \"{ItemName}\": its AniDB {AniDbId} belongs to another title, fix the movie's metadata",
+                source.Item.Name, heldAniDbId);
             return new SourceIds(new ArmClient.OfflineDatabaseResponse(), null) { Problem = SourceIds.AniDbConflict };
         } else if (movieCheck is { Verdict: MovieAniDbVerdict.Unconfirmed or MovieAniDbVerdict.NotListed } && source.IdsOnly) {
-            logger.LogDebug("The anime list does not tie {ItemName}'s AniDB ID to its TMDB or IMDb ID; not using it in a Mixed library", source.Item.Name);
+            logger.LogDebug("Not using the AniDB ID of \"{ItemName}\" in a Mixed library: its TMDB and IMDb IDs do not back it up", source.Item.Name);
         } else if (episode != null
                        ? (AnimeListHelpers.HasProviderId(series!.ProviderIds, "Tvdb") ||
                           AnimeListHelpers.HasProviderId(episode.Season?.ProviderIds, "Anidb") ||
@@ -110,23 +100,15 @@ public sealed class SourceIdResolver(ArmClient arm, AnimeListSource animeList, I
             AnimeListHelpers.AnimeListXml? animeListXml = await (localList?.Value ?? animeList.Read(cachedOnly));
             aniDbId = await AnimeListHelpers.GetAniDbId(logger, source.Item, source.EpisodeNumber, source.SeasonNumber, animeListXml);
             if (aniDbId.aniDbId != null) {
-                logger.LogDebug("Looking up tracker IDs for AniDB ID {AniDbId}", aniDbId.aniDbId.Value);
+                LogMatched(source, aniDbId.aniDbId.Value, aniDbId.episodeOffset, aniDbId.how);
                 ids = await arm.GetIds(aniDbId.aniDbId.Value, ArmClient.Source.Anidb, cachedOnly);
                 if (ids is null) {
                     ids = new ArmClient.OfflineDatabaseResponse {
                         AniDb = aniDbId.aniDbId
                     };
-                    logger.LogDebug("ARM has no IDs for AniDB ID {AniDbId}; using that ID alone", aniDbId.aniDbId.Value);
-                } else {
-                    // Distinguish "ARM gave us a usable ID" from "ARM gave us a row
-                    // that carries none". Only the former avoids the title-search
-                    // fallback; reporting both as success would make the fallback look
-                    // like a bug in ID resolution rather than a gap in the database.
-                    if (ids.Anilist is null or 0 && ids.MyAnimeList is null or 0 && ids.Kitsu is null or 0) {
-                        logger.LogDebug("ARM knows AniDB ID {AniDbId} but lists no tracker IDs; falling back to title search", aniDbId.aniDbId.Value);
-                    } else {
-                        logger.LogDebug("Found tracker IDs for AniDB ID {AniDbId}", aniDbId.aniDbId.Value);
-                    }
+                } else if (ids.Anilist is null or 0 && ids.MyAnimeList is null or 0 && ids.Kitsu is null or 0) {
+                    // ARM can know an ID and list no tracker for it. Said apart, or the title search would look like a fault here.
+                    logger.LogDebug("ARM knows AniDB {AniDbId} but has no tracker IDs, searching by title instead", aniDbId.aniDbId.Value);
                 }
             }
         } else if (source.IdsOnly && source.Kind == MediaKind.Movie
@@ -134,11 +116,43 @@ public sealed class SourceIdResolver(ArmClient arm, AnimeListSource animeList, I
                    && index.AniDbIdForMovie(tmdbId) is int movieAniDbId) {
             // A Mixed library's movie known only by TMDB: the anime list, which the library filter also checked,
             // maps it to AniDB. Other libraries keep resolving such movies by title, as before.
-            logger.LogDebug("TMDB ID {TmdbId} maps to AniDB ID {AniDbId} in the anime list; looking up tracker IDs", tmdbId, movieAniDbId);
+            logger.LogDebug("Matched \"{ItemName}\" to AniDB {AniDbId}, from TMDB {TmdbId}", source.Item.Name, movieAniDbId, tmdbId);
             ids = await LookUpAniDb(movieAniDbId, cachedOnly);
         }
 
         return new SourceIds(ids ?? new ArmClient.OfflineDatabaseResponse(), aniDbId.episodeOffset);
+    }
+
+    /// <summary>One line for the anime list's answer: the entry, and where it moved the episode, which episode there and how.</summary>
+    private void LogMatched(SyncSource source, int aniDbId, int? offset, string? how) {
+        if (source.Kind == MediaKind.Movie || how == null && offset is null or 0)
+            logger.LogDebug("Matched {Subject} to AniDB {AniDbId}", OperationSources.Quoted(source.Item), aniDbId);
+        else
+            logger.LogDebug("Matched \"{SeriesName}\" season {SeasonNumber} episode {EpisodeNumber} to AniDB {AniDbId} episode {TargetEpisode}{How}",
+                (source.Item as Episode)?.SeriesName, source.SeasonNumber, source.EpisodeNumber, aniDbId, source.EpisodeNumber - (offset ?? 0), how == null ? "" : ", " + how);
+    }
+
+    private void LogHeldIds(SyncSource source) {
+        if (source.Item is not Episode episode) {
+            logger.LogDebug("\"{ItemName}\" has {ProviderIds}", source.Item.Name, HeldIds(source.Item.ProviderIds));
+            return;
+        }
+        logger.LogDebug("\"{SeriesName}\" has {ProviderIds}, and its season {SeasonNumber} has {SeasonProviderIds}", episode.SeriesName,
+            HeldIds(episode.Series?.ProviderIds), source.SeasonNumber, HeldIds(episode.Season?.ProviderIds));
+    }
+
+    /// <summary>The IDs a match can use. Shoko's own code is long and says nothing here, so only its series number is kept.</summary>
+    private static string HeldIds(Dictionary<string, string>? ids) {
+        string[] held = (ids ?? []).Select(id => (Name: id.Key.ToLowerInvariant() switch {
+            "anidb" => "AniDB",
+            "tmdb" => "TMDB",
+            "tvdb" => "TVDB",
+            "imdb" => "IMDb",
+            "shoko series" => "Shoko",
+            "shoko" or "shoko group" or "custom" => null,
+            _ => id.Key
+        }, id.Value)).Where(id => id.Name != null).Select(id => $"{id.Name} {id.Value}").ToArray();
+        return held.Length == 0 ? "no IDs" : "IDs " + string.Join(", ", held);
     }
 
     /// <summary>A movie's tracker IDs by its AniDB ID; the AniDB ID alone when ARM has none.</summary>

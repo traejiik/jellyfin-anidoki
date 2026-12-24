@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using jellyfin_anidoki.Logging;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -23,7 +24,7 @@ public sealed class WatchCheckpointWriter(WatchCheckpointStore store, ILogger<Wa
         try {
             return store.Load(userId, itemId);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogDebug("Could not read the stored watches of an item: {ErrorMessage}", error.Message);
+            logger.LogDebug("Could not read unfinished episodes: {ErrorMessage}", error.Message);
             return [];
         }
     }
@@ -48,8 +49,10 @@ public sealed class WatchCheckpointWriter(WatchCheckpointStore store, ILogger<Wa
     }
 
     /// <summary>Notes that a watch had too many stretches to keep them all.</summary>
-    public void LogTrimmed(Guid watchId) =>
-        logger.LogDebug("Dropped the shortest parts of watch {WatchId}, because it has more than {Count}", watchId, WatchCoverage.MaxRanges);
+    public void LogTrimmed(Guid watchId) {
+        using IDisposable? label = logger.Label("Playback", watchId);
+        logger.LogDebug("Dropped the shortest watched parts: more than {Limit}", WatchCoverage.MaxRanges);
+    }
 
     private void Start() {
         if (_writing || _waiting.Count == 0)
@@ -72,9 +75,9 @@ public sealed class WatchCheckpointWriter(WatchCheckpointStore store, ILogger<Wa
             try {
                 int evicted = store.Apply(batch);
                 if (evicted > 0)
-                    logger.LogDebug("Forgot {Count} unfinished watches played longest ago, because a user has more than {Limit}", evicted, WatchCheckpointStore.MaxPartialPerUser);
+                    logger.LogDebug("Forgot the {Count} oldest unfinished {Noun}: more than {Limit} for one user", evicted, LogText.Plural(evicted, "episode"), WatchCheckpointStore.MaxPartialPerUser);
             } catch (Exception error) {
-                logger.LogDebug("Could not store {Count} watch changes: {ErrorMessage}", batch.Count, error.Message);
+                logger.LogDebug("Could not save unfinished episodes: {ErrorMessage}", error.Message);
                 lock (_lock) {
                     // Without a database there is nothing to wait for.
                     if (error is not InvalidOperationException)

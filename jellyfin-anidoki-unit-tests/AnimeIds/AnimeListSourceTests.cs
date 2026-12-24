@@ -135,10 +135,7 @@ public class AnimeListSourceTests {
 
         Assert.That(list?.Anime?.Single().Anidbid, Is.EqualTo("1"));
         Assert.That(_requests.Select(uri => uri.Host), Is.EqualTo(new[] { "api.github.com", "example.test" }));
-        Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] {
-            $"The anime list was not found at {File}; downloading it",
-            $"Downloaded the anime list to {File}"
-        }));
+        Assert.That(_logs.At(LogLevel.Information), Is.EqualTo(new[] { "Downloaded the anime list for the first time" }));
         Assert.That(_logs.Entries.Select(entry => entry.Category).Distinct(), Is.EqualTo(new[] { typeof(AnimeListSource).FullName }));
     }
 
