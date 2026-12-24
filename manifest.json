@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/traejiik/jellyfin-anidoki/development/docs/assets/branding/anidoki-card.png",
     "versions": [
       {
+        "version": "3.0.1.0",
+        "targetAbi": "12.4.0.0",
+        "changelog": "## What's Changed\n### Fixes\n* Show a Kitsu rewatch as a rewatch instead of watching by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/147\n* Count episodes from players that go silent, ignore playback in Off libraries and log Discord messages by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/148\n### Documentation\n* Mark Phase 8 and playback hardening as shipped in the roadmap by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/146\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v3.0.0...v3.0.1",
+        "timestamp": "2026-12-24T03:22:04Z",
+        "checksum": "7f78d95ab97aa80a252bbbf996ca8d0f",
+        "sourceUrl": "https://github.com/traejiik/jellyfin-anidoki/releases/download/v3.0.1/anidoki_3.0.1.0.zip"
+      },
+      {
         "version": "3.0.0.0",
         "targetAbi": "12.4.0.0",
         "changelog": "## What's Changed\n### Breaking changes\n* Count each watch once, resume unfinished episodes and choose how much skipping counts by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/145\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v2.5.0...v3.0.0",
