@@ -252,6 +252,7 @@ public class KitsuApiCalls {
                     acknowledged = new KitsuUpdate.Attributes {
                         Status = status,
                         Progress = progress,
+                        Reconsuming = MutationAcknowledgement.Flag(attributes, "reconsuming"),
                         RatingTwenty = MutationAcknowledgement.Number(attributes, "ratingTwenty", out var rating) ? rating : null
                     };
                     return true;

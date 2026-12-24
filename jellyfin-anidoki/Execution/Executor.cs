@@ -296,11 +296,7 @@ public sealed class Executor(ITrackerProvider tracker, PlanRules rules, PlanPoli
     };
 
     private void RecordWrite(ActionTrace trace, EntryState planned, OutcomeKind kind, string step, WriteReceipt? receipt, bool changed, OutcomeDetail detail) {
-        Status? status = receipt?.Status switch {
-            null => null,
-            TrackerStatus.Completed when receipt.Rewatching == true => Status.Rewatching,
-            { } acknowledged => TrackerProvider.ToClientStatus(acknowledged)
-        };
+        Status? status = TrackerProvider.ConfirmedStatus(receipt);
         // write outcomes have always used the main title, else the English one
         Emit(For(trace, Outcome(TargetId(planned), planned.Titles?.Main ?? planned.Titles?.English ?? "", kind, step, receipt?.Progress, status, changed)), detail);
     }

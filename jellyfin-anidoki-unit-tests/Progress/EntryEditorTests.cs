@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Trackers;
+using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Matching;
 using jellyfin_anidoki_unit_tests.Operations;
@@ -168,9 +169,10 @@ public class EntryEditorTests {
     [TestCase("stop", true, 12, RewatchTransition.Stop, false, 0)]
     public async Task RewatchActionsReachTheTracker(string action, bool active, int progress, RewatchTransition transition, bool after, int count) {
         var request = RewatchEdit(action, active, progress);
-        var result = (await Save(request)).Results.Single();
+        var saved = await Save(request);
 
-        Assert.That(result.Result, Is.EqualTo(EditResultKind.Saved));
+        Assert.That(saved.Results.Single().Result, Is.EqualTo(EditResultKind.Saved));
+        Assert.That(_store.ReadActions(saved.OperationId).Single().ConfirmedStatus, Is.EqualTo(after ? Status.Rewatching : Status.Completed), "for Sync History");
         Assert.That(_tracker.Writes.Single().Change, Is.EqualTo(new EntryChange(progress, TrackerStatus.Completed, transition)));
         Assert.That(_fixture.Match.Catalogue.Entries[A].List, Is.EqualTo(new ListState(TrackerStatus.Completed, progress, after, count, 70)));
     }
