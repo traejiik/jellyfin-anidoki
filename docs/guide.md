@@ -207,39 +207,59 @@ Downgrading to an earlier version pauses syncing until you upgrade again: newer 
 
 AniDōki writes its own log, `anidoki_yyyyMMdd.log`, next to Jellyfin's in Jellyfin's log folder (`/config/log` in the official Docker image; see [Jellyfin's configuration docs](https://jellyfin.org/docs/general/administration/configuration/) for other installs). Open **Logs** in Jellyfin's admin dashboard to read or download it. A new file starts each day, or at 20 MB, and the last 7 are kept.
 
-Each sync, preview, playback update and manual confirmation is an operation, and each line written during one starts with it, so one search finds them all:
+Each line starts with the date and time and a level: `INF` for a result, `WRN` or `ERR` when something needs a look, `DBG` for details. The first line of the file says which versions are running and which time zone the times are in. Then comes a label:
 
 ```text
-[2026-11-22 19:06:05.988 +00:00] [INF] [SyncToTrackers 120558ab-7999-4843-98f8-69144f50996e user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee] jellyfin_anidoki.Operations.OperationRunner: SyncToTrackers 120558ab-7999-4843-98f8-69144f50996e finished as NoChange
+[2026-12-24 10:43:21.531] [DBG] [Playback cbc4e91a] "Episode 4" started at 0:00, counts at 70% (ID cbc4e91a-1014-4952-9491-35f7ff60d03c, user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee)
+[2026-12-24 10:43:56.926] [DBG] [Sync 683b5432] Updating trackers for "FLCL" episode 4, from Playback cbc4e91a (ID 683b5432-e38b-4fea-a2b3-88a765527bec, user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee)
+[2026-12-24 10:43:58.201] [INF] [Sync 683b5432] (AniList) Updated "FLCL" to episode 4, rewatching
+[2026-12-24 10:44:04.250] [INF] [Sync 683b5432] Finished "FLCL" episode 4: 3 trackers updated in 7.3 s
 ```
 
-By default the file also has AniDōki's **debug** lines: why each playback counted or not, how each title was matched, which tracker calls were made and how long each step took. Turn **Write debug lines to the AniDōki log** off under Settings > Advanced to keep only results, warnings and errors. Jellyfin's own log (`log_yyyyMMdd.log`) keeps its usual level either way and still has AniDōki's result lines.
+- `[Playback …]` is one playback of an episode or movie, and `[Sync …]` is one update of your trackers. `[Preview …]`, `[Edit …]` and `[Check …]` are the other things that run on their own. Search for the label, for example `Sync 683b5432`, to find everything one of them did. Its first line names the user and the full ID, and which playback started it.
+- Other labels name the part of AniDōki: `[Discord]`, `[Toasts]`, `[Your anime]`, `[Popup]`, `[Matches]`, `[Marks]`, `[Sign-in]`, `[Startup]` and so on.
+
+By default the file also has AniDōki's **debug** lines: why each playback counted or not, how each title was matched, which tracker calls were made and how long each step took. Turn **Write debug lines to the AniDōki log** off under Settings > Advanced to keep only results, warnings and errors. Jellyfin's own log (`log_yyyyMMdd.log`) keeps its usual level either way and still has AniDōki's result lines, without the labels.
 
 ### An episode did not count
 
-Search the AniDōki log for the episode's name. With debug lines on, every stop has a "Playback of … stopped at" line with the reason. When Jellyfin marked the episode played but AniDōki did not count it, a "Did not count" line follows, with debug lines off too:
+Search the AniDōki log for the episode's name. With debug lines on, every stop has a "stopped at" line with the reason, and what it was judged on below it. When Jellyfin marked the episode played but AniDōki did not count it, a "Did not count" line follows, with debug lines off too:
 
 ```text
-Playback of Episode 4 stopped at 1410 s, last reported at 1410 s, for user d468bb03-9cfc-41f5-a7d4-67e541bcb9ee: it stayed below the target; credited 1067 s of the 1136 s needed (played 783 s, skipped 627 s with 284 s allowed, recognised 0 s, restored 0 s), 85 progress reports judged by Measured, watch 07d0a21c-6464-42f8-bdc3-59672048f85b by Jellyfin session, target 80%, the user's choice, seek protection Balanced
-Did not count Episode 4 as watched; playback reached 1067 s of the 1136 s needed
+[Playback 07d0a21c] "Episode 4" stopped at 23:30, not counted yet
+{
+  "credited": "17:47 of 18:56 needed",
+  "played": "13:03",
+  "restored": "0:00",
+  "skipped": {
+    "recognised": "0:00",
+    "other": "10:27",
+    "allowed": "4:44"
+  },
+  "target": "80%, user's choice",
+  "seekProtection": "Balanced",
+  "reports": 85,
+  "matchedBy": "Jellyfin session"
+}
+[Playback 07d0a21c] Did not count "Episode 4": credited 17:47 of 18:56 needed
 ```
 
-- **Position:** playback stopped at 1410 s of a 1420 s episode. That alone does not count.
-- **Target:** 80% of the episode, 1136 s.
-- **Played:** 783 s were watched. **Restored** is what you had watched earlier, on this or another device.
-- **Skipped:** 627 s were jumped over, and Balanced lets 284 s of that count (20% of the episode). The other 343 s are lost. **Recognised** skips, such as an opening, are listed apart and use none of the allowance.
-- **Credit:** 783 s played and 284 s of skipping make 1067 s, 69 s short of the target.
+- **Stopped at:** playback stopped at 23:30 of a 23:40 episode. That alone does not count.
+- **Target:** 80% of the episode, 18:56.
+- **Played:** 13:03 were watched. **Restored** is what you had watched earlier, on this or another device.
+- **Skipped:** 10:27 were jumped over, and Balanced lets 4:44 of that count (20% of the episode). The rest is lost. **Recognised** skips, such as an opening, are listed apart and use none of the allowance.
+- **Credited:** 13:03 played and 4:44 of skipping make 17:47, 1:09 short of the target.
 
-Here the user had skipped too much. Watching the skipped part, choosing Relaxed or lowering the percentage would have counted it. Other lines to look for:
+Here the user had skipped too much. Watching the skipped part, choosing Relaxed or lowering the percentage would have counted it. Other things to look for:
 
-| The line says | What it means |
+| The log says | What it means |
 |---|---|
-| `judged by OnlyPaused` | The player only ever reported being paused, as a forgotten browser tab does |
-| `judged by NoEvidence` | The player sent [too little to measure](#when-a-player-reports-too-little) |
-| `Jellyfin did not count it as finished` | Trackers update on player exit, and playback stopped before Jellyfin's own percentage |
-| `a later watch of this item went on from here` | Another device continued the episode, and that one is measured |
-| `another watch of this item counted` | The episode already counted on another device |
-| `Ignoring the playback of` | The episode is in an **Off** library, or has no anime ID in a **Mixed** one. See [Admin and user pages](#admin-and-user-pages) |
+| `"judgedBy": "OnlyPaused"` | The player only ever reported being paused, as a forgotten browser tab does |
+| `"judgedBy": "NoEvidence"` | The player sent [too little to measure](#when-a-player-reports-too-little) |
+| `not finished for Jellyfin` | Trackers update on player exit, and playback stopped before Jellyfin's own percentage |
+| `ignored: a later playback went on from here` | Another device continued the episode, and that one is measured |
+| `ignored: another playback of it counted` | The episode already counted on another device |
+| `Ignoring "…"` | The episode has the ignore tag, is in an **Off** library, or has no anime ID in a **Mixed** one; the line says which. See [Admin and user pages](#admin-and-user-pages) |
 
 ### Reporting a problem
 
@@ -247,6 +267,6 @@ When you open an issue, include:
 
 - the AniDōki version (Settings > Admin Dashboard > Plugins; a development build looks like `1.7.0.12`) and the Jellyfin version;
 - the tracker involved, what you did and roughly when;
-- the lines from that operation in the AniDōki log, with debug lines on.
+- the lines with that `[Playback …]` or `[Sync …]` label in the AniDōki log, with debug lines on.
 
 AniDōki never writes tokens or passwords to its log. The log does contain user IDs and anime titles, so check the excerpt before posting it publicly.

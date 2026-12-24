@@ -47,13 +47,15 @@ The build is versioned from the latest release tag (for example `1.1.1.27`), so 
 - Keep one statement per line in new code.
 - Nullable reference types are on in the plugin and the tests, and every compiler and analyzer warning fails the build, nullable ones included. No file opts out with `#nullable disable`. Fix a nullable error with an annotation or a real null check, not with `#pragma` or a `!` that hides a value that can be null.
 - Logging:
-  - Use message templates (`_logger.LogInformation("({Provider}) {Title}: {Kind}", provider, title, kind)`), never string interpolation.
-  - Write a full sentence with a subject and no closing punctuation or `...`.
+  - Use message templates (`_logger.LogInformation("({Provider}) Updated \"{Title}\" to {Change}", provider, title, change)`), never string interpolation.
+  - Say what happened in a few plain words, starting with the verb: `Did not send "FLCL": toast was seen`. No closing punctuation or `...`, and no "you" or "your". A reason follows a colon.
+  - Put titles in quotes (`\"{ItemName}\"`, `\"{SeriesName}\"`, `\"{Title}\"`), and nothing else but the names of settings, tasks and files.
   - Information is one line per outcome and Debug is for steps. Warning is a failure the plugin carried on from or something the admin should act on. Error is an unexpected failure, and passes the exception as the first argument.
-  - A line about one tracker starts with `({Provider}) `; use no other prefix.
-  - Reuse the property names already in the code (`{UserId}`, `{ItemName}`, `{SeriesName}`, `{SeasonNumber}`, `{EpisodeNumber}`, `{Title}`, `{Count}`, and `{ElapsedMs}` for how long a step took).
-  - Lines written during a sync already carry the operation's ID, kind and user through a logging scope, so messages do not need to repeat them.
-  - Response bodies go to Debug only. `python3 -m unittest discover -s scripts/tests` checks these rules.
+  - The log file puts a label such as `[Playback 2cf8caf9]`, `[Sync 14d15dc7]` or `[Discord]` before each line. It comes from the running operation, from `logger.Label(...)`, from `[LogLabel("Popup")]` on a controller, or from the class (`Logging/LogLabel.cs`); give a new class its label there. A line about one tracker then starts with `({Provider}) `. Write no other prefix into a message.
+  - Reuse the property names already in the code (`{UserId}`, `{ItemName}`, `{SeriesName}`, `{SeasonNumber}`, `{EpisodeNumber}`, `{Title}`, `{Count}`, `{Reason}`, and `{Duration}` for how long a step took, from `LogText.Since`). Positions, durations and counted nouns come from `LogText`, and IDs of users from `LogLabel.Short`.
+  - Lines written during a sync already carry the operation's ID, kind and user through a logging scope, so only the line that starts one repeats them in full.
+  - One line per event. Only a playback's stop and a tracker's JSON answer continue below their line, as stacked JSON.
+  - Response bodies go to Debug only, through `LogText.Body`. `python3 -m unittest discover -s scripts/tests` checks these rules.
 - Comments explain why the code works the way it does. History belongs in commit messages.
 
 ## Tests

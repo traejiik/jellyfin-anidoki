@@ -1,4 +1,4 @@
-"""Checks every log call in the plugin against the logging rules in AGENTS.md (Coding Style)."""
+"""Checks every log call in the plugin against the logging rules in AGENTS.md (Logging)."""
 from pathlib import Path
 import re
 import unittest
@@ -17,6 +17,10 @@ RENAMED = {
     'SeasonIndexNumber': 'SeasonNumber',
     'EpisodeIndexNumber': 'EpisodeNumber',
 }
+# Titles stand in quotes, so a line reads the same whatever an anime or episode is called.
+QUOTED = ('ItemName', 'SeriesName', 'Title')
+# A line says what happened, not whom it happened to.
+ADDRESS = re.compile(r"\b(you|your|yours|yourself)\b", re.IGNORECASE)
 # Text that belongs in the exception argument, not in a placeholder.
 EXCEPTION_TEXT = {'Exception', 'StackTrace'}
 
@@ -95,6 +99,11 @@ def violations(level, arguments):
         found.append('contains "..."')
     elif template.rstrip().endswith(('.', '!')):
         found.append('ends with punctuation')
+    if ADDRESS.search(template):
+        found.append('addresses the reader; leave out "you" and "your"')
+    for name in QUOTED:
+        if re.search(r'(?<!\\")\{' + name + r'\}|\{' + name + r'\}(?!\\")', template):
+            found.append(f'names {{{name}}} without quotes; write \\"{{{name}}}\\"')
     names = PLACEHOLDER.findall(template)
     for name in names:
         if name in RENAMED:
@@ -119,19 +128,31 @@ def scan(source):
 
 class LogConventionRuleTests(unittest.TestCase):
     def test_a_message_that_follows_the_rules_passes(self):
-        self.assertEqual(violations('Information', '"({Provider}) {Title}: {Kind} ({Step})", tracker.Name, title, kind, step'), [])
+        self.assertEqual(violations('Information', r'"({Provider}) \"{Title}\": {Kind} ({Step})", tracker.Name, title, kind, step'), [])
         self.assertEqual(violations('Error', 'error, "Could not read anime {AnimeId}", animeId'), [])
         self.assertEqual(violations('Warning', '"Could not record progress: {ErrorMessage}", error.Message'), [])
+
+    def test_a_title_without_quotes_fails(self):
+        for name in ('ItemName', 'SeriesName', 'Title'):
+            self.assertEqual(violations('Debug', f'"Ignoring {{{name}}}: has the ignore tag", name'),
+                             [f'names {{{name}}} without quotes; write \\"{{{name}}}\\"'])
+        self.assertEqual(len(violations('Debug', r'"Ignoring \"{ItemName}: has the ignore tag", name')), 1)
+        self.assertEqual(violations('Debug', r'"\"{SeriesName}\" season {SeasonNumber} has \"{ItemName}\"", a, b, c'), [])
+
+    def test_a_line_that_addresses_the_reader_fails(self):
+        self.assertEqual(violations('Information', '"Your toast was seen"'), ['addresses the reader; leave out "you" and "your"'])
+        self.assertEqual(violations('Information', '"Did not send it because you saw the toast"'), ['addresses the reader; leave out "you" and "your"'])
+        self.assertEqual(violations('Information', '"Young titles are matched"'), [])
 
     def test_a_literal_source_prefix_fails(self):
         self.assertEqual(violations('Debug', '"(Sync) Waiting"'), ['starts with (Sync); only ({Provider}) may lead a message'])
         self.assertEqual(len(violations('Debug', '"(Kitsu) Reading the user"')), 1)
 
     def test_a_lead_other_than_provider_fails(self):
-        self.assertEqual(len(violations('Debug', '"({AniDbKey}) Found {ItemName}", key, name')), 1)
+        self.assertEqual(len(violations('Debug', '"({AniDbKey}) Found {AniDbId}", key, id')), 1)
 
     def test_a_tag_fails(self):
-        self.assertEqual(violations('Debug', '"[anidoki-diag] Series {SeriesName}", name'), ['starts with a [tag]'])
+        self.assertEqual(violations('Debug', '"[anidoki-diag] Series {AniDbId}", id'), ['starts with a [tag]'])
 
     def test_trailing_punctuation_fails(self):
         self.assertEqual(violations('Debug', '"Fetching the list..."'), ['contains "..."'])
