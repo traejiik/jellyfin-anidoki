@@ -32,14 +32,14 @@ internal sealed class PlaybackLibraries(ILibraryManager library, AnimeListSource
             included = LibraryFilter.InAnimeLibraries(chosen, library, animeList.Index, item);
         } catch (Exception error) {
             // The update checks again before it reaches a tracker, so measuring is the safe answer.
-            logger.LogDebug("Could not check which library {ItemName} is in, so its playback is measured: {ErrorMessage}", item.Name, error.Message);
+            logger.LogDebug("Could not check the library of \"{ItemName}\", measuring anyway: {ErrorMessage}", item.Name, error.Message);
             included = true;
         }
         if (!known && _answers.Count >= MaxItems)
             _answers.Clear();
         _answers[item.Id] = new Answer(included, chosen, now + KeptFor);
         if (!included && (starts || last is not { Included: false }))
-            logger.LogDebug("Ignoring the playback of {ItemName}, because it is not in an anime library or has no anime ID in a Mixed library", item.Name);
+            logger.LogDebug("Ignoring \"{ItemName}\": {Reason}", item.Name, LibraryFilter.WhyExcluded(chosen, library, item));
         return included;
     }
 

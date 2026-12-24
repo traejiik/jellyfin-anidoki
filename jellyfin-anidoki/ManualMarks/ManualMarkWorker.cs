@@ -19,7 +19,7 @@ public sealed class ManualMarkWorker(ManualMarkQueue queue, ManualMarkStore stor
             // A mark confirmed within the window of a completion of the same item is dropped.
             var claim = ledger.Once(request.UserId, request.SourceItemId, operationId.ToString("N"), CompletionTrigger.ConfirmedManual, CompletionLedger.DedupeWindow);
             switch (runner.EnqueueOnce(request.UserId, OperationKind.ConfirmedManual, source, operation => service.Execute(operationId, operation), claim, operationId,
-                new RetrySubject(request.SourceItemId, OperationKind.ConfirmedManual))) {
+                new RetrySubject(request.SourceItemId, OperationKind.ConfirmedManual), "a confirmed mark")) {
                 case OperationRunner.Admission.Duplicate:
                     logger.LogDebug("Dropped the confirmed mark for {Title}, because a recent watch already updated trackers", request.SourceTitle);
                     // The in-memory prompt says no further confirmation is needed, as it does after a playback update.
@@ -27,7 +27,7 @@ public sealed class ManualMarkWorker(ManualMarkQueue queue, ManualMarkStore stor
                     break;
                 case OperationRunner.Admission.Unavailable(var error):
                     store.Complete(operationId, ManualMarkState.Failed, [], "AniDoki storage is unavailable, so trackers were not updated.");
-                    logger.LogWarning("Manual mark for {Title} was not sent because AniDoki storage is unavailable: {ErrorMessage}", request.SourceTitle, error);
+                    logger.LogWarning("Did not update {Subject}: AniDoki database unavailable ({ErrorMessage})", OperationSources.Quoted(source), error);
                     break;
             }
         }

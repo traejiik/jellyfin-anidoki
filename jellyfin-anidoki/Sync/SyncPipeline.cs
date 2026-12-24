@@ -12,6 +12,7 @@ using jellyfin_anidoki.Execution;
 using jellyfin_anidoki.Logging;
 using jellyfin_anidoki.Matching;
 using jellyfin_anidoki.Notifications;
+using jellyfin_anidoki.Operations;
 using jellyfin_anidoki.Planning;
 using jellyfin_anidoki.Playback;
 using jellyfin_anidoki.Resolution;
@@ -33,7 +34,10 @@ public enum SyncUpdateSource { Playback, LegacyManual, ConfirmedManual, ManualSy
 /// <summary>One linked provider's answer for one item, before anything is written.</summary>
 /// <param name="Resolution">Null when resolving failed; <paramref name="Failure"/> then says why.</param>
 internal sealed record ProviderPass(ITrackerProvider Tracker, Executor Executor, SyncSource Source, SourceResolution? Resolution,
-    TrackerFailureException? Failure);
+    TrackerFailureException? Failure) {
+    /// <summary>How long finding the entry took, for the log.</summary>
+    public long FindMs { get; init; }
+}
 
 /// <summary>
 /// Syncs one watched item to every tracker the user has linked: resolve, plan, re-check, write, record. A provider's
@@ -101,8 +105,9 @@ public class SyncPipeline {
             await pass.Executor.Execute(pass.Resolution!, cancellationToken);
             if (collector?.Outcomes.Any(outcome => outcome.Provider == pass.Tracker.Name && outcome.Kind is OutcomeKind.Failed or OutcomeKind.Unconfirmed) != true)
                 TrackerProgress?.Invoke(pass.Tracker.Name, true);
-            if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("({Provider}) Planned and applied {ItemName} in {ElapsedMs} ms", pass.Tracker.Name, e.Name, LogText.ElapsedMs(started));
+            long updateMs = LogText.ElapsedMs(started);
+            _logger.LogDebug("({Provider}) Took {Duration}: {FindDuration} to find the entry, {UpdateDuration} to update it", pass.Tracker.Name,
+                LogText.Duration(pass.FindMs + updateMs), LogText.Duration(pass.FindMs), LogText.Duration(updateMs));
         }, cancellationToken);
 
     /// <summary>
@@ -123,7 +128,7 @@ public class SyncPipeline {
             _ => PlanPolicy.Automatic
         };
         if (Plugin.Instance?.StorageError is { } storageError) {
-            _logger.LogWarning("Skipping tracker sync because AniDoki storage is unavailable: {StorageError}", storageError);
+            _logger.LogWarning("Did not update {Subject}: AniDoki database unavailable ({ErrorMessage})", OperationSources.Quoted(e), storageError);
             return false;
         }
 
@@ -135,12 +140,12 @@ public class SyncPipeline {
         var video = e as Video;
         UserConfig? userConfig = Plugin.Instance?.PluginConfiguration.UserConfig?.FirstOrDefault(item => item.UserId == userId);
         if (userConfig == null) {
-            _logger.LogDebug("User {UserId} has no AniDoki settings; nothing to sync", userId);
+            _logger.LogDebug("Nothing to update: user has no AniDoki settings");
             return false;
         }
 
         if (userConfig.UserApiAuth == null) {
-            _logger.LogDebug("User {UserId} has no linked tracker; nothing to sync", userId);
+            _logger.LogDebug("Nothing to update: no tracker linked");
             return false;
         }
 
@@ -148,15 +153,12 @@ public class SyncPipeline {
         if (scope != LibraryScope.Excluded && video is Episode or Movie && playedToCompletion) {
             var syncSource = SyncSource.From(video);
             if (syncSource == null) {
-                _logger.LogWarning("{ItemName} has no season or episode number, so it cannot be synced", e.Name);
+                _logger.LogWarning("Could not update trackers for \"{ItemName}\": no season or episode number", e.Name);
                 return false;
             }
             syncSource = syncSource with { IdsOnly = scope == LibraryScope.IdsOnly };
 
-            long idsStarted = Stopwatch.GetTimestamp();
             SourceIds sourceIds = await _sourceIds.Resolve(syncSource);
-            if (_logger.IsEnabled(LogLevel.Debug))
-                _logger.LogDebug("Looked up tracker IDs for {ItemName} in {ElapsedMs} ms", e.Name, LogText.ElapsedMs(idsStarted));
             _apiIds = sourceIds.Ids;
             var rules = new PlanRules(userConfig.PlanToWatchOnly, userConfig.RewatchCompleted, userConfig.AddUnlistedAnime);
             ISourceResolver resolver = new MatchResolver(_resolver, new MatchStore(Plugin.Instance!.Database, _clock), userId,
@@ -167,7 +169,6 @@ public class SyncPipeline {
                     continue;
                 if (skip?.Invoke(userApiAuth.Name) == true || Earlier?.Finished.Contains(userApiAuth.Name) == true)
                     continue;
-                _logger.LogDebug("({Provider}) Syncing {ItemName}", userApiAuth.Name, e.Name);
                 // continue, not return: an unconfigured provider must not skip the providers after it
                 ITrackerClient? client = _clients.Create(userApiAuth.Name, userConfig);
                 if (client == null)
@@ -179,8 +180,6 @@ public class SyncPipeline {
                 long resolveStarted = Stopwatch.GetTimestamp();
                 try {
                     resolution = await resolver.Resolve(syncSource, sourceIds, tracker, cancellationToken);
-                    if (_logger.IsEnabled(LogLevel.Debug))
-                        _logger.LogDebug("({Provider}) Resolved {ItemName} in {ElapsedMs} ms", userApiAuth.Name, e.Name, LogText.ElapsedMs(resolveStarted));
                 } catch (TrackerFailureException failure) {
                     // continue, not rethrow: one provider's failure must not stop the providers after it
                     asked = true;
@@ -189,7 +188,7 @@ public class SyncPipeline {
                 }
 
                 asked = true;
-                await handle(new ProviderPass(tracker, executor, syncSource, resolution, null));
+                await handle(new ProviderPass(tracker, executor, syncSource, resolution, null) { FindMs = LogText.ElapsedMs(resolveStarted) });
             }
         }
         return asked;

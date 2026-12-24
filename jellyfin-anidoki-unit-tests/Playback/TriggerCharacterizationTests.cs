@@ -236,7 +236,7 @@ public partial class TriggerCharacterizationTests {
 
         Assert.DoesNotThrow(() => Stop(_harness.Library.Episode("Fixture Show", 1, 5), true, user));
 
-        Assert.That(_logs.At(LogLevel.Warning), Has.Length.EqualTo(1).And.Some.Contains("storage is unavailable"));
+        Assert.That(_logs.At(LogLevel.Warning), Has.Length.EqualTo(1).And.Some.Contains("trying again during playback"));
     }
 
     [Test]
@@ -513,7 +513,7 @@ public partial class TriggerCharacterizationTests {
         Report("skipped", episode, 1380, false, user);
         StopAt("skipped", episode, 1400, user);
         // The skip may have been an ending, so the stop waits for the segments.
-        await WaitUntil(() => _logs.At(LogLevel.Information).Any(line => line.Contains("Did not count Episode 5 as watched", StringComparison.Ordinal)));
+        await WaitUntil(() => _logs.At(LogLevel.Information).Any(line => line.Contains("Did not count \"Episode 5\"", StringComparison.Ordinal)));
         await _runner.Drain();
 
         Assert.That(_store.ReadForUser(user.Id), Is.Empty);
@@ -562,7 +562,7 @@ public partial class TriggerCharacterizationTests {
         await _runner.Drain();
 
         Assert.That(_store.ReadForUser(user.Id), Has.Count.EqualTo(1));
-        Assert.That(_logs.At(LogLevel.Debug), Has.Some.Contains("Dropped a duplicate stop for Episode 5"));
+        Assert.That(StopLines().Single(), Does.Contain("already counted"));
     }
 
     [Test]
@@ -615,9 +615,9 @@ public partial class TriggerCharacterizationTests {
         Assert.That(_store.ReadForUser(early.Id), Has.Count.EqualTo(1));
     }
 
-    [TestCase("session", true, "at 80%")]
-    [TestCase("", true, "on player exit, not at 80%, because the client sent no session")]
-    [TestCase("session", false, "on player exit, not at 80%, because the item has no runtime")]
+    [TestCase("session", true, "counts at 80%")]
+    [TestCase("", true, "counts at stop, not at 80%: player sent no session")]
+    [TestCase("session", false, "counts at stop, not at 80%: item has no length")]
     public async Task AStartLogsWhenTheTrackersAreUpdated(string playSessionId, bool timed, string expected) {
         var user = NewUser();
         Configure(user.Id);
@@ -628,7 +628,7 @@ public partial class TriggerCharacterizationTests {
 
         Report(playSessionId, episode, 0, true, user);
 
-        Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo($"Playback of Episode 5 updates the trackers for user {user.Id} {expected}"));
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.StartsWith($"\"Episode 5\" started at 0:00, {expected} (ID "));
     }
 
     [Test]
@@ -637,8 +637,7 @@ public partial class TriggerCharacterizationTests {
 
         new Player(this, user, TimedEpisode(), null, "box", deviceOnly: true).Start("17 05:00:00", 0);
 
-        Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo(
-            $"Playback of Episode 5 updates the trackers for user {user.Id} at 80%, but not before the player exits, because the client sent no session"));
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.Contains("counts at stop once past 80%: player sent no session"));
     }
 
     [Test]
@@ -652,8 +651,7 @@ public partial class TriggerCharacterizationTests {
 
         Report("session", episode, 0, true, user);
 
-        Assert.That(_logs.At(LogLevel.Debug), Has.Some.EqualTo($"Playback of Episode 5 updates the trackers for user {user.Id} on player exit: "
-            + "their choice is 95%, the admin's default is player exit and Jellyfin's played percentage is 90%"),
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.Contains("counts at stop (user's 95% is not allowed at Jellyfin's 90%)"),
             "95% is above the server's 90%, so the choice falls back to the default, which is player exit");
     }
 
@@ -696,7 +694,7 @@ public partial class TriggerCharacterizationTests {
         Assert.That((await Finished(user.Id, 1)).Single().Kind, Is.EqualTo(OperationKind.Playback));
         await Task.Delay(200);
         Assert.That(_store.ReadForUser(user.Id), Has.Count.EqualTo(1));
-        Assert.That(_logs.At(LogLevel.Debug), Has.Some.Contains("Dropped a duplicate stop for Episode 5"));
+        Assert.That(StopLines()[1], Does.Contain("already counted").Or.Contain("repeating a stop that counted"));
     }
 
     [Test]

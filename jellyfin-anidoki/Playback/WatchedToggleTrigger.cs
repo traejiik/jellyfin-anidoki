@@ -95,13 +95,13 @@ public sealed class WatchedToggleTrigger(
         // A mark made within the window of a completion of the same item is dropped.
         var claim = ledger.Once(userId, item.Id, Guid.NewGuid().ToString("N"), CompletionTrigger.Toggle, CompletionLedger.DedupeWindow);
         switch (runner.EnqueueOnce(userId, OperationKind.WatchedToggle, OperationSources.Describe(item), operation => Update(item, userId, operation), claim,
-            retry: new RetrySubject(item.Id, OperationKind.WatchedToggle))) {
+            retry: new RetrySubject(item.Id, OperationKind.WatchedToggle), origin: "a watched mark")) {
             case OperationRunner.Admission.Started(var handle):
                 // One batch at a time, so a mass update reaches the trackers in order.
                 await handle.Completion;
                 break;
             case OperationRunner.Admission.Unavailable(var error):
-                _logger.LogWarning("Watched-mark update for {ItemName} was not started because AniDoki storage is unavailable: {ErrorMessage}", item.Name, error);
+                _logger.LogWarning("Did not update {Subject}: AniDoki database unavailable ({ErrorMessage})", OperationSources.Quoted(item), error);
                 break;
             default:
                 _logger.LogDebug("Dropped the watched mark for {ItemName}, because a recent watch already updated trackers", item.Name);

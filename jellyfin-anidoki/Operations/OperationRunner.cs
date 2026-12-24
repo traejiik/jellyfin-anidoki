@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,10 +41,11 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
             bool isRetry = kind == OperationKind.Retry;
             store.Create(id, userId, kind, source, previewOf, isRetry ? retry?.Attempt : null, isRetry ? retry?.RetryOf : null);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogWarning("{OperationKind} for user {UserId} was not started because AniDoki storage is unavailable: {ErrorMessage}", kind, userId, error.Message);
+            using IDisposable? label = logger.Label(OperationLogText.Label(kind), id);
+            logger.LogWarning("Did not start {Work}: AniDoki database unavailable ({ErrorMessage})", OperationLogText.Work(kind, source), error.Message);
             return null;
         }
-        return Launch(id, userId, kind, run, retry);
+        return Launch(id, userId, kind, source, run, retry);
     }
 
     /// <summary>What became of <see cref="EnqueueOnce"/>.</summary>
@@ -63,8 +65,9 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
     /// As <see cref="Enqueue"/>, but only if <paramref name="claim"/> allows it. What the operation is for and the operation itself are
     /// recorded in one transaction, so a crash or a busy database leaves both or neither. The caller logs a failure.
     /// </summary>
+    /// <param name="origin">What started it, for its first log line: "Playback 2cf8caf9" or "a watched mark".</param>
     public Admission EnqueueOnce(Guid userId, OperationKind kind, string source, Func<OperationContext, Task> run, OperationClaim claim, Guid? operationId = null,
-        RetrySubject? retry = null) {
+        RetrySubject? retry = null, string? origin = null) {
         Guid id = operationId ?? Guid.NewGuid();
         try {
             if (!store.CreateClaimed(id, userId, kind, source, claim))
@@ -72,16 +75,16 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
             return new Admission.Unavailable(error.Message);
         }
-        return new Admission.Started(Launch(id, userId, kind, run, retry));
+        return new Admission.Started(Launch(id, userId, kind, source, run, retry, origin));
     }
 
-    private Handle Launch(Guid id, Guid userId, OperationKind kind, Func<OperationContext, Task> run, RetrySubject? retry) {
+    private Handle Launch(Guid id, Guid userId, OperationKind kind, string source, Func<OperationContext, Task> run, RetrySubject? retry, string? origin = null) {
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
         // Joining the gate's queue here, before returning, keeps one user's operations in the order they were enqueued.
         Task<IDisposable> gate = SyncExecutionGate.Shared.Enter(userId, cancellation.Token);
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _active[id] = (cancellation, completion.Task);
-        _ = Execute(id, userId, kind, run, retry, gate, cancellation, completion);
+        _ = Execute(id, userId, kind, source, run, retry, origin, gate, cancellation, completion);
         return new Handle(id, completion.Task);
     }
 
@@ -101,12 +104,13 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
     internal Task Drain() => Task.WhenAll(_active.Values.Select(active => active.Completion).ToArray());
 
     public Task StartAsync(CancellationToken cancellationToken) {
+        using IDisposable? label = logger.Label("Startup");
         try {
             int interrupted = store.MarkInterrupted();
             if (interrupted > 0)
-                logger.LogInformation("Marked {Count} operations left by the previous run as interrupted", interrupted);
+                logger.LogInformation("Marked {Count} unfinished {Noun} from before the restart as interrupted", interrupted, LogText.Plural(interrupted, "Sync"));
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogWarning("Could not review operations left by the previous run: {ErrorMessage}", error.Message);
+            logger.LogWarning("Could not check for unfinished Syncs from before the restart: {ErrorMessage}", error.Message);
         }
         _retention = new Timer(_ => RemoveOldOperations(), null, TimeSpan.Zero, TimeSpan.FromDays(1));
         return Task.CompletedTask;
@@ -120,7 +124,8 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         try {
             await Drain().WaitAsync(cancellationToken);
         } catch (OperationCanceledException) {
-            logger.LogWarning("Jellyfin stopped before every operation had finished");
+            using IDisposable? label = logger.Label("Shutdown");
+            logger.LogWarning("Jellyfin stopped before every Sync had finished");
         }
     }
 
@@ -129,10 +134,11 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         _stopping.Dispose();
     }
 
-    private async Task Execute(Guid id, Guid userId, OperationKind kind, Func<OperationContext, Task> run, RetrySubject? retry, Task<IDisposable> gate,
-        CancellationTokenSource cancellation, TaskCompletionSource completion) {
+    private async Task Execute(Guid id, Guid userId, OperationKind kind, string source, Func<OperationContext, Task> run, RetrySubject? retry, string? origin,
+        Task<IDisposable> gate, CancellationTokenSource cancellation, TaskCompletionSource completion) {
         var context = new OperationContext(id, userId, store, logger, cancellation.Token,
-            retry != null && retries != null ? outcomes => ScheduleRetries(id, userId, retry, outcomes) : null);
+            retry != null && retries != null ? outcomes => ScheduleRetries(id, userId, source, retry, outcomes) : null);
+        string work = OperationLogText.Work(kind, source);
         IDisposable? lease = null;
         IDisposable? scope = null;
         try {
@@ -144,16 +150,23 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
                 ["OperationId"] = id,
                 ["OperationKind"] = kind,
                 ["UserId"] = userId,
-                [LogLabel.Property] = LogLabel.Text(Label(kind), id),
+                [LogLabel.Property] = LogLabel.Text(OperationLogText.Label(kind), id),
             });
             lease = await gate;
             cancellation.Token.ThrowIfCancellationRequested();
-            logger.LogDebug("{OperationKind} {OperationId} started for user {UserId}", kind, id, userId);
+            LogStarted(id, userId, kind, work, retry, origin);
+            long started = Stopwatch.GetTimestamp();
             store.MarkRunning(id);
             await run(context);
             OperationState state = context.Result ?? OperationStates.FromOutcomes(context.Outcomes);
             store.Finish(id, state, context.Message);
-            logger.LogInformation("{OperationKind} {OperationId} finished as {OperationState}", kind, id, state);
+            string? result = OperationLogText.Result(kind, context.Outcomes, context.Message);
+            if (result == OperationLogText.Nothing)
+                logger.LogInformation("Finished {Work}: {Result}", work, result);
+            else if (result != null)
+                logger.LogInformation("Finished {Work}: {Result} in {Duration}", work, result, LogText.Since(started));
+            else
+                logger.LogInformation("Finished {Work} in {Duration}", work, LogText.Since(started));
             // Usually settled already, by work that said whether each tracker will be retried before it finished.
             context.SettleRetries();
         } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
@@ -162,9 +175,9 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
             TryFinish(id, state, context.Message ?? (stopping
                 ? "Jellyfin stopped before this finished. Updates already sent were kept."
                 : "Cancelled. Updates already sent were kept."));
-            logger.LogInformation("{OperationKind} {OperationId} finished as {OperationState}", kind, id, state);
+            logger.LogInformation("Stopped {Work}: {Reason}, updates already sent were kept", work, stopping ? "Jellyfin is stopping" : "cancelled");
         } catch (Exception error) {
-            logger.LogError(error, "{OperationKind} {OperationId} stopped unexpectedly", kind, id);
+            logger.LogError(error, "Stopped unexpectedly during {Work}", work);
             TryFinish(id, OperationState.Failed, "Stopped unexpectedly. Updates already sent were kept; see the Jellyfin log.");
         } finally {
             lease?.Dispose();
@@ -175,19 +188,21 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         }
     }
 
-    /// <summary>What the log file calls an operation, before its short ID.</summary>
-    private static string Label(OperationKind kind) => kind switch {
-        OperationKind.PreviewToTrackers or OperationKind.PreviewFromTrackers => "Preview",
-        OperationKind.Edit => "Edit",
-        OperationKind.ResolutionCheck => "Check",
-        _ => "Sync"
-    };
+    /// <summary>The first line, and the only one with the full ID and the user; the stock log templates print no scopes.</summary>
+    private void LogStarted(Guid id, Guid userId, OperationKind kind, string work, RetrySubject? retry, string? origin) {
+        if (kind == OperationKind.Retry && retry?.Provider is { } provider)
+            logger.LogDebug("({Provider}) Trying {Work} again, {Attempt} of {MaxAttempts} (ID {OperationId}, user {UserId})", provider, work, retry.Attempt, RetryQueue.MaxAttempts, id, userId);
+        else if (OperationLogText.IsOneUpdate(kind))
+            logger.LogDebug("Updating trackers for {Work}{Origin} (ID {OperationId}, user {UserId})", work, origin == null ? "" : $", from {origin}", id, userId);
+        else
+            logger.LogDebug("Started {Work} (ID {OperationId}, user {UserId})", work, id, userId);
+    }
 
     /// <summary>
     /// Hands the outcomes to the retry queue. A storage failure here never fails the update that already ran.
     /// </summary>
     /// <returns>The trackers that will be retried; none when the queue could not be written.</returns>
-    private IReadOnlySet<ApiName> ScheduleRetries(Guid id, Guid userId, RetrySubject retry, IReadOnlyCollection<ProviderWriteOutcome> outcomes) {
+    private IReadOnlySet<ApiName> ScheduleRetries(Guid id, Guid userId, string source, RetrySubject retry, IReadOnlyCollection<ProviderWriteOutcome> outcomes) {
         var scheduled = new HashSet<ApiName>();
         if (retries == null)
             return scheduled;
@@ -195,22 +210,22 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         try {
             decisions = retries.AfterOperation(id, userId, retry, outcomes);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogWarning("Could not schedule tracker retries: {ErrorMessage}", error.Message);
+            logger.LogWarning("Could not read or save the waiting retries: {ErrorMessage}", error.Message);
             return scheduled;
         }
+        string subject = OperationSources.Quoted(source);
         foreach (var decision in decisions) {
             switch (decision.Kind) {
                 case RetryDecisionKind.Scheduled:
                     scheduled.Add(decision.Provider);
-                    int minutes = (int)Math.Ceiling(((decision.DueUtc ?? DateTimeOffset.UtcNow) - DateTimeOffset.UtcNow).TotalMinutes);
-                    logger.LogInformation("({Provider}) Will retry {Title} in {Minutes} minutes, attempt {Attempt} of {MaxAttempts}",
-                        decision.Provider, decision.Title, Math.Max(minutes, 1), decision.Attempt, RetryQueue.MaxAttempts);
+                    logger.LogInformation("({Provider}) Could not update {Subject}, trying again in {Wait} ({Attempt} of {MaxAttempts})",
+                        decision.Provider, subject, LogText.Wait((decision.DueUtc ?? DateTimeOffset.UtcNow) - DateTimeOffset.UtcNow), decision.Attempt, RetryQueue.MaxAttempts);
                     break;
                 case RetryDecisionKind.Dropped:
-                    logger.LogInformation("({Provider}) Gave up updating {Title} after {Count} attempts", decision.Provider, decision.Title, decision.Attempt);
+                    logger.LogWarning("({Provider}) Gave up on {Subject} after {Count} tries", decision.Provider, subject, decision.Attempt + 1);
                     break;
                 default:
-                    logger.LogDebug("({Provider}) Cleared the pending retry for {Title}", decision.Provider, decision.Title);
+                    logger.LogDebug("({Provider}) No more retries needed for {Subject}", decision.Provider, subject);
                     break;
             }
         }
@@ -221,7 +236,7 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         try {
             store.Finish(id, state, message);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogWarning("Could not record the result of operation {OperationId}: {ErrorMessage}", id, error.Message);
+            logger.LogWarning("Could not save the result to Sync History: {ErrorMessage}", error.Message);
         }
     }
 
@@ -229,9 +244,9 @@ public sealed class OperationRunner(OperationStore store, ILogger<OperationRunne
         try {
             int removed = store.DeleteFinishedBefore(Retention);
             if (removed > 0)
-                logger.LogDebug("Removed {Count} operations older than {RetentionDays} days", removed, Retention.TotalDays);
+                logger.LogDebug("Removed {Count} {Noun} older than {RetentionDays} days from Sync History", removed, removed == 1 ? "entry" : "entries", Retention.TotalDays);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            logger.LogWarning("Could not remove old operations: {ErrorMessage}", error.Message);
+            logger.LogWarning("Could not remove old entries from Sync History: {ErrorMessage}", error.Message);
         }
     }
 }

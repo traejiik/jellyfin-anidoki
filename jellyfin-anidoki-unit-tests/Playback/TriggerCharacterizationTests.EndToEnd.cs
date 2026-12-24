@@ -154,7 +154,7 @@ public partial class TriggerCharacterizationTests {
         var item = Seed(TraceItem.MidSeason, 1420);
         var player = new Player(this, user, item, "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:01:00", 60);
         // Read in the background: the clock here outruns it, a real player does not.
-        await _watches.SegmentsOf(user.Id, item.Id, Guid.Parse(WatchId(_logs.At(LogLevel.Debug).First(line => line.Contains("is at 10 s", StringComparison.Ordinal)))))!;
+        await _watches.SegmentsOf(user.Id, item.Id, StartedWatch())!;
         player.Report("17 05:01:00.500", 330).PlayTo("17 05:09:30", 840).Report("17 05:09:30.500", 840 + secondSkip)
             .PlayTo("17 05:12:00", 1100);
         for (int position = 1101; position < countsAt; position++)
@@ -166,7 +166,7 @@ public partial class TriggerCharacterizationTests {
 
         player.PlayTo("17 05:17:00", 1410).Stop("17 05:17:01");
         Assert.That(await Result(user, "phone"), Is.EqualTo(Seen.Once));
-        Assert.That(StopLines().Single(), Does.Contain($"skipped {charged} s with 284 s allowed").And.Contain("recognised 95 s"));
+        Assert.That(StopLines().Single(), Does.Contain($"\"other\": \"4:{charged - 240}\"").And.Contain("\"allowed\": \"4:44\"").And.Contain("\"recognised\": \"1:35\""));
     }
 
     private void Segments(params (MediaSegmentType Type, int Start, int End)[] segments) {
@@ -331,7 +331,7 @@ public partial class TriggerCharacterizationTests {
         Assert.That(_checkpoints.Load(user.Id, film.Id), Has.Count.EqualTo(off ? 0 : 1));
         if (off) {
             Assert.That(_logs.Entries.Select(line => line.Message), Is.EqualTo(new[] {
-                "Ignoring the playback of Fixture Movie, because it is not in an anime library or has no anime ID in a Mixed library"
+                "Ignoring \"Fixture Movie\": not in an anime library"
             }), "one line for the whole playback");
         }
         Assert.That(TraceProviders.Select(provider => _harness.Tracker(provider).Reads.Count == 0), Is.All.EqualTo(off));

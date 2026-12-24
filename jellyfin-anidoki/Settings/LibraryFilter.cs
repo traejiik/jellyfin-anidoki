@@ -44,11 +44,11 @@ public static class LibraryFilter {
             return LibraryScope.Included;
         try {
             LibraryScope scope = AnimeScope(animeLibraries, libraryManager, animeList, item);
-            if (scope == LibraryScope.Excluded)
-                logger.LogDebug("{ItemName} is not in an anime library, or has no anime ID in a Mixed library; ignoring it", item.Name);
+            if (scope == LibraryScope.Excluded && logger.IsEnabled(LogLevel.Debug))
+                logger.LogDebug("Ignoring \"{ItemName}\": {Reason}", item.Name, WhyExcluded(animeLibraries, libraryManager, item));
             return scope;
         } catch (Exception e) {
-            logger.LogWarning(e, "Could not check which library {ItemName} is in; ignoring it", item.Name);
+            logger.LogWarning(e, "Ignoring \"{ItemName}\": could not check its library", item.Name);
             return LibraryScope.Excluded;
         }
     }
@@ -76,7 +76,7 @@ public static class LibraryFilter {
                 .ToHashSet(StringComparer.Ordinal);
         } catch (Exception e) {
             // Each item is still checked on its own later, so reading everything is slower but never wrong.
-            logger.LogWarning(e, "Could not read the anime libraries' folders; reading every library");
+            logger.LogWarning(e, "Could not read the anime libraries' folders, reading every library");
             return items.ToList();
         }
         return items.Where(item => topFolderPath(item) is { } path && folders.Contains(path)).ToList();
@@ -89,6 +89,12 @@ public static class LibraryFilter {
     public static bool InAnimeLibraries(IReadOnlyCollection<AnimeLibrary> animeLibraries, ILibraryManager libraryManager, AnimeListIndex animeList,
         BaseItem item) =>
         AnimeScope(animeLibraries, libraryManager, animeList, item) != LibraryScope.Excluded;
+
+    /// <summary>Why an item the anime libraries leave out is left out, for the log.</summary>
+    internal static string WhyExcluded(IReadOnlyCollection<AnimeLibrary> animeLibraries, ILibraryManager libraryManager, BaseItem item) =>
+        LibrariesOf(libraryManager, item).Any(id => animeLibraries.Any(entry => entry.LibraryId == id && entry.Mode == AnimeLibraryMode.Mixed))
+            ? "no anime ID, in a Mixed library"
+            : "not in an anime library";
 
     private static LibraryScope AnimeScope(IReadOnlyCollection<AnimeLibrary> animeLibraries, ILibraryManager libraryManager, AnimeListIndex animeList,
         BaseItem item) =>

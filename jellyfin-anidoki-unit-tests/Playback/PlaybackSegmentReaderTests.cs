@@ -151,7 +151,7 @@ public class PlaybackSegmentReaderTests {
         PlaybackSegments read = await _reader.ReadAsync(_episode);
 
         Assert.That(read.Ranges.Length, Is.Zero);
-        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not read the media segments of Episode 5: the database is locked" }));
+        Assert.That(_logs.At(LogLevel.Warning), Is.EqualTo(new[] { "Could not read the skip markers of \"Episode 5\": the database is locked" }));
     }
 
     [Test]
@@ -188,12 +188,14 @@ public class PlaybackSegmentReaderTests {
 
     [Test]
     public async Task TheLogNamesEachMarker() {
-        Returns(Marker(MediaSegmentType.Intro, 60, 150), Marker(MediaSegmentType.Intro, 65, 155), Marker(MediaSegmentType.Unknown, 200, 300));
+        Returns(Marker(MediaSegmentType.Intro, 60, 150), Marker(MediaSegmentType.Intro, 65, 155), Marker(MediaSegmentType.Intro, 60, 150), Marker(MediaSegmentType.Unknown, 200, 300));
+        Guid watch = Guid.NewGuid();
 
-        await _reader.ReadAsync(_episode);
+        await _reader.ReadAsync(_episode, watchId: watch);
 
         Assert.That(_logs.At(LogLevel.Debug), Is.EqualTo(new[] {
-            "Found 2 media segments for Episode 5, covering 95 s: Intro 60-150 s, Intro 65-155 s; ignored 1"
-        }));
+            "\"Episode 5\" has skip markers: intro 1:00–2:30, intro 1:05–2:35 (ignored 1 that cannot be used)"
+        }), "one that two sources agree on is listed once");
+        Assert.That(_logs.Entries.Single().Scope["LogLabel"], Is.EqualTo($"Playback {watch.ToString()[..8]}"));
     }
 }

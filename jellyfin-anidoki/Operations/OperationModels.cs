@@ -60,4 +60,14 @@ internal static class OperationSources {
     public static string Describe(BaseItem item) => item is Episode episode
         ? $"{episode.SeriesName ?? "Unknown series"} · episode {episode.IndexNumber?.ToString() ?? "?"}"
         : item.Name ?? "Unknown item";
+
+    /// <summary><see cref="Describe"/> as the log writes it: "FLCL" episode 4.</summary>
+    public static string Quoted(BaseItem item) => Quoted(Describe(item));
+
+    /// <summary>A stored label as the log writes it: the title in quotes, the episode after them.</summary>
+    public static string Quoted(string source) {
+        const string separator = " · episode ";
+        int split = source.LastIndexOf(separator, StringComparison.Ordinal);
+        return split < 0 ? $"\"{source}\"" : $"\"{source[..split]}\" episode {source[(split + separator.Length)..]}";
+    }
 }

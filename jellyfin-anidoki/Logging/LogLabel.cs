@@ -24,8 +24,8 @@ internal static class LogLabel {
     /// <summary>The label for a class whose lines are usually about one thing; null for a class that does many callers' work.</summary>
     public static string? ForClass(string category) => category[(category.LastIndexOf('.') + 1)..] switch {
         "AniDokiLogFile" or "Plugin" or "PluginPagesCleanup" or "CompletionRequeue" => "Startup",
-        "PlaybackListener" or "PlaybackSegmentReader" or "WatchTracker" => "Playback",
-        "WatchedToggleTrigger" or "UserDataServerEntry" or "ManualMarkRequestFilter" or "ManualMarkService" or "ManualMarkWorker" => "Marks",
+        "PlaybackListener" or "PlaybackSegmentReader" or "UserDataServerEntry" => "Playback",
+        "WatchedToggleTrigger" or "ManualMarkRequestFilter" or "ManualMarkService" or "ManualMarkWorker" => "Marks",
         "RetryWorker" or "RetryQueue" => "Retries",
         "WatchCheckpointWriter" or "OperationRunner" => "Upkeep",
         "DiscordNotificationDispatcher" => "Discord",

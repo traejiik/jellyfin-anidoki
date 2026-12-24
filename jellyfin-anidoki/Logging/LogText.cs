@@ -52,6 +52,16 @@ internal static class LogText {
             : string.Create(CultureInfo.InvariantCulture, $"{time.Minutes}:{time.Seconds:00}");
     }
 
+    /// <summary>The noun for a count, for nouns that take an s.</summary>
+    public static string Plural(int count, string noun) => count == 1 ? noun : noun + "s";
+
+    /// <summary>A wait in whole minutes, or in hours from two hours on, rounded up.</summary>
+    public static string Wait(TimeSpan wait) {
+        int minutes = Math.Max((int)Math.Ceiling(wait.TotalMinutes), 1);
+        int hours = (int)Math.Ceiling(minutes / 60.0);
+        return minutes < 120 ? $"{minutes} {Plural(minutes, "minute")}" : $"{hours} hours";
+    }
+
     /// <summary>How long something took: tenths of a second up to a minute, whole seconds after that. Never "0.0 s".</summary>
     public static string Duration(long milliseconds) => milliseconds >= 60_000
         ? string.Create(CultureInfo.InvariantCulture, $"{milliseconds / 1000} s")

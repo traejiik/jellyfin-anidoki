@@ -97,9 +97,9 @@ public class UserDataServerEntry : IHostedService {
     private void EndWindow(UserDataSaveEventArgs e) {
         try {
             if (_ledger.EndWindow(e.UserId, e.Item.Id) > 0)
-                _logger.LogDebug("Cleared the recorded watch of {ItemName}, because it was marked unwatched", e.Item.Name);
+                _logger.LogDebug("Cleared the count of \"{ItemName}\": marked unwatched", e.Item.Name);
         } catch (Exception error) when (error is InvalidOperationException or SqliteException) {
-            _logger.LogDebug("Could not clear the recorded watch of {ItemName}: {ErrorMessage}", e.Item.Name, error.Message);
+            _logger.LogDebug("Could not clear the count of \"{ItemName}\": {ErrorMessage}", e.Item.Name, error.Message);
         }
     }
 }

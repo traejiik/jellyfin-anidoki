@@ -73,10 +73,9 @@ public class OperationScopeTests {
         var handle = _runner.Enqueue(Guid.NewGuid(), OperationKind.Playback, "Fixture Show · episode 5", _ => Task.CompletedTask)!;
         await handle.Completion;
 
-        LogEntry started = _logs.Entries.Single(entry => entry.Level == LogLevel.Debug && entry.Message.Contains("started"));
-        LogEntry finished = _logs.Entries.Single(entry => entry.Message.Contains("finished as"));
+        LogEntry started = _logs.Entries.Single(entry => entry.Level == LogLevel.Debug);
+        LogEntry finished = _logs.Entries.Single(entry => entry.Message.StartsWith("Finished"));
         Assert.That(started.Properties["OperationId"], Is.EqualTo(handle.OperationId));
-        Assert.That(finished.Properties["OperationId"], Is.EqualTo(handle.OperationId));
         Assert.That(finished.Scope["OperationId"], Is.EqualTo(handle.OperationId));
     }
 

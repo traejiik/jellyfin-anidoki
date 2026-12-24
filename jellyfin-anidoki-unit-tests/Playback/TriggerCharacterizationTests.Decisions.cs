@@ -16,14 +16,16 @@ namespace jellyfin_anidoki_unit_tests.Playback;
 
 /// <summary>What the log says about each playback decision (H8.1): why it counted or not, once per change, without anything private.</summary>
 public partial class TriggerCharacterizationTests {
-    private string[] ProgressLines() => _logs.At(LogLevel.Debug).Where(line => line.Contains(" is at ", StringComparison.Ordinal)).ToArray();
+    private string[] ProgressLines() => _logs.At(LogLevel.Debug).Where(line => Regex.IsMatch(line, "^\"[^\"]+\" at ")).ToArray();
 
-    private string[] StopLines() => _logs.At(LogLevel.Debug).Where(line => line.Contains(" stopped at ", StringComparison.Ordinal)).ToArray();
+    private string[] StopLines() => _logs.At(LogLevel.Debug).Where(line => line.Contains("\" stopped at ", StringComparison.Ordinal)).ToArray();
 
-    /// <summary>The line without its watch ID, which is new every time.</summary>
-    private static string WithoutId(string line) => Regex.Replace(line, "watch [0-9a-f-]{36}", "watch #");
+    /// <summary>The labels of the lines whose text contains <paramref name="text"/>: which watch each belongs to.</summary>
+    private string?[] Labels(string text) => _logs.Entries.Where(entry => entry.Message.Contains(text, StringComparison.Ordinal))
+        .Select(entry => entry.Scope.GetValueOrDefault("LogLabel")?.ToString()).ToArray();
 
-    private static string WatchId(string line) => Regex.Match(line, "watch ([0-9a-f-]{36})").Groups[1].Value;
+    /// <summary>The full ID of the first watch that started.</summary>
+    private Guid StartedWatch() => (Guid)_logs.Entries.First(entry => entry.Message.Contains("\" started at ", StringComparison.Ordinal)).Properties["WatchId"]!;
 
     [Test]
     public async Task AWatchLogsOneLineAMinuteAndOneWhenItPassesThePercentage() {
@@ -35,10 +37,20 @@ public partial class TriggerCharacterizationTests {
         player.PlayTo("17 05:20:00", 1200);
 
         Assert.That(ProgressLines(), Has.Length.EqualTo(21), "nine more minutes, the change at 1140 s, and a minute after that");
-        Assert.That(ProgressLines().Count(line => line.Contains("it reached the target", StringComparison.Ordinal)), Is.EqualTo(1));
-        Assert.That(WithoutId(ProgressLines().Single(line => line.Contains("it reached the target", StringComparison.Ordinal))), Is.EqualTo(
-            $"Playback of Episode 5 is at 1140 s, paused False, for user {user.Id}: it reached the target; credited 1140 s of the 1136 s needed "
-            + "(played 1140 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 114 progress reports, watch # by play session, target 80%, the user's choice, seek protection Balanced"));
+        Assert.That(ProgressLines().Where(line => line.Contains("target reached", StringComparison.Ordinal)),
+            Is.EqualTo(new[] { "\"Episode 5\" at 19:00, credited 19:00 of 18:56 needed, target reached" }));
+    }
+
+    /// <summary>The full ID is written once; every later line carries its start, the counted line too.</summary>
+    [Test]
+    public async Task EveryLineOfAWatchCarriesItsShortId() {
+        var user = await StartTrace();
+        new Player(this, user, TraceEpisode(1420), "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:20:00", 1200).Stop("17 05:20:01", completed: false);
+        await _runner.Drain();
+
+        Assert.That(_logs.At(LogLevel.Debug), Has.One.EqualTo($"\"Episode 5\" started at 0:00, counts at 80% (ID {StartedWatch()}, user {user.Id})"));
+        Assert.That(_logs.At(LogLevel.Debug), Has.One.EqualTo("\"Episode 5\" counted at 19:00"));
+        Assert.That(Labels("\"Episode 5\"").Distinct(), Is.EqualTo(new[] { $"Playback {StartedWatch().ToString()[..8]}" }));
     }
 
     [Test]
@@ -61,12 +73,25 @@ public partial class TriggerCharacterizationTests {
 
         new Player(this, user, TraceEpisode(1420), "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:05:00", 300).Stop("17 05:05:05", completed: false);
 
-        Assert.That(StopLines().Select(WithoutId), Is.EqualTo(new[] {
-            $"Playback of Episode 5 stopped at 300 s, last reported at 300 s, for user {user.Id}: it stayed below the target; credited 300 s of the 1136 s needed "
-            + "(played 300 s, skipped 0 s with 284 s allowed, recognised 0 s, restored 0 s), 30 progress reports judged by Measured, watch # by play session, "
-            + "target 80%, the user's choice, seek protection Balanced"
+        Assert.That(StopLines(), Is.EqualTo(new[] {
+            """
+            "Episode 5" stopped at 5:00, not counted yet
+            {
+              "credited": "5:00 of 18:56 needed",
+              "played": "5:00",
+              "restored": "0:00",
+              "skipped": {
+                "recognised": "0:00",
+                "other": "0:00",
+                "allowed": "4:44"
+              },
+              "target": "80%, user's choice",
+              "seekProtection": "Balanced",
+              "reports": 30,
+              "matchedBy": "play session"
+            }
+            """
         }));
-        Assert.That(WatchId(StopLines().Single()), Is.EqualTo(WatchId(ProgressLines()[0])));
     }
 
     [Test]
@@ -76,8 +101,8 @@ public partial class TriggerCharacterizationTests {
 
         new Player(this, user, TraceEpisode(1420), "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:22:00", 1320).Stop("17 05:22:05", completed: false);
 
-        Assert.That(StopLines().Single(), Does.Contain("Jellyfin did not count it as finished").And.Contain("judged by NotPlayedToCompletion")
-            .And.Contain("target player exit, the user's choice"));
+        Assert.That(StopLines().Single(), Does.Contain("not finished for Jellyfin").And.Contain("\"judgedBy\": \"NotPlayedToCompletion\"")
+            .And.Contain("\"target\": \"stop, user's choice\""));
     }
 
     /// <summary>The line Episode 10 needed: the re-seek was charged, and only the allowance came back.</summary>
@@ -92,9 +117,8 @@ public partial class TriggerCharacterizationTests {
         // The skip may have been an ending, so the stop waits for the segments.
         await WaitUntil(() => StopLines().Length > 0);
 
-        Assert.That(WithoutId(StopLines().Single()), Does.StartWith(
-            $"Playback of Episode 10 stopped at 1300 s, last reported at 1300 s, for user {user.Id}: it stayed below the target; credited 1000 s of the 1232 s needed "
-            + "(played 632 s, skipped 607 s with 308 s allowed, recognised 0 s, restored 60 s)"));
+        Assert.That(StopLines().Single(), Does.StartWith("\"Episode 10\" stopped at 21:40, not counted yet").And.Contain("\"credited\": \"16:40 of 20:32 needed\"")
+            .And.Contain("\"played\": \"10:32\"").And.Contain("\"restored\": \"1:00\"").And.Contain("\"other\": \"10:07\"").And.Contain("\"allowed\": \"5:08\""));
     }
 
     [Test]
@@ -106,9 +130,9 @@ public partial class TriggerCharacterizationTests {
         await _runner.Drain();
 
         Assert.That(StopLines(), Has.Length.EqualTo(2));
-        Assert.That(StopLines()[0], Does.Contain("it counted").And.Contain("by Jellyfin session"));
-        Assert.That(StopLines()[1], Does.Contain("it repeats a stop that counted"));
-        Assert.That(WatchId(StopLines()[1]), Is.EqualTo(WatchId(StopLines()[0])));
+        Assert.That(StopLines()[0], Does.StartWith("\"Episode 5\" stopped at 23:00, counted\n").And.Contain("\"matchedBy\": \"Jellyfin session\""));
+        Assert.That(StopLines()[1], Does.Contain("repeating a stop that counted"));
+        Assert.That(Labels("\" stopped at ").Distinct().Count(), Is.EqualTo(1));
     }
 
     [Test]
@@ -118,7 +142,7 @@ public partial class TriggerCharacterizationTests {
         new Player(this, user, TraceEpisode(1420), "play", "phone").Start("17 05:00:00", 0).PlayTo("17 05:19:30", 1170).Stop("17 05:19:31", completed: false);
         await _runner.Drain();
 
-        Assert.That(StopLines().Single(), Does.Contain("it was already counted during playback"));
+        Assert.That(StopLines().Single(), Does.StartWith("\"Episode 5\" stopped at 19:30, already counted\n"));
     }
 
     [Test]
@@ -128,7 +152,8 @@ public partial class TriggerCharacterizationTests {
         new Player(this, user, TraceEpisode(1420), null, "web").At("17 05:00:00", 1300).Stop("17 05:00:01");
         await _runner.Drain();
 
-        Assert.That(StopLines().Single(), Does.Contain("stopped at 1300 s, last reported at (null) s").And.Contain("0 progress reports judged by StopPosition"));
+        Assert.That(StopLines().Single(), Does.Contain("stopped at 21:40").And.Contain("\"lastReport\": \"an unknown position\"")
+            .And.Contain("\"reports\": 0").And.Contain("\"judgedBy\": \"StopPosition\""));
     }
 
     [Test]
@@ -139,7 +164,7 @@ public partial class TriggerCharacterizationTests {
             _sessions.Raise(s => s.PlaybackProgress += null, new PlaybackProgressEventArgs { Users = [user], Item = TraceEpisode(1420), PlaybackPositionTicks = 100 * Second });
 
         Assert.That(ProgressLines(), Is.Not.Empty);
-        Assert.That(ProgressLines(), Is.All.Contains("it is not measured, because the client sent no session"));
+        Assert.That(ProgressLines(), Is.All.Contains("not measured: player sent no session"));
     }
 
     [Test]
@@ -168,9 +193,10 @@ public partial class TriggerCharacterizationTests {
         Report("shared", episode, 10, false, early, late);
 
         Assert.That(ProgressLines(), Has.Length.EqualTo(2));
-        Assert.That(ProgressLines().Select(WatchId).Distinct().Count(), Is.EqualTo(2));
-        Assert.That(ProgressLines(), Has.One.Contains($"for user {early.Id}").And.One.Contains($"for user {late.Id}"));
-        Assert.That(ProgressLines(), Has.One.Contains("target 80%, the user's choice").And.One.Contains("target player exit, the admin's default"));
+        Assert.That(Labels("\"Episode 5\" at ").Distinct().Count(), Is.EqualTo(2));
+        string[] starts = _logs.At(LogLevel.Debug).Where(line => line.Contains("\" started at ", StringComparison.Ordinal)).ToArray();
+        Assert.That(starts, Has.One.Contains("counts at 80%").And.One.Contains("counts at stop (admin default)"));
+        Assert.That(starts, Has.One.Contains($"user {early.Id})").And.One.Contains($"user {late.Id})"));
     }
 
     [Test]

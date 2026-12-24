@@ -260,7 +260,7 @@ public partial class TriggerCharacterizationTests {
         player.Stop("17 05:23:30", completed: false);
         await _runner.Drain();
         Assert.That(Operations(user), Is.Zero);
-        Assert.That(ProgressLines().Count(line => line.Contains("it is waiting for the player to confirm the position", StringComparison.Ordinal)), Is.EqualTo(5), "one a minute");
+        Assert.That(ProgressLines().Count(line => line.Contains("waiting for the player to confirm", StringComparison.Ordinal)), Is.EqualTo(5), "one a minute");
     }
 
     [Test]
@@ -343,7 +343,7 @@ public partial class TriggerCharacterizationTests {
 
         Assert.That(Triggers(user.Id, episode), Is.EqualTo(new[] { trigger }));
         Assert.That(Rejections(), Is.Zero);
-        Assert.That(StopLines().Count(line => line.Contains("it counted", StringComparison.Ordinal)), Is.EqualTo(1));
+        Assert.That(StopLines().Count(line => line.Contains(", counted\n", StringComparison.Ordinal)), Is.EqualTo(1));
     }
 
     [Test]
@@ -351,10 +351,10 @@ public partial class TriggerCharacterizationTests {
         _segmentWait = TimeSpan.FromMilliseconds(50);
         var (user, episode, player) = await StopBeforeTheSegments(80, true);
         await WaitUntil(() => StopLines().Length == 1);
-        Assert.That(_logs.At(LogLevel.Debug), Has.Some.StartsWith("Stopped waiting for the media segments of Episode 5"));
+        Assert.That(_logs.At(LogLevel.Debug), Has.Some.StartsWith("No skip markers for \"Episode 5\" after"));
 
         Answer(episode);
-        await _watches.SegmentsOf(user.Id, episode.Id, Guid.Parse(WatchId(StopLines()[0])))!;
+        await _watches.SegmentsOf(user.Id, episode.Id, StartedWatch())!;
         player.Stop("17 05:18:30");
         await _host!.StopAsync(default);
         await _runner.Drain();
@@ -372,7 +372,7 @@ public partial class TriggerCharacterizationTests {
         await _runner.Drain();
 
         Assert.That(Operations(user), Is.Zero);
-        Assert.That(_logs.At(LogLevel.Debug), Has.None.StartsWith("Stopped waiting"));
+        Assert.That(_logs.At(LogLevel.Debug), Has.None.StartsWith("No skip markers"));
     }
 
     [Test]
@@ -392,7 +392,7 @@ public partial class TriggerCharacterizationTests {
         player.Report("17 05:13:30", 700);
 
         Answer(episode);
-        await WaitUntil(() => _logs.At(LogLevel.Debug).Any(line => line.StartsWith("Dropped a stop for Episode 5 that waited", StringComparison.Ordinal)));
+        await WaitUntil(() => _logs.At(LogLevel.Debug).Any(line => line.StartsWith("Ignored a stop of \"Episode 5\"", StringComparison.Ordinal)));
         player.PlayTo("17 05:20:00", 1090).StopAt("17 05:20:01", 1091, false);
         await _runner.Drain();
 
