@@ -29,7 +29,8 @@ internal abstract record UndoCheck {
 /// <summary>
 /// Phase 7 D8: turns a request to undo writes of one operation into entry edits. Each restores the entry as it was read
 /// before the write, and <see cref="EntryEditor"/> writes it only while the tracker still shows what the write left, so a
-/// newer change is never overwritten. Scores and rewatching are never touched, and an entry is never removed.
+/// newer change is never overwritten. Scores and rewatching are never touched, and an entry is never removed. A tracker the
+/// user has unlinked since is left out, so the others are still undone; it is missing from what <see cref="UndoStarted"/> restores.
 /// </summary>
 public sealed class ProgressUndo(OperationStore store, IMatchTrackers trackers, TimeProvider clock) {
     public const int MaxTargets = 8;
@@ -60,7 +61,7 @@ public sealed class ProgressUndo(OperationStore store, IMatchTrackers trackers, 
                 || action is not { PlannedChange: { } change, PlannedAgainst: { List: { } before } against })
                 return new UndoCheck.Refused("not-undoable");
             if (trackers.ForOwner(userId, target.Provider) is not { } tracker)
-                return new UndoCheck.Refused("not-linked");
+                continue;
             // What the write left: its planned status and progress (a status-only tracker keeps the progress it had), and the
             // score as it was, since a sync never sets one.
             int shownProgress = tracker.Capabilities.TracksProgress ? change.Progress : before.Progress;
@@ -70,6 +71,6 @@ public sealed class ProgressUndo(OperationStore store, IMatchTrackers trackers, 
             edits.Add(new CheckedEdit(tracker, edit, against.Entry, title));
             restored.Add(new UndoTarget(target.Provider, target.TargetId, before.Status, before.Progress));
         }
-        return new UndoCheck.Ready(view.Source, edits, restored);
+        return edits.Count == 0 ? new UndoCheck.Refused("not-linked") : new UndoCheck.Ready(view.Source, edits, restored);
     }
 }

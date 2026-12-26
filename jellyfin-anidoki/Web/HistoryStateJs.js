@@ -76,9 +76,19 @@ export function resultLine(result) {
 
 export const noChangeLine = { text: 'No change needed', tone: 'muted' };
 
-// Retry now on a Retrying line (Phase 8 D9).
-/** The Retry now icon's name, for its tooltip and assistive technology. */
-export const retryNowLabel = provider => `Retry ${providerName(provider)} now`;
+/** Tracker names as part of a sentence: "AniList", "AniList and Kitsu", "MyAnimeList, AniList and Kitsu". */
+const namesOf = providers => {
+    const names = providers.map(providerName);
+    return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+};
+
+/** What to speak when one action answered for several trackers at once: answers is [{ provider, message }]. */
+export const spokenAnswers = answers => answers.length === 1 ? answers[0].message.spoken
+    : answers.map(({ provider, message }) => `${providerName(provider)}: ${message.text.replace(/[.…]$/, '')}.`).join(' ');
+
+// Retry now on a row's Retrying lines (Phase 8 D9).
+/** The Retry now icon's name, for its tooltip and assistive technology: it retries every tracker it names. */
+export const retryNowLabel = providers => `Retry ${namesOf(providers)} now`;
 export const historyUpdated = 'History updated';
 const shortTime = time => new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
@@ -124,17 +134,22 @@ export const historyMessages = {
 /** The pager's words for the rows shown: "11–20 of 42". */
 export const pageRange = (offset, count, total) => count ? `${offset + 1}–${offset + count}${Number.isInteger(total) ? ` of ${total}` : ''}` : '';
 
-// Undo on an Updated line (Phase 8 D10), in the toast's words (outcome-lines.js).
-/** The Undo icon's name, for its tooltip and assistive technology. */
-export const undoLabel = provider => `Undo ${providerName(provider)} update`;
-export const undoingSpoken = provider => `Undoing ${providerName(provider)} update`;
+// Undo on a row's Updated lines (Phase 8 D10), in the toast's words (outcome-lines.js).
+const updatesOf = providers => `${namesOf(providers)} update${providers.length === 1 ? '' : 's'}`;
+/** A single tracker's Undo, for its tooltip and assistive technology. */
+export const undoLabel = provider => `Undo ${updatesOf([provider])}`;
+/** A row with several trackers: the icon that opens the bubble, the bubble itself, and its All button. */
+export const undoChoice = { icon: 'Undo this update', bubble: 'Undo on', all: 'All' };
+export const undoAllLabel = providers => `Undo all: ${namesOf(providers)}`;
+export const undoingSpoken = providers => `Undoing ${updatesOf(providers)}`;
 
 /**
  * What the line says after Undo: { text, tone, spoken }. answer: { results } (each target's result from the undo route; the
  * worst speaks for the line, ranked as the toast ranks them) or { refused } (the route's 409 reason, or 'failed').
- * restored: { progress } the entry went back to, for "Undone · Episode N".
+ * restored: { progress } the entry went back to, for "Undone · Episode N". brief: leave out that Jellyfin still shows it
+ * watched, which one line says for the whole row.
  */
-export function undoMessage(answer, provider, { restored, isMovie = false } = {}) {
+export function undoMessage(answer, provider, { restored, isMovie = false, brief = false } = {}) {
     const name = providerName(provider);
     const said = (text, tone) => ({ text, tone, spoken: text });
     if (answer?.refused === 'too-old') return said('Too late to undo: updates can be undone for 24 hours.', 'attention');
@@ -142,5 +157,6 @@ export function undoMessage(answer, provider, { restored, isMovie = false } = {}
     const results = answer?.results?.length ? answer.results : ['Refused'];
     const worst = results.map(result => undoneEntry({ provider }, result, restored, { isMovie, userPages: true }))
         .reduce((low, each) => each.rank < low.rank ? each : low);
-    return said(`${worst.text}. ${worst.note}`, worst.tone === 'neutral' ? 'muted' : 'attention');
+    const undone = worst.tone === 'neutral';
+    return said(brief && undone ? worst.text : `${worst.text}. ${worst.note}`, undone ? 'muted' : 'attention');
 }

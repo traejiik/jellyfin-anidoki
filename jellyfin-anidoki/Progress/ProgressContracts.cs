@@ -187,9 +187,10 @@ public sealed record UndoTarget(
     [property: JsonPropertyName("progress")] int Progress);
 
 /// <param name="OperationId">The Edit operation the undo runs as; read its results from the undo route.</param>
+/// <param name="Restored">The entries being restored: those asked for, without any on a tracker that is no longer linked.</param>
 public sealed record UndoStarted(
     [property: JsonPropertyName("operationId")] Guid OperationId,
     [property: JsonPropertyName("restored")] IReadOnlyList<UndoTarget> Restored);
 
-/// <param name="Reason">not-undoable, too-old, not-finished or not-linked.</param>
+/// <param name="Reason">not-undoable, too-old, not-finished, or not-linked when none of the trackers is linked any more.</param>
 public sealed record UndoRefused([property: JsonPropertyName("reason")] string Reason);
