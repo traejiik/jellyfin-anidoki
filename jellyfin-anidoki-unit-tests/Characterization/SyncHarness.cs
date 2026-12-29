@@ -69,7 +69,7 @@ internal sealed class SyncHarness : IDisposable {
         IHttpClientFactory http = null!;
         Helpers.MockHttpCalls(new List<Helpers.HttpCall> {
             new() {
-                RequestMethod = HttpMethod.Get,
+                RequestMethod = HttpMethod.Post,
                 RequestUrlMatch = url => url.EndsWith("/ids"),
                 ResponseCode = HttpStatusCode.OK,
                 ResponseContent = JsonSerializer.Serialize(new ArmClient.OfflineDatabaseResponse {

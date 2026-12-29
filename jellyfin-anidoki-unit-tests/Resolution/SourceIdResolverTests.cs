@@ -29,14 +29,15 @@ public class SourceIdResolverTests {
     private string _directory = null!;
     private PluginConfiguration _configuration = null!;
     private AnimeListIndex _index = null!;
-    private readonly List<Uri> _requests = new();
+    private readonly List<(string Source, int Id)> _requests = new();
     private CapturedLogs _logs = null!;
 
-    private sealed class RecordingHandler(List<Uri> requests) : HttpMessageHandler {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-            requests.Add(request.RequestUri!);
-            string body = JsonSerializer.Serialize(new ArmClient.OfflineDatabaseResponse { Anilist = 21, MyAnimeList = 20, Kitsu = 11, AniDb = AniDbId });
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+    private sealed class RecordingHandler(List<(string Source, int Id)> requests) : HttpMessageHandler {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+            string question = await request.Content!.ReadAsStringAsync(cancellationToken);
+            requests.Add(IdServices.ArmQuestion(question));
+            string answer = IdServices.ArmAnswer(question, new ArmClient.OfflineDatabaseResponse { Anilist = 21, MyAnimeList = 20, Kitsu = 11 });
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) };
         }
     }
 
@@ -77,7 +78,7 @@ public class SourceIdResolverTests {
 
         Assert.That((ids.Ids.Anilist, ids.Ids.MyAnimeList, ids.Ids.Kitsu, ids.Ids.AniDb), Is.EqualTo(((int?)21, (int?)20, (int?)11, (int?)AniDbId)));
         Assert.That(_requests, Has.Count.EqualTo(1));
-        Assert.That(_requests[0].Query, Does.Contain("source=anidb").And.Contain($"id={AniDbId}"));
+        Assert.That(_requests[0], Is.EqualTo(("anidb", AniDbId)));
     }
 
     private async Task<string[]> LinesFor(MediaBrowser.Controller.Entities.Video item) {
@@ -132,7 +133,7 @@ public class SourceIdResolverTests {
 
         Assert.That(ids.Problem, Is.Null);
         Assert.That(_requests, Has.Count.EqualTo(1), "the entry's season-0 row no longer hides it");
-        Assert.That(_requests[0].Query, Does.Contain("source=anidb").And.Contain("id=313"));
+        Assert.That(_requests[0], Is.EqualTo(("anidb", 313)));
     }
 
     [Test]
@@ -140,7 +141,7 @@ public class SourceIdResolverTests {
         await Resolve(new Dictionary<string, string> { ["AniDB"] = "313", ["Tmdb"] = "12429" }, idsOnly: true);
 
         Assert.That(_requests, Has.Count.EqualTo(1));
-        Assert.That(_requests[0].Query, Does.Contain($"id={AniDbId}"));
+        Assert.That(_requests[0], Is.EqualTo(("anidb", AniDbId)));
     }
 
     [TestCase(true)]
@@ -176,7 +177,7 @@ public class SourceIdResolverTests {
 
         Assert.That((ids.Ids.Anilist, ids.Ids.MyAnimeList, ids.Ids.Kitsu, ids.Problem), Is.EqualTo(((int?)21, (int?)20, (int?)11, (string?)null)));
         Assert.That(_requests, Has.Count.EqualTo(1));
-        Assert.That(_requests[0].Query, Does.Contain("source=anidb").And.Contain("id=11829"));
+        Assert.That(_requests[0], Is.EqualTo(("anidb", 11829)));
     }
 
     [Test]
