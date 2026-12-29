@@ -62,7 +62,7 @@ public class SyncPipelineStateTests {
         IHttpClientFactory httpClientFactory = null!;
         Helpers.MockHttpCalls(new List<Helpers.HttpCall> {
             new() {
-                RequestMethod = HttpMethod.Get,
+                RequestMethod = HttpMethod.Post,
                 RequestUrlMatch = url => url.EndsWith("/ids"),
                 ResponseCode = HttpStatusCode.OK,
                 ResponseContent = JsonSerializer.Serialize(new ArmClient.OfflineDatabaseResponse {

@@ -28,14 +28,14 @@ public class MovieResolutionTests {
     [SetUp]
     public void SetUp() {
         _harness = new SyncHarness();
-        // Title search returns 901; ARM resolves every ID to SyncHarness.EntryId (500), a same-named entry.
+        // Title search returns 901; ARM resolves the movie's ID to SyncHarness.EntryId (500), a same-named entry.
         _harness.SeedAll(SyncHarness.Entry(TitleMatchId, "Fixture Movie", 1, null), SyncHarness.Entry(SyncHarness.EntryId, "Fixture Movie", 1, null));
     }
 
     [TearDown]
     public void TearDown() => _harness.Dispose();
 
-    private Movie MovieWithAniListId() => _harness.Library.Movie("Fixture Movie", new Dictionary<string, string> { ["AniList"] = "900" });
+    private Movie MovieWithAniListId() => _harness.Library.Movie("Fixture Movie", new Dictionary<string, string> { ["AniList"] = SyncHarness.EntryId.ToString() });
 
     private async Task Sync(Movie movie, ApiName provider) {
         _harness.ConfigureUser(_user, false, false, provider);

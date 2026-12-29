@@ -338,12 +338,7 @@ public class ProgressExtrasTests {
             new EntryRelation(RelationKind.Sequel, new EntryRef(ApiName.Kitsu, 7, null), "k"),
             new EntryRelation(RelationKind.SideStory, new EntryRef(ApiName.Kitsu, 8, null), "l")
         ]);
-        IHttpClientFactory armHttp = null!;
-        Helpers.MockHttpCalls([
-            new Helpers.HttpCall { RequestUriMatch = uri => uri.Query.Contains("source=kitsu&id=7"), ResponseCode = HttpStatusCode.OK,
-                ResponseContent = """{"anilist":21,"kitsu":7}""" },
-            new Helpers.HttpCall { ResponseCode = HttpStatusCode.OK, ResponseContent = "null" }
-        ], ref armHttp);
+        var armHttp = Helpers.RecordedSequence([], (HttpStatusCode.OK, """{"anilist":21,"kitsu":7}"""), (HttpStatusCode.OK, "null"));
         var details = Details(fixture, memory, arm: new ArmClient(armHttp, NullLogger<ArmClient>.Instance, () => null));
 
         var result = await details.Related(fixture.Match.Season, fixture.Alice,

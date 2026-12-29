@@ -109,7 +109,7 @@ public class FlowCharacterizationTests {
         using var harness = NewHarness();
         // Title search finds 901; the IDs ARM resolves point at a same-named entry, 500 (a remake, say).
         harness.SeedAll(SyncHarness.Entry(901, "Fixture Movie", 1, null), SyncHarness.Entry(SyncHarness.EntryId, "Fixture Movie", 1, null));
-        var movie = harness.Library.Movie("Fixture Movie", new Dictionary<string, string> { ["AniList"] = "900" });
+        var movie = harness.Library.Movie("Fixture Movie", new Dictionary<string, string> { ["AniList"] = SyncHarness.EntryId.ToString() });
         await Record("movie-with-anilist-id", harness, movie);
         _output.Append($"movie IndexNumber after sync: {movie.IndexNumber?.ToString() ?? "null"}\n");
     }
