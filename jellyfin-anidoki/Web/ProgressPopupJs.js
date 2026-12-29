@@ -2,7 +2,7 @@ import { followThemeAccent, matchesSettingsRequest, onThemeChange, popupBackgrou
 import { providerName } from './outcome-lines.js';
 import { createPopupLibrary } from './popup-library.js';
 import {
-    buildRows, defaultRow, rowTargets, editableTargets, savedState, pillSummary, allSummary, seasonName, airedLabel, seriesStatusLabel, entryUrl, faceNames, editorModel,
+    mergeViews, buildRows, defaultRow, rowInPlaceOf, carryDrafts, rowTargets, editableTargets, savedState, pillSummary, allSummary, seasonName, airedLabel, seriesStatusLabel, entryUrl, faceNames, editorModel,
     episodeProgressLabel, setProgress, setStatus, setScore, setDate, setRewatchCount, markCompleted, isDirty, syncButtons, planSyncUp, planSyncDown, applyEditResults, forceDraft, draftStore, anyDirty,
     syncTone, listed
 } from './popup-state.js';
@@ -278,7 +278,9 @@ export function startProgressPopup(win = window, doc = document) {
             controller: new AbortController(), view: null, rows: [], rowKey: null, drafts: {}, openProvider: null,
             pushed: ownsEntry, viaLibrary, libraryRootPushed, closing: false, removed: false, timer: null, menuOpen: false,
             openOnMenu: false, motion: null, busy: false, store: null, shell: keepShell ? previous.shell : null,
-            cards: {}, notes: {}, timers: new Set(), detailReads: {}, matchView: null, cache };
+            cards: {}, notes: {}, timers: new Set(), detailReads: {}, matchView: null, cache,
+            // The linked trackers read apart, each one's own view as it arrives, and which arrived since the last render.
+            providers: null, parts: new Map(), arrived: new Set(), held: false, rowPicked: false, load: null };
         popup = current;
         if (push && requested() !== itemId) {
             pushPopupRoute(itemId, viaLibrary, libraryRootPushed);
@@ -289,13 +291,7 @@ export function startProgressPopup(win = window, doc = document) {
             return;
         }
         build(current, Boolean(keepShell));
-        const cached = cachedEntry(current.cache, seriesPath(current))?.result;
-        if (cached)
-            receive(current, cached.data);
-        else {
-            loadSummary(current);
-            load(current);
-        }
+        load(current);
     }
 
     function stepBack(current) {
@@ -587,6 +583,13 @@ export function startProgressPopup(win = window, doc = document) {
         const related = node('section', 'doki-popup-related');
         related.hidden = true;
         overview.dataset.region = 'overview';
+        overview.addEventListener('focusout', async () => {
+            if (!current.held)
+                return;
+            await wait(current, 0);
+            if (current.held && !gone(current) && !isTyping(current))
+                refresh(current);
+        }, { signal });
         const panels = [[overviewTab, overview, 'dokiPopupOverview'], [matchesTab, matches, 'dokiPopupMatches']];
         function selectTab(next, focus = false) {
             for (const [tab, content] of panels) {
@@ -858,23 +861,128 @@ export function startProgressPopup(win = window, doc = document) {
         }
     }
 
-    async function loadSummary(current) {
+    const gone = current => current !== popup || current.closing || current.removed;
+    const summaryPath = current => `${seriesPath(current)}/summary`;
+    const trackerPath = (current, provider) => `${seriesPath(current)}?provider=${encodeURIComponent(provider)}`;
+
+    /** One read's data, or null when it failed. */
+    async function readOrNull(current, path) {
         try {
-            const result = await readPopupData(current, `${seriesPath(current)}/summary`);
-            if (result.ok && result.data?.name && current === popup && !current.closing && !current.view)
-                renderSeriesHeader(current, result.data);
+            const result = await readPopupData(current, path);
+            return result.ok ? result.data ?? null : null;
         } catch {
-            // The full view also carries the artwork and title.
+            return null;
         }
     }
 
+    /**
+     * Loads the series. Its name and artwork come from Jellyfin at once, with the trackers to ask. Each tracker is then
+     * read apart and shown when it answers, so one slow tracker holds up only itself. With one tracker, or when the first
+     * read fails, a single read brings everything.
+     */
     async function load(current) {
+        const whole = cachedEntry(current.cache, seriesPath(current))?.result;
+        if (whole)
+            return receive(current, whole.data);
+        const attempt = current.load = {};
+        const stale = () => gone(current) || current.load !== attempt;
+        showLoading(current);
+        const summary = cachedEntry(current.cache, summaryPath(current))?.result?.data ?? await readOrNull(current, summaryPath(current));
+        if (stale())
+            return;
+        if (summary?.name && !current.view)
+            renderSeriesHeader(current, summary);
+        const providers = (summary?.trackers ?? []).map(tracker => tracker.provider);
+        if (providers.length < 2) {
+            const view = await readOrNull(current, seriesPath(current));
+            if (stale())
+                return;
+            return view ? receive(current, view, { fade: true }) : showLoadFailed(current);
+        }
+
+        current.providers = providers;
+        current.parts = new Map();
+        const missing = [];
+        for (const provider of providers) {
+            const cached = cachedEntry(current.cache, trackerPath(current, provider))?.result;
+            if (cached)
+                current.parts.set(provider, cached.data);
+            else
+                missing.push(provider);
+        }
+        if (current.parts.size)
+            receive(current, mergeViews(providers, current.parts));
+        else
+            showLoading(current, providers);
+        await Promise.all(missing.map(async provider => {
+            const view = await readOrNull(current, trackerPath(current, provider));
+            if (stale())
+                return;
+            current.parts.set(provider, view);
+            current.arrived.add(provider);
+            if (current.parts.size === providers.length)
+                current.arrived.add('all');
+            const merged = mergeViews(providers, current.parts);
+            if (!merged) {
+                if (current.parts.size === providers.length)
+                    showLoadFailed(current);
+            } else if (!current.view)
+                receive(current, merged, { fade: true });
+            else {
+                current.held = true;
+                if (!isTyping(current))
+                    refresh(current);
+            }
+        }));
+    }
+
+    // A re-render would close an open list or lose half a date, so a tracker that arrives meanwhile waits for the field.
+    function isTyping(current) {
+        const active = doc.activeElement;
+        return Boolean(active && current.overview.contains(active) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName) && active.type !== 'range');
+    }
+
+    /** Takes in the trackers that arrived since the last render. */
+    function takeArrivals(current) {
+        if (!current.held)
+            return;
+        current.held = false;
+        // Until the user picks a row or starts an edit, a tracker that splits the season may move the default row.
+        const untouched = !current.rowPicked && !current.openProvider && !current.menuOpen && !current.drafts[current.rowKey];
+        adopt(current, mergeViews(current.providers, current.parts), untouched);
+    }
+
+    /** Reads the series again after a save: a view with every tracker, or null when nothing could be read. */
+    async function readAgain(current) {
+        if (!current.providers)
+            return readOrNull(current, seriesPath(current));
+        const attempt = current.load = {};
+        const parts = new Map(current.parts);
+        let read = false;
+        await Promise.all(current.providers.map(async provider => {
+            const view = await readOrNull(current, trackerPath(current, provider));
+            read ||= view !== null;
+            // A tracker that cannot be read again keeps what it showed.
+            if (view || !parts.has(provider))
+                parts.set(provider, view);
+        }));
+        if (gone(current) || current.load !== attempt)
+            return null;
+        const completed = parts.size !== current.parts.size;
+        current.parts = parts;
+        current.held = false;
+        return read || completed ? mergeViews(current.providers, parts) : null;
+    }
+
+    function showLoading(current, providers) {
         const skeleton = node('div', 'doki-overview-skeleton');
         skeleton.setAttribute('aria-hidden', 'true');
         const description = node('div', 'doki-skeleton-description');
         description.append(node('span', 'doki-skeleton-line'), node('span', 'doki-skeleton-line'));
         const pills = node('div', 'doki-pills');
-        pills.append(node('span', 'doki-tracker-skeleton-pill'), node('span', 'doki-tracker-skeleton-pill'));
+        // Once the trackers are known, their own pills stand ready, so nothing moves when the first one answers.
+        pills.append(...(providers ? ['all', ...providers].map(loadingPill)
+            : [node('span', 'doki-tracker-skeleton-pill'), node('span', 'doki-tracker-skeleton-pill')]));
         skeleton.append(description, pills);
         current.overview.replaceChildren(skeleton);
         current.matches.replaceChildren(matchesSkeleton());
@@ -883,28 +991,26 @@ export function startProgressPopup(win = window, doc = document) {
         current.status.replaceChildren(node('p', 'doki-sr-only', 'Loading tracker progress…'));
         current.status.hidden = false;
         current.detailsSkeleton.hidden = false;
-        try {
-            const result = await readPopupData(current, seriesPath(current));
-            if (current !== popup || current.closing)
-                return;
-            if (!result.ok || !result.data)
-                throw result;
-            receive(current, result.data);
-        } catch {
-            if (current !== popup || current.closing)
-                return;
-            current.overview.replaceChildren();
-            current.matches.replaceChildren();
-            if (current.artworkId == null)
-                return showFailed(current);
-            const retry = button('doki-button doki-popup-retry', 'Try again');
-            retry.addEventListener('click', () => load(current), { signal });
-            current.status.replaceChildren(node('p', 'doki-popup-error', "Couldn't load this series"), retry);
-        } finally {
-            for (const panel of [current.overview, current.matches])
-                panel.removeAttribute('aria-busy');
-            current.detailsSkeleton.hidden = true;
-        }
+    }
+
+    function endLoading(current) {
+        for (const panel of [current.overview, current.matches])
+            panel.removeAttribute('aria-busy');
+        current.detailsSkeleton.hidden = true;
+        current.status.replaceChildren();
+        current.status.hidden = true;
+    }
+
+    function showLoadFailed(current) {
+        endLoading(current);
+        current.overview.replaceChildren();
+        current.matches.replaceChildren();
+        if (current.artworkId == null)
+            return showFailed(current);
+        const retry = button('doki-button doki-popup-retry', 'Try again');
+        retry.addEventListener('click', () => load(current), { signal });
+        current.status.replaceChildren(node('p', 'doki-popup-error', "Couldn't load this series"), retry);
+        current.status.hidden = false;
     }
 
     // Nothing about the series arrived, not even its name: rather than a page of placeholders, the body says so in its
@@ -921,7 +1027,6 @@ export function startProgressPopup(win = window, doc = document) {
             failed.remove();
             current.layout.hidden = false;
             showLoadingTitle(current);
-            loadSummary(current);
             load(current);
         }, { signal: current.controller.signal });
         retry.focus({ preventScroll: true });
@@ -933,18 +1038,22 @@ export function startProgressPopup(win = window, doc = document) {
         const intro = node('div', 'doki-skeleton-description');
         intro.append(node('span', 'doki-skeleton-line'));
         skeleton.append(intro);
-        for (let index = 0; index < 2; index++) {
-            const group = node('div', 'doki-popup-match-group');
-            const header = node('div', 'doki-popup-match-summary');
-            header.append(node('span', 'doki-popup-match-chevron'), node('span', 'doki-skeleton-line doki-match-skeleton-logo'),
-                node('span', 'doki-skeleton-line doki-match-skeleton-name'));
-            const row = node('div', 'doki-popup-match-row');
-            for (let cell = 0; cell < 4; cell++)
-                row.append(node('span', 'doki-skeleton-line'));
-            group.append(header, row);
-            skeleton.append(group);
-        }
+        skeleton.append(matchGroupSkeleton(), matchGroupSkeleton());
         return skeleton;
+    }
+
+    /** One tracker's matches while they load, under its own name once that is known. */
+    function matchGroupSkeleton(provider) {
+        const group = node('div', 'doki-popup-match-group');
+        const header = node('div', 'doki-popup-match-summary');
+        header.append(node('span', 'doki-popup-match-chevron'), ...(provider ? [providerTile(provider, false), node('strong', '', providerName(provider)),
+            node('span', 'doki-sr-only', 'Loading…')] : [node('span', 'doki-skeleton-line doki-match-skeleton-logo'), node('span', 'doki-skeleton-line doki-match-skeleton-name')]));
+        const row = node('div', 'doki-popup-match-row');
+        row.setAttribute('aria-hidden', 'true');
+        for (let cell = 0; cell < 4; cell++)
+            row.append(node('span', 'doki-skeleton-line'));
+        group.append(header, row);
+        return group;
     }
 
     function storage() {
@@ -956,13 +1065,17 @@ export function startProgressPopup(win = window, doc = document) {
     }
 
     /** Takes a fresh view: its rows, a row that still exists, and only the drafts that still differ from the trackers. */
-    function adopt(current, view) {
+    function adopt(current, view, chooseRow = false) {
+        const before = { view: current.view, rows: current.rows }, selected = selectedRow(current);
         current.view = view;
         showSettingsLink(current, view.matchesLinkAvailable);
         current.rows = buildRows(view);
-        if (!current.rows.some(row => row.key === current.rowKey))
-            current.rowKey = defaultRow(view, current.rows)?.key ?? null;
-        let pruned = false;
+        if (chooseRow || !current.rows.some(row => row.key === current.rowKey))
+            current.rowKey = ((chooseRow ? null : rowInPlaceOf(current.rows, selected)) ?? defaultRow(view, current.rows))?.key ?? null;
+        const moved = Boolean(before.view) && before.rows.some(row => current.drafts[row.key] && !current.rows.some(item => item.key === row.key));
+        if (moved)
+            current.drafts = carryDrafts(current.drafts, before, { view, rows: current.rows });
+        let pruned = moved;
         for (const row of current.rows) {
             const drafts = current.drafts[row.key];
             if (!drafts)
@@ -982,16 +1095,29 @@ export function startProgressPopup(win = window, doc = document) {
             current.store?.save(current.drafts);
     }
 
-    function receive(current, view) {
+    /** The first view to show. fade: it takes the place of a skeleton, rather than coming from the cache. */
+    function receive(current, view, { fade = false } = {}) {
         if (!current.store) {
             // D12: pending edits survive closing the popup and reloading the tab, per user and series.
             current.store = draftStore(storage(), api().getCurrentUserId?.() ?? '', view.id);
             current.drafts = current.store.load();
         }
         adopt(current, view);
-        current.status.replaceChildren();
-        current.status.hidden = true;
+        endLoading(current);
+        if (fade)
+            for (const tracker of view.trackers.filter(item => !item.pending))
+                current.arrived.add(tracker.provider);
         render(current);
+        if (fade)
+            fadeIn(current.overview.querySelector('.doki-popup-description'));
+    }
+
+    // Content that takes a skeleton's place fades in, once: the class goes when it ends, so moving the element does not replay it.
+    function fadeIn(element) {
+        if (!element)
+            return;
+        element.classList.add('is-arriving');
+        element.addEventListener('animationend', () => element.classList.remove('is-arriving'), { once: true });
     }
 
     // --- Series level ----------------------------------------------------------------------------------------------
@@ -1015,8 +1141,8 @@ export function startProgressPopup(win = window, doc = document) {
         renderDetails(current);
         renderSeasons(current);
         renderHeaderLinks(current);
-        renderOverview(current);
         renderMatches(current);
+        renderOverview(current);
         loadSeriesDetails(current);
     }
 
@@ -1209,6 +1335,7 @@ export function startProgressPopup(win = window, doc = document) {
             return;
         const fromMenu = current.menuOpen;
         current.rowKey = key;
+        current.rowPicked = true;
         current.menuOpen = false;
         render(current);
         if (keepFocus)
@@ -1220,6 +1347,7 @@ export function startProgressPopup(win = window, doc = document) {
         const links = trackerLinks(current);
         if (!fromSeriesPage) {
             const jellyfin = chip('a', 'doki-popup-open-jellyfin', 'Open in Jellyfin', 'jellyfin');
+            jellyfin.dataset.focusKey = 'open-jellyfin';
             jellyfin.setAttribute('href', `#/details?id=${encodeURIComponent(view.id)}`);
             jellyfin.addEventListener('click', () => close({ replace: true }), { signal });
             links.push(jellyfin);
@@ -1227,17 +1355,20 @@ export function startProgressPopup(win = window, doc = document) {
         current.openOn.replaceChildren(...links);
     }
 
+    const isWaiting = targets => targets.some(target => target.state === 'loading');
+
     /** Open on <tracker>: follows the expanded pill; with none or All trackers open, a menu of the linked trackers. */
     function trackerLinks(current) {
         const row = selectedRow(current);
-        const targets = row ? editableTargets(rowTargets(current.view, row)) : [];
+        const all = row ? rowTargets(current.view, row) : [], targets = editableTargets(all);
         const linkTo = (target, element) => {
             element.setAttribute('href', entryUrl(target.provider, target.entry));
             element.setAttribute('target', '_blank');
             element.setAttribute('rel', 'noopener');
+            element.dataset.focusKey = `open-on:${target.provider}`;
             return element;
         };
-        const single = targets.find(target => target.provider === current.openProvider) ?? (targets.length === 1 ? targets[0] : null);
+        const single = targets.find(target => target.provider === current.openProvider) ?? (targets.length === 1 && !isWaiting(all) ? targets[0] : null);
         if (single)
             return [linkTo(single, chip('a', 'doki-popup-open-tracker', `Open on ${providerName(single.provider)}`, 'external'))];
         if (!targets.length)
@@ -1286,6 +1417,7 @@ export function startProgressPopup(win = window, doc = document) {
 
     function loadSeriesDetails(current) {
         const row = selectedRow(current);
+        const waiting = row ? rowTargets(current.view, row).filter(target => target.state === 'loading').map(target => target.provider) : [];
         const season = row?.split ? current.view.seasons.find(item => item.sourceKey === row.sourceKey) : null;
         const targets = row ? editableTargets(rowTargets(current.view, row)).flatMap(target => {
             const tracker = season?.trackers.find(item => item.provider === target.provider);
@@ -1304,30 +1436,31 @@ export function startProgressPopup(win = window, doc = document) {
             related.append('entry', `${target.provider}:${target.entry.id}`);
         const firstPart = row && current.rows.find(item => item.sourceKey === sourceKey) === row;
         const airing = row && (aniList || firstPart) ? { sourceKey, ...(aniList && { aniListEntryId: aniList.entry.id }) } : null;
-        readSeriesDetail(current, 'related', row && `${path}/related?${related}`, 'relations', renderRelated);
-        readSeriesDetail(current, 'airing', airing && `${path}/airing?${new URLSearchParams(airing)}`, 'airing', renderDetails);
+        // Related waits for every tracker, since it merges them all; the airing date only needs AniList.
+        readSeriesDetail(current, 'related', row && `${path}/related?${related}`, 'relations', renderRelated, waiting.length > 0);
+        readSeriesDetail(current, 'airing', airing && `${path}/airing?${new URLSearchParams(airing)}`, 'airing', renderDetails, waiting.includes('AniList'));
     }
 
-    async function readSeriesDetail(current, kind, path, field, renderDetail) {
-        const previous = current.detailReads[kind];
+    async function readSeriesDetail(current, kind, wanted, field, renderDetail, waiting) {
+        const previous = current.detailReads[kind], path = waiting ? null : wanted;
         if ((previous?.path ?? null) === (path ?? null) && previous?.view === current.view)
             return;
         const cached = path && cachedEntry(current.cache, path)?.result;
-        const read = { view: current.view, path, data: cached?.data?.[field] ?? null };
+        // Read again for the same entries, as after a save, what is shown stays until the answer comes.
+        const shown = path && previous?.path === path ? previous.data : null;
+        const read = { view: current.view, path, data: cached ? cached.data?.[field] ?? null : shown, pending: Boolean(waiting || path && !cached) };
         current.detailReads[kind] = read;
         renderDetail(current);
         if (!path || cached)
             return;
 
-        try {
-            const result = await readPopupData(current, path);
-            if (result.ok && current === popup && !current.closing && !current.removed && current.detailReads[kind] === read) {
-                read.data = result.data?.[field] ?? null;
-                renderDetail(current);
-            }
-        } catch {
-            // Supplemental reads leave the editor usable on failure.
-        }
+        // Supplemental reads leave the editor usable on failure.
+        const data = await readOrNull(current, path);
+        if (gone(current) || current.detailReads[kind] !== read)
+            return;
+        read.pending = false;
+        read.data = data?.[field] ?? read.data;
+        renderDetail(current);
     }
 
     const relationLabels = {
@@ -1335,13 +1468,33 @@ export function startProgressPopup(win = window, doc = document) {
         AlternativeVersion: 'Alternative version', AlternativeSetting: 'Alternative setting', Other: 'Related'
     };
 
+    function relatedSkeleton() {
+        const list = node('div', 'doki-popup-relations');
+        list.setAttribute('aria-hidden', 'true');
+        for (let index = 0; index < 2; index++) {
+            const card = node('div', 'doki-popup-relation-card doki-relation-skeleton');
+            const text = node('div', 'doki-popup-relation-text');
+            text.append(node('span', 'doki-skeleton-line'), node('span', 'doki-skeleton-line'), node('span', 'doki-skeleton-line'));
+            card.append(node('span', 'doki-popup-relation-art'), text);
+            list.append(card);
+        }
+        return list;
+    }
+
     function renderRelated(current) {
-        const relations = current.detailReads.related?.data;
+        const { data: relations, pending } = current.detailReads.related ?? {};
+        const loading = current.related.getAttribute('aria-busy') === 'true';
         if (!Array.isArray(relations) || !relations.length) {
-            current.related.hidden = true;
-            current.related.replaceChildren();
+            if (pending && loading)
+                return;
+            current.related.toggleAttribute('aria-busy', false);
+            current.related.hidden = !pending;
+            current.related.replaceChildren(...(pending ? [node('h3', '', 'Related'), relatedSkeleton()] : []));
+            if (pending)
+                current.related.setAttribute('aria-busy', 'true');
             return;
         }
+        current.related.removeAttribute('aria-busy');
         const list = node('ul', 'doki-popup-relations');
         for (const relation of relations) {
             const provider = relation.provider;
@@ -1384,6 +1537,8 @@ export function startProgressPopup(win = window, doc = document) {
         }
         current.related.replaceChildren(node('h3', '', 'Related'), list);
         current.related.hidden = false;
+        if (loading)
+            fadeIn(list);
     }
 
     const matchOrigins = { Automatic: 'Automatic', Shared: 'Shared default', Personal: 'Your override' };
@@ -1406,7 +1561,9 @@ export function startProgressPopup(win = window, doc = document) {
         } else {
             intro.append(node('span', '', 'Your server admin manages these matches.'));
         }
-        const groups = view.trackers.map(({ provider }) => {
+        const groups = view.trackers.map(({ provider, pending }) => {
+            if (pending)
+                return matchGroupSkeleton(provider);
             const sources = view.seasons.map(season => ({ season, tracker: season.trackers.find(item => item.provider === provider) }));
             const matched = sources.filter(({ tracker }) => tracker?.matchRanges?.length);
             const unavailable = sources.some(({ tracker }) => tracker?.error);
@@ -1429,6 +1586,8 @@ export function startProgressPopup(win = window, doc = document) {
                 rows.append(node('li', 'doki-popup-match-message doki-popup-secondary',
                     unavailable ? 'Some matches could not be read.' : 'No matches for this tracker.'));
             group.append(rows);
+            if (current.arrived.has(provider) && !matches.hidden)
+                fadeIn(rows);
             return group;
         });
         const focused = doc.activeElement;
@@ -1495,6 +1654,9 @@ export function startProgressPopup(win = window, doc = document) {
     /** What a pill shows, for one tracker or for All trackers. */
     function pillInfo(current, row, key) {
         const targets = rowTargets(current.view, row), drafts = rowDrafts(current, row);
+        // All trackers waits for every one, so a change to all of them never misses the one still loading.
+        if (key === 'all' && isWaiting(targets))
+            return { key, name: 'All trackers', targets: [], editable: false, loading: true, status: 'Loading…', text: '', dirty: false };
         if (key === 'all') {
             const editable = editableTargets(targets), model = editorModel(editable, drafts, { all: true }), summary = allSummary(editable, drafts);
             const progress = Math.max(0, ...editable.map(target => (drafts[target.provider] ?? savedState(target)).progress));
@@ -1504,7 +1666,7 @@ export function startProgressPopup(win = window, doc = document) {
         const target = targets.find(item => item.provider === key), summary = pillSummary(target, drafts[key]);
         return { key, name: providerName(key), targets: target.state === 'ok' ? [target] : [], editable: target.state === 'ok', status: summary.status,
             statusKey: target.state === 'ok' ? (drafts[key] ?? savedState(target)).status ?? 'none' : target.state, text: summary.text,
-            progress: summary.progress, total: summary.total, dirty: target.state === 'ok' && isDirty(target, drafts[key]) };
+            loading: target.state === 'loading', progress: summary.progress, total: summary.total, dirty: target.state === 'ok' && isDirty(target, drafts[key]) };
     }
 
     function summaryLine(info) {
@@ -1529,14 +1691,29 @@ export function startProgressPopup(win = window, doc = document) {
         return [providerTile(info.key, info.dirty), text];
     }
 
+    /** A tracker still loading: its name with a bar where its status will be. */
+    function loadingPill(key) {
+        const pill = node('span', 'doki-pill is-loading'), text = node('span', 'doki-pill-text'), line = node('span', 'doki-pill-line');
+        pill.dataset.provider = key;
+        line.append(node('span', 'doki-skeleton-line'), node('span', 'doki-sr-only', 'Loading…'));
+        text.append(node('strong', 'doki-pill-name', pillName(key)), line);
+        pill.append(providerTile(key, false), text);
+        return pill;
+    }
+
     function renderPills(current, row) {
-        const targets = rowTargets(current.view, row), editable = editableTargets(targets);
-        const keys = [...(editable.length > 1 ? ['all'] : []), ...targets.map(target => target.provider)];
+        const targets = rowTargets(current.view, row), waiting = isWaiting(targets);
+        const expected = targets.filter(target => target.state === 'ok' || target.state === 'loading');
+        const keys = [...(expected.length > 1 ? ['all'] : []), ...targets.map(target => target.provider)];
+        const arrived = current.arrived;
+        current.arrived = new Set();
         if (current.openProvider && !pillInfo(current, row, current.openProvider)?.editable)
             current.openProvider = null;
         const wrap = node('div', 'doki-pills');
         wrap.setAttribute('role', 'group');
         wrap.setAttribute('aria-label', 'Trackers');
+        if (waiting)
+            wrap.setAttribute('aria-busy', 'true');
         const motion = current.motion;
         current.motion = null;
         if (motion)
@@ -1544,11 +1721,17 @@ export function startProgressPopup(win = window, doc = document) {
         if (!current.openProvider) {
             for (const key of keys) {
                 const info = pillInfo(current, row, key);
+                if (info.loading) {
+                    wrap.append(loadingPill(key));
+                    continue;
+                }
                 const pill = button('doki-pill');
                 pill.dataset.focusKey = `pill:${key}`;
                 pill.dataset.provider = key;
                 pill.setAttribute('aria-expanded', 'false');
                 pill.append(...pillContent(info));
+                if (arrived.has(key))
+                    fadeIn(pill.querySelector('.doki-pill-line'));
                 if (!info.editable)
                     pill.setAttribute('aria-disabled', 'true');
                 pill.addEventListener('click', () => {
@@ -1566,7 +1749,16 @@ export function startProgressPopup(win = window, doc = document) {
         const tiles = node('div', 'doki-pill-tiles');
         for (const key of keys.filter(item => item !== current.openProvider)) {
             const info = pillInfo(current, row, key);
+            if (info.loading) {
+                const tile = node('span', 'doki-pill-icon is-loading');
+                tile.title = `${info.name}: ${info.status}`;
+                tile.append(providerTile(key, false), node('span', 'doki-sr-only', tile.title));
+                tiles.append(tile);
+                continue;
+            }
             const tile = button('doki-pill-icon');
+            if (arrived.has(key))
+                fadeIn(tile);
             tile.dataset.focusKey = `tile:${key}`;
             const label = `${info.name}: ${info.status}${info.text ? `, ${info.text}` : ''}`;
             tile.setAttribute('aria-label', label);
@@ -2112,15 +2304,25 @@ export function startProgressPopup(win = window, doc = document) {
             heldRefresh = { current, focusKey: focusKey ?? heldRefresh?.focusKey };
             return;
         }
+        takeArrivals(current);
+        const focused = doc.activeElement, option = focused?.dataset?.rowKey, menu = current.seasonMenu.contains(focused);
+        const inside = current.panel.contains(focused);
         renderUnsaved(current);
         renderDetails(current);
         renderSeasons(current);
         renderHeaderLinks(current);
-        renderOverview(current);
+        // Before the overview, which takes what arrived.
         renderMatches(current);
+        renderOverview(current);
         loadSeriesDetails(current);
         if (focusKey)
             current.panel.querySelector(`[data-focus-key="${focusKey}"]`)?.focus({ preventScroll: true });
+        else if (option)
+            [...(menu ? current.seasonMenu : current.seasons).querySelectorAll('[role=option]')].find(item => item.dataset.rowKey === option)
+                ?.focus({ preventScroll: true });
+        else if (inside && focused.isConnected)
+            // Related keeps its elements, but moving them drops the focus.
+            focused.focus({ preventScroll: true });
     }
 
     // --- Saving and syncing ------------------------------------------------------------------------------------------
@@ -2406,13 +2608,10 @@ export function startProgressPopup(win = window, doc = document) {
         current.cards[row.key] = [...(current.cards[row.key] ?? []), ...applied.cards];
         if (notes.length)
             current.notes[row.key] = notes;
-        try {
-            const fresh = await readPopupData(current, seriesPath(current));
-            if (fresh.ok && fresh.data && current === popup && !current.removed)
-                adopt(current, fresh.data);
-        } catch {
-            // The view stays as it was; the next open reads it again.
-        }
+        // When it cannot be read, the view stays as it was; the next open reads it again.
+        const fresh = await readAgain(current);
+        if (fresh && current === popup && !current.removed)
+            adopt(current, fresh);
         refresh(current);
     }
 

@@ -80,6 +80,30 @@ export function sharedStatusLabel(status, providers) {
     return statusLabel(status, providers[0]);
 }
 
+// --- One view from each tracker's own -----------------------------------------------------------------------
+
+/**
+ * The series view from the trackers read so far. providers is every linked tracker, the default first; parts maps a
+ * tracker to its own view, or to null when it could not be read. One not read yet is in the view's trackers as pending
+ * and in no season. Null until a tracker has answered.
+ */
+export function mergeViews(providers, parts) {
+    const base = providers.map(provider => parts.get(provider)).find(Boolean);
+    if (!base)
+        return null;
+    const failed = provider => ({ provider, origin: 'Automatic', unresolved: null, error: 'Transient', entries: [], matchRanges: [] });
+    return {
+        ...base,
+        trackers: providers.map(provider => parts.get(provider)?.trackers.find(item => item.provider === provider)
+            ?? { provider, supportsScore: false, scoreFormat: null, ...(parts.has(provider) ? {} : { pending: true }) }),
+        seasons: base.seasons.map(season => ({
+            ...season,
+            trackers: providers.filter(provider => parts.has(provider)).map(provider => parts.get(provider)?.seasons
+                .find(item => item.sourceKey === season.sourceKey)?.trackers.find(item => item.provider === provider) ?? failed(provider))
+        }))
+    };
+}
+
 // --- Seasons rows (D6) -------------------------------------------------------------------------------------
 
 const range = (first, last) => first === last ? `${first}` : `${first}–${last}`;
@@ -128,6 +152,35 @@ export function buildRows(view) {
 
 const holds = (row, episode) => row.firstEpisode <= episode && episode <= (row.lastEpisode ?? Infinity);
 
+/** The row of the same season that holds another row's first episode, after a view split the season differently. */
+export const rowInPlaceOf = (rows, old) => old ? rows.find(row => row.sourceKey === old.sourceKey && holds(row, old.firstEpisode)) ?? null : null;
+
+/**
+ * Moves the drafts of rows a new view no longer has to a row where the tracker shows the same entry. before and after
+ * are { view, rows }. A draft with no such row stays where it is, since it must not reach another entry.
+ */
+export function carryDrafts(drafts, before, after) {
+    const next = { ...drafts };
+    for (const old of before.rows.filter(row => drafts[row.key] && !after.rows.some(item => item.key === row.key))) {
+        const left = { ...next[old.key] }, place = rowInPlaceOf(after.rows, old);
+        const candidates = [...(place ? [place] : []), ...after.rows.filter(row => row !== place && row.sourceKey === old.sourceKey)];
+        for (const target of editableTargets(rowTargets(before.view, old))) {
+            const { provider, entry } = target;
+            const row = left[provider] && candidates.find(item => !next[item.key]?.[provider]
+                && rowTargets(after.view, item).some(other => other.provider === provider && other.entry?.id === entry.id));
+            if (row) {
+                next[row.key] = { ...next[row.key], [provider]: left[provider] };
+                delete left[provider];
+            }
+        }
+        if (Object.keys(left).length)
+            next[old.key] = left;
+        else
+            delete next[old.key];
+    }
+    return next;
+}
+
 /**
  * The default season's row; within a split season, the row of the first library episode not yet watched, else of the
  * last one watched, else the first row holding a library episode.
@@ -158,6 +211,8 @@ export function rowTargets(view, row) {
     return view.trackers.map(account => {
         const tracker = season?.trackers.find(item => item.provider === account.provider);
         const base = { provider: account.provider, account, entry: null, state: 'unmatched', error: null };
+        if (account.pending)
+            return { ...base, state: 'loading' };
         if (!tracker)
             return base;
         if (tracker.error)
@@ -183,6 +238,8 @@ export const savedState = target => ({
 
 /** What a closed pill shows: the status, a bar's progress and total, and the count. A draft shows instead of the saved state. */
 export function pillSummary(target, draft) {
+    if (target.state === 'loading')
+        return { status: 'Loading…', progress: 0, total: 0, text: '' };
     if (target.state === 'error')
         return { status: `Couldn't read ${providerName(target.provider)}`, progress: 0, total: 0, text: '' };
     if (target.state === 'unmatched')

@@ -33,6 +33,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 @keyframes doki-popup-in { from { opacity: 0; transform: translateY(16px) scale(.98); } }
 @keyframes doki-popup-out { to { opacity: 0; transform: translateY(16px) scale(.98); } }
 @keyframes doki-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes doki-arrive { from { opacity: 0; } }
 
 /* --- Header: dark chips over the artwork --- */
 .anidoki .doki-popup-header {
@@ -196,6 +197,11 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-pill:hover { background: var(--doki-ground); }
 .anidoki .doki-pill[aria-disabled="true"] { cursor: default; opacity: .7; }
+/* A linked tracker still loading: its own pill, with a bar where its status will be. */
+.anidoki .doki-pill.is-loading { min-width: 208px; cursor: default; }
+.anidoki .doki-pill.is-loading:hover { background: var(--doki-pill); }
+.anidoki .doki-pill.is-loading .doki-pill-line { min-height: 1.2em; }
+.anidoki .doki-pill.is-loading .doki-skeleton-line { width: 96px; }
 .anidoki .doki-pill-tile {
     position: relative; display: grid; flex: 0 0 auto; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff;
 }
@@ -224,6 +230,7 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     background: var(--doki-pill); cursor: pointer;
 }
 .anidoki .doki-pill-icon:hover { background: var(--doki-ground); }
+.anidoki .doki-pill-icon.is-loading { background: var(--doki-pill); cursor: default; opacity: .55; }
 .anidoki .doki-pill-open {
     flex: 1; min-width: 0; display: grid; gap: 14px; padding: 7px 16px 14px 7px; border: 1px solid var(--doki-edge);
     border-radius: 28px; background: var(--doki-surface); interpolate-size: allow-keywords;
@@ -504,6 +511,10 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
 }
 .anidoki .doki-popup-relation-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .anidoki :is(.doki-popup-relation-text, .doki-popup-match-cell) { display: grid; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.anidoki .doki-relation-skeleton .doki-popup-relation-text { gap: 10px; }
+.anidoki .doki-relation-skeleton .doki-skeleton-line { width: 40%; }
+.anidoki .doki-relation-skeleton .doki-skeleton-line:nth-child(2) { width: 80%; }
+.anidoki .doki-relation-skeleton .doki-skeleton-line:nth-child(3) { width: 60%; }
 .anidoki .doki-popup-relation-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .anidoki :is(.doki-popup-relation-text, .doki-popup-match-cell, .doki-popup-match-summary) .doki-popup-secondary { font-size: var(--doki-type-caption); }
 .anidoki .doki-popup-match-cell .doki-popup-secondary { font-variant-numeric: tabular-nums; }
@@ -583,6 +594,8 @@ html.doki-popup-open, html.doki-popup-open body { overflow: hidden; overscroll-b
     .anidoki .doki-popup-relation-logo { transition: opacity 150ms ease; }
     .anidoki .doki-popup-relation-art img { transition: filter 150ms ease, transform 150ms ease; }
     .anidoki .doki-popup-sync-spinner { animation: doki-tracker-spin 900ms linear infinite; }
+    /* What takes a skeleton's place fades in where the skeleton stood. */
+    .anidoki .is-arriving { animation: doki-arrive .32s ease both; }
     /* A banner rises in when it first appears, and not again while it stays. */
     .anidoki .doki-pill-note.is-new { animation: doki-rise .26s cubic-bezier(.25, 1, .5, 1) both; }
 }
