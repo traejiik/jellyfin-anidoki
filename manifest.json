@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/traejiik/jellyfin-anidoki/development/docs/assets/branding/anidoki-card.png",
     "versions": [
       {
+        "version": "3.0.3.0",
+        "targetAbi": "12.4.0.0",
+        "changelog": "## What's Changed\n### Features\n* Show the progress popup as soon as the first tracker answers by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/152\n### Fixes\n* Stop matching the wrong anime when the ID service answers for another one by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/151\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v3.0.2...v3.0.3",
+        "timestamp": "2026-12-29T18:07:53Z",
+        "checksum": "add525dccd8e8179a5b1ea69b99a0646",
+        "sourceUrl": "https://github.com/traejiik/jellyfin-anidoki/releases/download/v3.0.3/anidoki_3.0.3.0.zip"
+      },
+      {
         "version": "3.0.2.0",
         "targetAbi": "12.4.0.0",
         "changelog": "## What's Changed\n### Features\n* Make log lines shorter and easier to search by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/149\n* Undo a History update for one tracker or all of them by @traejiik in https://github.com/traejiik/jellyfin-anidoki/pull/150\n\n\n**Full Changelog**: https://github.com/traejiik/jellyfin-anidoki/compare/v3.0.1...v3.0.2",
