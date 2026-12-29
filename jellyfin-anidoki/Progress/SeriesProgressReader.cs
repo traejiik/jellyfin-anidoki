@@ -22,21 +22,24 @@ internal sealed record SeasonMatch(LibrarySource Source, Match? Match, MatchOrig
 /// that tracker's entries with how far Jellyfin says the user is. Reads only; nothing is written.
 /// </summary>
 public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary library, MatchStore matches, IMatchTrackers trackers,
-    IAutomaticMatches automatic, ISeasonWatchState watchState, ScoreFormatCache formats, ILogger<SeriesProgressReader> logger) {
+    IAutomaticMatches automatic, ISeasonWatchState watchState, ScoreFormatCache formats, RecentMatches recent,
+    ILogger<SeriesProgressReader> logger) {
+    /// <summary>The user's linked trackers, the default first, so the popup shows it first.</summary>
+    internal IReadOnlyList<ITrackerProvider> LinkedTrackers(Guid userId) =>
+        TrackerOrder.Sort(trackers.Links(userId).Keys, trackers.Order(userId)).Select(provider => trackers.ForOwner(userId, provider))
+            .OfType<ITrackerProvider>().ToList();
+
+    /// <param name="only">Reads this one tracker, so the popup can show each as it answers; null reads every linked tracker.</param>
     /// <returns>Null when the item is not one the user can see, or none of its seasons syncs for them.</returns>
-    public async Task<SeriesViewContract?> Read(Guid itemId, Guid userId, bool applySavedMatches, bool matchesLinkAvailable, CancellationToken cancellationToken) {
+    public async Task<SeriesViewContract?> Read(Guid itemId, Guid userId, bool applySavedMatches, bool matchesLinkAvailable,
+        CancellationToken cancellationToken, ApiName? only = null) {
         if (items.Find(itemId, userId) is not { } item || Sources(item, userId) is not { Count: > 0 } sources)
             return null;
 
         IReadOnlyDictionary<ApiName, Guid> links = trackers.Links(userId);
         var watchedBySeason = sources.Select(source => watchState.Watched(source.Last, userId)).ToArray();
-        var reads = new List<Task<(TrackerAccountContract Account, List<SeasonTrackerContract> Rows)>>();
-        // The user's default tracker first, so the popup shows it first.
-        foreach (ApiName provider in TrackerOrder.Sort(links.Keys, trackers.Order(userId))) {
-            Guid generation = links[provider];
-            if (trackers.ForOwner(userId, provider) is { } tracker)
-                reads.Add(ReadTracker(tracker, generation));
-        }
+        var reads = LinkedTrackers(userId).Where(tracker => only == null || tracker.Name == only)
+            .Select(tracker => ReadTracker(RememberedReads.Of(tracker), links[tracker.Name])).ToList();
 
         // Overlap independent trackers while keeping one request at a time per tracker.
         var results = await Task.WhenAll(reads);
@@ -53,7 +56,7 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
             item.Overview, item.PremiereDate, item.Images, sources.Sum(source => source.Episodes.Count), DefaultSeason(item, seasons),
             matchesLinkAvailable, results.Select(result => result.Account).ToList(), seasons);
 
-        async Task<(TrackerAccountContract, List<SeasonTrackerContract>)> ReadTracker(ITrackerProvider tracker, Guid generation) {
+        async Task<(TrackerAccountContract Account, List<SeasonTrackerContract> Rows)> ReadTracker(ITrackerProvider tracker, Guid generation) {
             var account = new TrackerAccountContract(tracker.Name, tracker.Capabilities.SupportsScore, await Format(userId, generation, tracker, cancellationToken),
                 tracker.Capabilities.SupportsDates, tracker.Capabilities.CanClearStartedOn, tracker.Capabilities.CanClearFinishedOn);
             var rows = new List<SeasonTrackerContract>(sources.Count);
@@ -71,6 +74,8 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
 
     /// <summary>The match that applies to the user (saved, else automatic) and the entries it points at.</summary>
     internal async Task<SeasonMatch> Resolve(LibrarySource source, Guid userId, ITrackerProvider tracker, bool applySavedMatches, CancellationToken cancellationToken) {
+        // Finding a match reads the same entries as reading its state.
+        tracker = RememberedReads.Of(tracker);
         var (match, origin, unresolved) = await ResolveMatch(source, userId, tracker, applySavedMatches, cancellationToken);
         return new SeasonMatch(source, match, origin, unresolved,
             match == null ? new Dictionary<EntryRef, EntryState>() : await MatchResolver.ReadTargets(match, tracker, cancellationToken));
@@ -81,7 +86,8 @@ public sealed class SeriesProgressReader(ISeriesItems items, IMatchLibrary libra
         Match? saved = applySavedMatches ? matches.GetEffective(userId, tracker.Name, source.Info.SourceKey, true) : null;
         if (saved != null)
             return (saved, saved.Scope.Owner == null ? MatchOrigin.Shared : MatchOrigin.Personal, null);
-        DerivedSegmentation derived = await automatic.Derive(source, tracker, cancellationToken);
+        DerivedSegmentation derived = await recent.Get(source, userId, tracker.Name,
+            () => automatic.Derive(source, RememberedReads.Of(tracker), cancellationToken));
         return (derived.Match, MatchOrigin.Automatic, derived.Match == null ? derived.FailureReason ?? "not-found" : null);
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using jellyfin_anidoki.Common;
@@ -26,14 +27,19 @@ namespace jellyfin_anidoki.Progress;
 [LogLabel("Popup")]
 public sealed class SeriesProgressController(SeriesProgressReader reader, EntryEditor editor, SeriesOutbound outbound, SeriesInbound inbound,
     ISeriesItems items, IMatchTrackers trackers, OperationRunner runner, OperationStore store, IUserManager users) : ControllerBase {
-    /// <summary>A series, season or episode ID opens its series; a movie ID opens the movie.</summary>
+    /// <summary>
+    /// A series, season or episode ID opens its series; a movie ID opens the movie. With <paramref name="provider"/> the view
+    /// holds that linked tracker alone, so the popup can ask for each and show it when it answers.
+    /// </summary>
     [HttpGet("series/{itemId:guid}")]
-    public async Task<ActionResult<SeriesViewContract>> ReadSeries(Guid itemId, CancellationToken cancellationToken) {
+    public async Task<ActionResult<SeriesViewContract>> ReadSeries(Guid itemId, [FromQuery] ApiName? provider, CancellationToken cancellationToken) {
         if (!ConfigHelper.UserPagesEnabled())
             return NotFound();
         if (Me() is not { } user)
             return Unauthorized();
-        SeriesViewContract? view = await reader.Read(itemId, user, ApplySavedMatches, UserPages.Available, cancellationToken);
+        if (provider is { } only && trackers.ForOwner(user, only) == null)
+            return UnprocessableEntity("The tracker is not linked.");
+        SeriesViewContract? view = await reader.Read(itemId, user, ApplySavedMatches, UserPages.Available, cancellationToken, provider);
         return view == null ? NotFound() : Ok(view);
     }
 
@@ -52,7 +58,7 @@ public sealed class SeriesProgressController(SeriesProgressReader reader, EntryE
         return items.Find(itemId, user) is { } item && trackers.Links(user).Count > 0 && reader.Sources(item, user).Count > 0 ? NoContent() : NotFound();
     }
 
-    /// <summary>Returns the series header from Jellyfin without waiting for any tracker reads.</summary>
+    /// <summary>The series header from Jellyfin and the trackers to ask for, without waiting for any tracker reads.</summary>
     [HttpGet("series/{itemId:guid}/summary")]
     public ActionResult Summary(Guid itemId) {
         if (!ConfigHelper.UserPagesEnabled())
@@ -69,7 +75,8 @@ public sealed class SeriesProgressController(SeriesProgressReader reader, EntryE
             endYear = item.EndYear,
             communityRating = item.CommunityRating,
             officialRating = item.OfficialRating,
-            status = item.Status
+            status = item.Status,
+            trackers = reader.LinkedTrackers(user).Select(tracker => new { provider = tracker.Name.ToString() })
         });
     }
 
