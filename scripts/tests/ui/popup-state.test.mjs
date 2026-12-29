@@ -539,3 +539,30 @@ test('retry uses fresh tracker dates without modifying the draft mutation', () =
     const legacy = { AniList: { ...drafts.AniList, shown: { status: 'Watching', progress: 3, score: null } } };
     assert.deepEqual(state.setDate(target, legacy, 'startedOn', '2024-05-09', false), legacy);
 });
+
+test('a merged view keeps the tracker order, marks who is still loading and says who failed', () => {
+    const only = (provider, entries) => view([season(1, [seasonTracker(provider, entries)])], [account(provider)]);
+    const providers = ['AniList', 'Mal', 'Kitsu'];
+    assert.equal(state.mergeViews(providers, new Map()), null);
+    assert.equal(state.mergeViews(providers, new Map([['Mal', null]])), null, 'a failure alone is no view');
+
+    const merged = state.mergeViews(providers, new Map([['Kitsu', only('Kitsu', [entry(3)])], ['Mal', null]]));
+    assert.deepEqual(merged.trackers.map(item => [item.provider, Boolean(item.pending)]), [['AniList', true], ['Mal', false], ['Kitsu', false]]);
+    const [row] = buildRows(merged);
+    assert.deepEqual(rowTargets(merged, row).map(target => target.state), ['loading', 'error', 'ok']);
+    assert.equal(pillSummary(rowTargets(merged, row)[0]).status, 'Loading…');
+});
+
+test('drafts follow their entry when a view splits the season differently, and never reach another entry', () => {
+    const build = entries => { const made = view([season(1, [seasonTracker('AniList', [entry(1, { lastEpisode: 24 })]), ...(entries ? [seasonTracker('Kitsu', entries)] : [])],
+        { episodes: [5, 6, 13, 14] })], [account('AniList'), account('Kitsu')]); return { view: made, rows: buildRows(made) }; };
+    const before = build(null), after = build([entry(8), entry(9, { firstEpisode: 13, lastEpisode: 24 })]);
+    assert.deepEqual(before.rows.map(row => row.key), ['series:s1:5']);
+    const moved = state.carryDrafts({ 'series:s1:5': { AniList: { status: 'Watching' } } }, before, after);
+    assert.deepEqual(moved, { 'series:s1:1': { AniList: { status: 'Watching' } } });
+
+    const other = { view: view([season(1, [seasonTracker('AniList', [entry(2)])], { episodes: [6] })]), rows: null };
+    other.rows = buildRows(other.view);
+    const kept = { 'series:s1:5': { AniList: { status: 'Watching' } } };
+    assert.deepEqual(state.carryDrafts(kept, before, other), kept);
+});

@@ -1164,7 +1164,10 @@ test('Related and airing are independent of the progress editor', async () => {
     pill.focus();
     assert.ok(pill);
     assert.match(textTree(panel.querySelector('.doki-popup-details')), /Episode 8/);
-    assert.equal(panel.querySelector('.doki-popup-related').hidden, true);
+    const related = panel.querySelector('.doki-popup-related');
+    assert.equal(related.hidden, false, 'a skeleton holds the place of the related entries');
+    assert.equal(related.getAttribute('aria-busy'), 'true');
+    assert.equal(related.querySelectorAll('.doki-relation-skeleton').length, 2);
     finishRelated({ body: { relations: [
         { provider: 'AniList', kind: 'Sequel', entryId: 2, title: 'Next season', coverUrl: 'https://example.test/cover.jpg', libraryMatches: [{ season: 2 }] },
         { provider: 'AniList', kind: 'SideStory', title: 'Movie', libraryMatches: [{ season: null }] },
@@ -1173,6 +1176,12 @@ test('Related and airing are independent of the progress editor', async () => {
     ] } });
     await flush();
     assert.match(textTree(panel.querySelector('.doki-popup-related')), /Next season.*In your library \(Season 2\)/s);
+    assert.equal(related.querySelector('.doki-relation-skeleton'), null);
+    assert.equal(related.getAttribute('aria-busy'), null);
+    const list = related.querySelector('ul.doki-popup-relations');
+    assert.ok(list.classList.contains('is-arriving'), 'the entries fade in where the skeleton stood');
+    list.dispatchEvent(new Event('animationend'));
+    assert.equal(list.classList.contains('is-arriving'), false, 'and only once');
     const card = panel.querySelector('a.doki-popup-relation-card');
     assert.equal(card.getAttribute('href'), 'https://anilist.co/anime/2');
     assert.ok(card.querySelector('.doki-popup-relation-art .doki-popup-relation-logo'));
@@ -1183,6 +1192,204 @@ test('Related and airing are independent of the progress editor', async () => {
     assert.match(textTree(kitsu), /Kitsu only/);
     assert.match(kitsu.querySelector('.doki-popup-relation-logo').style['--doki-relation-logo'], /provider-kitsu\.svg/);
     assert.equal(env.doc.activeElement, pill);
+    popup.dispose();
+});
+
+test('the Related skeleton goes away when nothing is related or the read fails', async () => {
+    for (const answer of [{ body: { relations: [] } }, { status: 500 }]) {
+        let finish;
+        const pending = new Promise(resolve => { finish = resolve; });
+        const env = setup({ routes: { '/related?': () => pending } });
+        const popup = await openPopup(env);
+        const related = dialog(env.doc).querySelector('.doki-popup-related');
+        assert.equal(related.hidden, false);
+        finish(answer);
+        await flush();
+        assert.equal(related.hidden, true);
+        assert.equal(related.children.length, 0);
+        popup.dispose();
+    }
+});
+
+// --- Trackers read apart: each shows when it answers ---
+
+/** A series on two or more trackers, each answering when finish(provider, answer) is called. */
+function trackersApart(view, routes = {}) {
+    const waiting = {}, reads = [];
+    const only = provider => ({ ...view, trackers: view.trackers.filter(item => item.provider === provider),
+        seasons: view.seasons.map(season => ({ ...season, trackers: season.trackers.filter(item => item.provider === provider) })) });
+    const env = setup({ routes: {
+        ...routes,
+        '/summary': () => ({ body: { ...view, seasons: undefined, trackers: view.trackers.map(({ provider }) => ({ provider })) } }),
+        '/related?': routes['/related?'] ?? (() => ({ body: { relations: [] } })),
+        '/airing?': () => ({ body: { airing: null } }),
+        '?provider=': ({ url }) => {
+            const provider = new URL(url, 'http://jf').searchParams.get('provider');
+            reads.push(provider);
+            return new Promise(resolve => { waiting[provider] = resolve; });
+        }
+    } });
+    const finish = async (provider, answer = { body: only(provider) }) => {
+        waiting[provider](answer);
+        await flush();
+    };
+    return { env, reads, finish, only, waiting };
+}
+const loadingPills = env => [...env.doc.querySelectorAll('.doki-popup-panel .doki-pill.is-loading')].map(item => item.dataset.provider);
+
+test('the popup is usable when the first tracker answers and the others fade in as they do', async () => {
+    const { env, reads, finish } = trackersApart(twoTrackers());
+    const popup = await openPopup(env);
+    assert.deepEqual(reads, ['AniList', 'Kitsu'], 'each tracker is read apart');
+    assert.ok(env.doc.querySelector('.doki-overview-skeleton'));
+    assert.deepEqual(loadingPills(env), ['all', 'AniList', 'Kitsu'], 'the pills are named before any tracker answers');
+
+    await finish('AniList');
+    assert.equal(env.doc.querySelector('.doki-overview-skeleton'), null);
+    assert.ok(pill(env.doc, 'AniList').querySelector('.doki-pill-line').classList.contains('is-arriving'));
+    assert.deepEqual(loadingPills(env), ['all', 'Kitsu'], 'All trackers waits for every tracker');
+    assert.equal(env.doc.querySelector('.doki-pills').getAttribute('aria-busy'), 'true');
+    assert.doesNotMatch(textTree(env.doc.querySelector('#dokiPopupMatches')), /No matches for this tracker.*No matches for this tracker/s);
+    assert.equal(env.requests.some(request => request.url.includes('/related?')), false, 'Related waits, since it merges every tracker');
+    assert.ok(env.doc.querySelector('.doki-relation-skeleton'));
+
+    await finish('Kitsu');
+    assert.deepEqual(loadingPills(env), []);
+    assert.ok(pill(env.doc, 'all'));
+    assert.ok(pill(env.doc, 'Kitsu').querySelector('.doki-pill-line').classList.contains('is-arriving'));
+    assert.equal(pill(env.doc, 'AniList').querySelector('.doki-pill-line').classList.contains('is-arriving'), false, 'what was there does not fade again');
+    assert.equal(env.doc.querySelector('.doki-pills').getAttribute('aria-busy'), null);
+    const related = env.requests.filter(request => request.url.includes('/related?'));
+    assert.equal(related.length, 1);
+    assert.match(related[0].url, /entry=AniList%3A1&entry=Kitsu%3A9$/);
+
+    const requests = env.requests.length;
+    popup.close({ replace: true });
+    popup.open(seriesId);
+    assert.ok(pill(env.doc, 'Kitsu'), 'a reopen shows every tracker at once');
+    assert.equal(env.doc.querySelector('.is-arriving'), null, 'with no fade');
+    await flush();
+    assert.equal(env.requests.length, requests);
+    popup.dispose();
+});
+
+test('a tracker that answers before the default shows first, in its own place', async () => {
+    const { env, finish } = trackersApart(twoTrackers());
+    const popup = await openPopup(env);
+    await finish('Kitsu');
+    assert.deepEqual([...env.doc.querySelectorAll('.doki-pills .doki-pill')].map(item => item.dataset.provider), ['all', 'AniList', 'Kitsu']);
+    assert.ok(pill(env.doc, 'Kitsu'));
+    assert.deepEqual(loadingPills(env), ['all', 'AniList']);
+    popup.dispose();
+});
+
+test('a tracker arriving keeps the open editor, its draft and the focus', async () => {
+    const { env, finish } = trackersApart(twoTrackers());
+    const popup = await openPopup(env);
+    await finish('AniList');
+    pill(env.doc, 'AniList').click();
+    assert.ok(env.doc.querySelector('.doki-pill-icon.is-loading'), 'the other tracker waits as a tile');
+    env.doc.querySelector('[aria-label="One episode more"]').click();
+    assert.equal(env.doc.activeElement.dataset.focusKey, 'plus');
+
+    await finish('Kitsu');
+    assert.ok(env.doc.querySelector('.doki-pill-open[data-provider=AniList]'));
+    assert.equal(env.doc.activeElement.dataset.focusKey, 'plus');
+    assert.ok(env.doc.activeElement.isConnected);
+    assert.match(textTree(env.doc.querySelector('.doki-pill-open')), /4/);
+    assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, false);
+    assert.ok(env.doc.querySelector('[data-focus-key="tile:Kitsu"]').classList.contains('is-arriving'));
+    popup.dispose();
+});
+
+test('a tracker arriving while a field is in use waits until it is left', async () => {
+    const { env, finish } = trackersApart(twoTrackers());
+    const popup = await openPopup(env);
+    await finish('AniList');
+    pill(env.doc, 'AniList').click();
+    const select = env.doc.querySelector('[data-focus-key=status]');
+    select.focus();
+    await finish('Kitsu');
+    assert.equal(env.doc.activeElement, select);
+    assert.ok(select.isConnected, 'the open list is not replaced');
+    assert.equal(env.doc.querySelector('[data-focus-key="tile:Kitsu"]'), null);
+
+    env.doc.querySelector('[data-focus-key="pill:AniList"]').focus();
+    env.doc.querySelector('#dokiPopupOverview').dispatchEvent(new Event('focusout'));
+    await env.win.advance(1);
+    assert.ok(env.doc.querySelector('[data-focus-key="tile:Kitsu"]'));
+    popup.dispose();
+});
+
+test('a tracker that cannot be read says so beside the others', async () => {
+    const { env, finish } = trackersApart(twoTrackers());
+    const popup = await openPopup(env);
+    await finish('Kitsu', { status: 500 });
+    assert.ok(env.doc.querySelector('.doki-overview-skeleton'), 'a failure alone does not end the loading');
+    await finish('AniList');
+    assert.match(textTree(pill(env.doc, 'Kitsu')), /Couldn't read Kitsu/);
+    assert.ok(pill(env.doc, 'AniList'));
+    assert.equal(pill(env.doc, 'all'), null, 'one readable tracker needs no All trackers');
+    popup.dispose();
+});
+
+test('when no tracker can be read the popup offers to try again', async () => {
+    const { env, finish } = trackersApart(twoTrackers());
+    const popup = await openPopup(env);
+    await finish('AniList', { status: 500 });
+    await finish('Kitsu', { status: 500 });
+    assert.match(textTree(env.doc.querySelector('.doki-popup-status')), /Couldn't load this series/);
+    env.doc.querySelector('.doki-popup-retry').click();
+    await flush();
+    await finish('AniList');
+    assert.ok(pill(env.doc, 'AniList'));
+    popup.dispose();
+});
+
+test('a tracker that splits the season moves the untouched default row, but not a row in use', async () => {
+    const view = () => {
+        const both = twoTrackers();
+        Object.assign(both.seasons[0], { episodes: Array.from({ length: 26 }, (_, index) => index + 1), watched: Array.from({ length: 13 }, (_, index) => index + 1) });
+        both.seasons[0].trackers[1].entries = [entryOf(9, { totalEpisodes: 13, lastEpisode: 13 }), entryOf(10, { totalEpisodes: 13, firstEpisode: 14, lastEpisode: 26 })];
+        return both;
+    };
+    for (const [opened, row] of [[false, 'bebop:1:14'], [true, 'bebop:1:1']]) {
+        const { env, finish } = trackersApart(view());
+        const popup = await openPopup(env);
+        await finish('AniList');
+        assert.equal(env.doc.querySelector('.doki-popup-seasons').hidden, true);
+        if (opened)
+            pill(env.doc, 'AniList').click();
+        await finish('Kitsu');
+        assert.equal(env.doc.querySelector('.doki-popup-seasons [aria-selected=true]').dataset.rowKey, row);
+        popup.dispose();
+    }
+});
+
+test('a save while a tracker still loads reads every tracker again and drops the late answer', async () => {
+    const { env, reads, finish, only, waiting } = trackersApart(twoTrackers(), {
+        'progress/edit/op-1': () => ({ body: { operationId: 'op-1', finished: true, results: [{ provider: 'AniList', entryId: '1', result: 'Saved', current: null, failure: null }] } }),
+        'progress/edit': () => ({ status: 202, body: { operationId: 'op-1' } })
+    });
+    const popup = await openPopup(env);
+    await finish('AniList');
+    pill(env.doc, 'AniList').click();
+    env.doc.querySelector('[aria-label="One episode more"]').click();
+    const late = waiting.Kitsu;
+    env.doc.querySelector('.doki-sync-up').click();
+    await env.win.advance(1000);
+    await flush();
+    assert.deepEqual(reads, ['AniList', 'Kitsu', 'AniList', 'Kitsu']);
+    late({ body: only('Kitsu') });
+    await flush();
+    assert.equal(env.doc.querySelector('[data-focus-key="tile:Kitsu"]'), null, 'an answer from before the save is not shown');
+    const saved = only('AniList');
+    saved.seasons[0].trackers[0].entries = [entryOf(1, { progress: 4 })];
+    await finish('AniList', { body: saved });
+    await finish('Kitsu');
+    assert.equal(env.doc.querySelector('[data-focus-key="pill:AniList"] .doki-pill-count').textContent, '4/26');
+    assert.ok(env.doc.querySelector('[data-focus-key="tile:Kitsu"]'));
+    assert.equal(env.doc.querySelector('.doki-popup-unsaved').hidden, true);
     popup.dispose();
 });
 

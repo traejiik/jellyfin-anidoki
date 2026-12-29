@@ -12,6 +12,7 @@ using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Mal;
 using jellyfin_anidoki.Trackers.Simkl;
 using jellyfin_anidoki_unit_tests.Characterization;
+using jellyfin_anidoki_unit_tests.Execution;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using jellyfin_anidoki_unit_tests.Trackers.Annict;
 using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
@@ -211,6 +212,20 @@ public class DerivedMatchTests {
             var through = RangeResolver.Resolve(derived.Match!, episode, "Show", entries);
             Assert.That(Targets(through), Is.EqualTo(Targets(automatic)), $"episode {episode}");
         }
+    }
+
+    // The walk, the match made from it and the state shown for it each read the same entries.
+    [Test]
+    public async Task ASplitSeasonReadsEachEntryOnceWhenReadsAreRemembered() {
+        var (inner, _) = Chain(ApiName.Mal, 12, 12);
+        var spy = new SpyTracker(inner);
+        var tracker = RememberedReads.Of(spy);
+
+        var derived = await Derive(tracker, SyncSource.From(new LibraryFixture().Episode("Show", 1, 24))!, IdsFor(1), 24);
+        var entries = await Read(derived.Match!, tracker);
+
+        Assert.That(entries, Has.Count.EqualTo(2));
+        Assert.That(spy.ReadCount, Is.EqualTo(2));
     }
 
     [Test]

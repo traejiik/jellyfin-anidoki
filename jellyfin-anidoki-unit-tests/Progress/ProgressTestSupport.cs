@@ -108,8 +108,9 @@ internal sealed class ProgressFixture : IDisposable {
         Series = Items.Add(new SeriesItem(Guid.NewGuid(), "Long Show", false, 2020, 2021, 8.5f, "TV-14", "Ended", ["Primary", "Logo"],
             [Match.Season.Info.SourceKey, SeasonTwo.Info.SourceKey], null));
         Match.Trackers.Link(Match.Alice.Id, Match.Catalogue);
+        var cache = new MemoryCache(new MemoryCacheOptions());
         Reader = new SeriesProgressReader(Items, Match.Library, Match.Store, Match.Trackers, Match.Automatic, Match.WatchState,
-            new ScoreFormatCache(new MemoryCache(new MemoryCacheOptions())), NullLogger<SeriesProgressReader>.Instance);
+            new ScoreFormatCache(cache), new RecentMatches(cache), NullLogger<SeriesProgressReader>.Instance);
     }
 
     public Guid Alice => Match.Alice.Id;

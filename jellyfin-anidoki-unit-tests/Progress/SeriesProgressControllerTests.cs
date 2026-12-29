@@ -12,6 +12,7 @@ using jellyfin_anidoki.Progress;
 using jellyfin_anidoki.Settings;
 using jellyfin_anidoki.Trackers;
 using jellyfin_anidoki.Trackers.Simkl;
+using jellyfin_anidoki_unit_tests.Matching;
 using jellyfin_anidoki_unit_tests.Operations;
 using jellyfin_anidoki_unit_tests.Trackers.AniList;
 using jellyfin_anidoki_unit_tests.Trackers.Kitsu;
@@ -69,7 +70,7 @@ public class SeriesProgressControllerTests {
 
     [Test]
     public async Task TheSeriesViewIsTheSignedInUsersOwn() {
-        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, CancellationToken.None);
+        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, null, CancellationToken.None);
 
         Assert.That(((OkObjectResult)result.Result!).Value, Is.TypeOf<SeriesViewContract>());
     }
@@ -79,7 +80,7 @@ public class SeriesProgressControllerTests {
         _fixture.Shared(_fixture.Match.Season, Range(1, 4, A));
         _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 3, false, 0, StartedOn: new TrackerDate(2024, 5, null)));
 
-        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, CancellationToken.None);
+        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, null, CancellationToken.None);
         var series = (SeriesViewContract)((OkObjectResult)result.Result!).Value!;
         var entry = System.Text.Json.JsonSerializer.SerializeToElement(series.Seasons[0].Trackers.Single().Entries.Single());
 
@@ -92,7 +93,7 @@ public class SeriesProgressControllerTests {
         _fixture.Match.Catalogue.Add(B, 48);
         _fixture.Personal(_fixture.Match.Season, [Range(1, 4, A, 13)], [SendTo(2, B, 4), Skip(3)]);
 
-        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, CancellationToken.None);
+        var result = await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, null, CancellationToken.None);
         var view = (SeriesViewContract)((OkObjectResult)result.Result!).Value!;
         var tracker = view.Seasons[0].Trackers.Single();
         var json = JsonSerializer.SerializeToElement(tracker);
@@ -111,7 +112,7 @@ public class SeriesProgressControllerTests {
         _plugin.Configuration.enableUserPages = false;
         var controller = As(_fixture.Match.Alice);
 
-        Assert.That((await controller.ReadSeries(_fixture.Series.Id, CancellationToken.None)).Result, Is.TypeOf<NotFoundResult>());
+        Assert.That((await controller.ReadSeries(_fixture.Series.Id, null, CancellationToken.None)).Result, Is.TypeOf<NotFoundResult>());
         Assert.That(controller.Summary(_fixture.Series.Id), Is.TypeOf<NotFoundResult>());
         Assert.That((await controller.Edit(Request(A), CancellationToken.None)).Result, Is.TypeOf<NotFoundResult>());
         Assert.That(controller.ReadEdit(Guid.NewGuid()).Result, Is.TypeOf<NotFoundResult>());
@@ -183,7 +184,7 @@ public class SeriesProgressControllerTests {
         var premiere = new DateTime(1998, 4, 3, 0, 0, 0, DateTimeKind.Utc);
         _fixture.Items.Add(_fixture.Series with { Overview = "Space bounty hunters", PremiereDate = premiere });
 
-        var view = (SeriesViewContract)((OkObjectResult)(await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, CancellationToken.None)).Result!).Value!;
+        var view = (SeriesViewContract)((OkObjectResult)(await As(_fixture.Match.Alice).ReadSeries(_fixture.Series.Id, null, CancellationToken.None)).Result!).Value!;
 
         Assert.That(view.Overview, Is.EqualTo("Space bounty hunters"));
         Assert.That(view.PremiereDate, Is.EqualTo(premiere));
@@ -238,5 +239,23 @@ public class SeriesProgressControllerTests {
         Assert.That(summary.GetProperty("status").GetString(), Is.EqualTo("Ended"));
         Assert.That(As(_fixture.Match.Bob).Summary(_fixture.Series.Id), Is.TypeOf<NotFoundResult>());
         Assert.That(_fixture.Match.Catalogue.Reads, Is.EqualTo(before));
+    }
+
+    [Test]
+    public void SummaryNamesTheLinkedTrackersDefaultFirst() {
+        _fixture.Match.Trackers.Link(_fixture.Alice, new CatalogueFake(ApiName.Kitsu));
+
+        var result = (OkObjectResult)As(_fixture.Match.Alice).Summary(_fixture.Series.Id);
+
+        Assert.That(JsonSerializer.SerializeToElement(result.Value).GetProperty("trackers").EnumerateArray()
+            .Select(tracker => tracker.GetProperty("provider").GetString()), Is.EqualTo(new[] { "AniList", "Kitsu" }));
+    }
+
+    [Test]
+    public async Task AskingForATrackerThatIsNotLinkedIsUnprocessable() {
+        var controller = As(_fixture.Match.Alice);
+
+        Assert.That((await controller.ReadSeries(_fixture.Series.Id, ApiName.Mal, CancellationToken.None)).Result, Is.TypeOf<UnprocessableEntityObjectResult>());
+        Assert.That((await controller.ReadSeries(_fixture.Series.Id, ApiName.AniList, CancellationToken.None)).Result, Is.TypeOf<OkObjectResult>());
     }
 }

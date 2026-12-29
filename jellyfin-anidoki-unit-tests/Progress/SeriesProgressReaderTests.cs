@@ -189,4 +189,40 @@ public class SeriesProgressReaderTests {
         // The fixture's second season is numbered 2 in its own key.
         Assert.That((await _fixture.Read(opened.Id))!.DefaultSeason, Is.EqualTo(_fixture.SeasonTwo.Info.SourceKey));
     }
+
+    [Test]
+    public async Task OneTrackerCanBeReadWithoutTheOthers() {
+        _fixture.Shared(_fixture.Match.Season, Range(1, 48, A));
+        _fixture.Match.Trackers.Link(_fixture.Alice, new FailingTracker(ApiName.Kitsu, TrackerFailureKind.RateLimited));
+
+        SeriesViewContract view = (await _fixture.Reader.Read(_fixture.Series.Id, _fixture.Alice, true, true, CancellationToken.None, ApiName.AniList))!;
+
+        Assert.That(view.Trackers.Select(tracker => tracker.Provider), Is.EqualTo(new[] { ApiName.AniList }));
+        Assert.That(view.Seasons, Has.Count.EqualTo(2));
+        Assert.That(view.Seasons[0].Trackers.Single().Entries.Single().Id, Is.EqualTo(A));
+    }
+
+    [Test]
+    public async Task AnAutomaticMatchIsFoundOnceAndItsListStateIsReadEachTime() {
+        _fixture.Match.Automatic.Answer = new(new jellyfin_anidoki.Matching.Match(new MatchScope(ApiName.AniList, _fixture.Match.Key),
+            [Range(1, 48, A)], []), null);
+        await _fixture.Read();
+        int found = _fixture.Match.Automatic.Derived;
+        _fixture.Match.Catalogue.Add(A, 12, new ListState(TrackerStatus.Watching, 7, false, 0));
+
+        SeriesViewContract view = (await _fixture.Read())!;
+
+        Assert.That(_fixture.Match.Automatic.Derived, Is.EqualTo(found));
+        Assert.That(view.Seasons[0].Trackers.Single().Entries.Single().Progress, Is.EqualTo(7));
+    }
+
+    [Test]
+    public async Task ASeasonNothingWasFoundForIsLookedUpAgain() {
+        await _fixture.Read();
+        int found = _fixture.Match.Automatic.Derived;
+
+        await _fixture.Read();
+
+        Assert.That(_fixture.Match.Automatic.Derived, Is.EqualTo(found * 2));
+    }
 }

@@ -75,6 +75,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator {
         serviceCollection.AddSingleton<Matching.MatchService>();
         serviceCollection.AddSingleton<Progress.ISeriesItems, Progress.JellyfinSeriesItems>();
         serviceCollection.AddSingleton<Progress.ScoreFormatCache>();
+        serviceCollection.AddSingleton<Progress.RecentMatches>();
         serviceCollection.AddSingleton<Progress.SeriesProgressReader>();
         serviceCollection.AddSingleton<Progress.ProgressSources>();
         serviceCollection.AddSingleton<Progress.AniListAiring>();

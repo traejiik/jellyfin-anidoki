@@ -111,7 +111,12 @@ internal sealed class FakeMatchTrackers : IMatchTrackers {
 internal sealed class FakeAutomaticMatches : IAutomaticMatches {
     public DerivedSegmentation Answer { get; set; } = new(null, "no-ids");
 
-    public Task<DerivedSegmentation> Derive(LibrarySource source, ITrackerProvider tracker, CancellationToken cancellationToken) => Task.FromResult(Answer);
+    public int Derived { get; private set; }
+
+    public Task<DerivedSegmentation> Derive(LibrarySource source, ITrackerProvider tracker, CancellationToken cancellationToken) {
+        Derived++;
+        return Task.FromResult(Answer);
+    }
 }
 
 /// <summary>Source keys flagged for each user, as recent syncs would flag them.</summary>
