@@ -81,13 +81,13 @@ public class RelatedMergerTests {
 
         Assert.That(Keys(merged), Is.EqualTo(new[] { (ApiName.AniList, 21) }));
         Assert.That(sent, Has.Count.EqualTo(1));
-        Assert.That(sent.Single().Uri!.Query, Does.Contain("source=kitsu&id=7"));
+        Assert.That(sent.Single().Body, Is.EqualTo("""{"kitsu":7}"""));
     }
 
     [Test]
     public async Task ADifferentIdIsKeptEvenWhenItHitsTheSameSeason() {
         // Split season: AniList lists Part 1 only and Kitsu lists Part 2; both are library Season 2.
-        var (merger, _) = Merger((HttpStatusCode.OK, """{"myanimelist":9}"""));
+        var (merger, _) = Merger((HttpStatusCode.OK, """{"myanimelist":9,"kitsu":7}"""));
 
         var merged = await merger.Merge([
             List(ApiName.AniList, Candidate(ApiName.AniList, 21, 1, SeasonTwo)),

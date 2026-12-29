@@ -36,7 +36,7 @@ public class ArmClientTests {
     public async Task DeserializeMetadataCall() {
         Setup(new List<Helpers.HttpCall> {
             new() {
-                RequestMethod = HttpMethod.Get,
+                RequestMethod = HttpMethod.Post,
                 RequestUrlMatch = url => url.EndsWith("ids"),
                 ResponseCode = HttpStatusCode.OK,
                 ResponseContent = JsonSerializer.Serialize(new ArmClient.OfflineDatabaseResponse {
@@ -57,6 +57,7 @@ public class ArmClientTests {
     }
 
     /// <summary>The ARM response, and the body read from it, are disposed whatever the answer was.</summary>
+    [TestCase(HttpStatusCode.OK, "{\"anidb\":2,\"anilist\":1}")]
     [TestCase(HttpStatusCode.OK, "{\"anidb\":1,\"anilist\":2}")]
     [TestCase(HttpStatusCode.OK, "null")]
     [TestCase(HttpStatusCode.OK, "not json")]
@@ -73,7 +74,7 @@ public class ArmClientTests {
     /// <summary>The ARM server is read from the settings on every lookup, so a changed server applies to the next one.</summary>
     [Test]
     public async Task EachLookupUsesTheArmServerSetAtTheTime() {
-        var requests = new List<Uri>();
+        var requests = new List<string>();
         var configuration = new PluginConfiguration { armServerBaseUrl = "https://arm.one.test/" };
         var arm = new ArmClient(Factory(new Recording(requests)), NullLogger<ArmClient>.Instance, () => configuration);
 
@@ -81,15 +82,17 @@ public class ArmClientTests {
         configuration.armServerBaseUrl = "http://arm.two.test";
         await arm.GetIds(2, ArmClient.Source.Kitsu);
 
-        Assert.That(requests.Select(uri => uri.ToString()), Is.EqualTo(new[] {
-            "https://arm.one.test/api/v2/ids?source=anidb&id=1",
-            "http://arm.two.test/api/v2/ids?source=kitsu&id=2"
+        Assert.That(requests, Is.EqualTo(new[] {
+            """POST https://arm.one.test/api/v2/ids {"anidb":1}""",
+            """POST http://arm.two.test/api/v2/ids {"kitsu":2}"""
         }));
     }
 
     [TestCase(HttpStatusCode.OK, """{"anidb":7,"anilist":101,"kitsu":0}""", LogLevel.Debug, @"^Looked up AniDB 7 in \d+ ms: AniList 101$")]
     [TestCase(HttpStatusCode.OK, """{"anidb":7}""", LogLevel.Debug, @"^Looked up AniDB 7 in \d+ ms: no other IDs$")]
     [TestCase(HttpStatusCode.OK, "null", LogLevel.Debug, "^ARM does not know AniDB 7$")]
+    [TestCase(HttpStatusCode.OK, """{"anidb":17053,"anilist":131518}""", LogLevel.Warning, "^Did not use ARM's answer for AniDB 7: it is for AniDB 17053$")]
+    [TestCase(HttpStatusCode.OK, """{"anilist":131518}""", LogLevel.Warning, "^Did not use ARM's answer for AniDB 7: it is for an unnamed anime$")]
     [TestCase(HttpStatusCode.OK, "<html>", LogLevel.Warning, "^Could not read ARM's answer for AniDB 7: ")]
     [TestCase(HttpStatusCode.ServiceUnavailable, "", LogLevel.Warning, "^Could not look up AniDB 7: ARM answered 503$")]
     public async Task ALookupLogsOneLineAndARememberedAnswerNone(HttpStatusCode status, string body, LogLevel level, string line) {
@@ -110,18 +113,18 @@ public class ArmClientTests {
     [TestCase("ftp://arm.example.test")]
     [TestCase("not a url")]
     public async Task WithoutAUsableArmServerThePublicOneIsAsked(string? setting) {
-        var requests = new List<Uri>();
+        var requests = new List<string>();
         var logs = new CapturedLogs();
         var arm = new ArmClient(Factory(new Recording(requests)), logs.For<ArmClient>(), () => new PluginConfiguration { armServerBaseUrl = setting! });
 
         await arm.GetIds(7, ArmClient.Source.Anilist);
 
-        Assert.That(requests.Single().ToString(), Is.EqualTo("https://arm.haglund.dev/api/v2/ids?source=anilist&id=7"));
+        Assert.That(requests.Single(), Is.EqualTo("""POST https://arm.haglund.dev/api/v2/ids {"anilist":7}"""));
         Assert.That(logs.At(LogLevel.Warning), Has.Length.EqualTo(string.IsNullOrEmpty(setting) ? 0 : 1));
         Assert.That(logs.Entries.Select(entry => entry.Category).Distinct(), Is.EqualTo(new[] { typeof(ArmClient).FullName }));
     }
 
-    private const string Ids = "{\"anidb\":10,\"anilist\":20,\"myanimelist\":30,\"kitsu\":40}";
+    private const string Ids = "ids";
 
     private static ArmClient Cached(Scripted handler, TimeProvider? clock = null, PluginConfiguration? configuration = null, int maxEntries = 10_000) {
         PluginConfiguration settings = configuration ?? new PluginConfiguration();
@@ -153,11 +156,11 @@ public class ArmClientTests {
         configuration.armServerBaseUrl = "https://arm.other.test";
         await arm.GetIds(5, ArmClient.Source.Anilist);
 
-        Assert.That(handler.Requests.Select(uri => uri.ToString()), Is.EqualTo(new[] {
-            "https://arm.haglund.dev/api/v2/ids?source=anilist&id=5",
-            "https://arm.haglund.dev/api/v2/ids?source=anilist&id=6",
-            "https://arm.haglund.dev/api/v2/ids?source=kitsu&id=5",
-            "https://arm.other.test/api/v2/ids?source=anilist&id=5"
+        Assert.That(handler.Requests, Is.EqualTo(new[] {
+            """POST https://arm.haglund.dev/api/v2/ids {"anilist":5}""",
+            """POST https://arm.haglund.dev/api/v2/ids {"anilist":6}""",
+            """POST https://arm.haglund.dev/api/v2/ids {"kitsu":5}""",
+            """POST https://arm.other.test/api/v2/ids {"anilist":5}"""
         }));
     }
 
@@ -182,6 +185,7 @@ public class ArmClientTests {
     [TestCase("throw")]
     [TestCase("not json")]
     [TestCase("null")]
+    [TestCase("""{"anidb":17053,"anilist":131518}""")]
     public async Task AFailedLookupIsNotCached(string failure) {
         var handler = new Scripted(failure, failure, Ids);
         ArmClient arm = Cached(handler);
@@ -192,6 +196,18 @@ public class ArmClientTests {
         Assert.That((await arm.GetIds(5, ArmClient.Source.Anilist))?.AniDb, Is.EqualTo(10));
 
         Assert.That(handler.Requests, Has.Count.EqualTo(3));
+    }
+
+    /// <summary>The public server's cache once answered every lookup with the same anime, whichever ID was asked about.</summary>
+    [TestCase(ArmClient.Source.Anidb, 19433)]
+    [TestCase(ArmClient.Source.Anilist, 195604)]
+    [TestCase(ArmClient.Source.Myanimelist, 61967)]
+    [TestCase(ArmClient.Source.Kitsu, 50024)]
+    public async Task AnAnswerForAnotherAnimeIsNotUsed(ArmClient.Source source, int id) {
+        ArmClient arm = Cached(new Scripted("""{"anidb":17053,"anilist":131518,"myanimelist":48549,"kitsu":44289}"""));
+
+        Assert.That(await arm.GetIds(id, source), Is.Null);
+        Assert.That(arm.CachedCount, Is.Zero);
     }
 
     [Test]
@@ -216,25 +232,35 @@ public class ArmClientTests {
         Assert.That(arm.CachedCount, Is.LessThanOrEqualTo(2));
     }
 
-    /// <summary>Answers each request with the next scripted reply, repeating the last: a body, "500", or "throw".</summary>
-    private sealed class Scripted(params string[] replies) : HttpMessageHandler {
-        public List<Uri> Requests { get; } = new();
+    private static async Task<string> Describe(HttpRequestMessage request) =>
+        $"{request.Method} {request.RequestUri} {await request.Content!.ReadAsStringAsync()}";
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-            Requests.Add(request.RequestUri!);
+    /// <summary>
+    /// Answers each request with the next scripted reply, repeating the last: a body, "500", "throw", or <see cref="Ids"/> for
+    /// a full set of IDs holding the one asked about.
+    /// </summary>
+    private sealed class Scripted(params string[] replies) : HttpMessageHandler {
+        public List<string> Requests { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+            Requests.Add(await Describe(request));
             string reply = replies[Math.Min(Requests.Count - 1, replies.Length - 1)];
             return reply switch {
                 "throw" => throw new HttpRequestException("connection refused"),
-                "500" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("") }),
-                _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) })
+                "500" => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("") },
+                Ids => new HttpResponseMessage(HttpStatusCode.OK) {
+                    Content = new StringContent(IdServices.ArmAnswer(await request.Content!.ReadAsStringAsync(cancellationToken),
+                        new ArmClient.OfflineDatabaseResponse { AniDb = 10, Anilist = 20, MyAnimeList = 30, Kitsu = 40 }))
+                },
+                _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) }
             };
         }
     }
 
-    private sealed class Recording(List<Uri> requests) : HttpMessageHandler {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-            requests.Add(request.RequestUri!);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null") });
+    private sealed class Recording(List<string> requests) : HttpMessageHandler {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+            requests.Add(await Describe(request));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null") };
         }
     }
 }

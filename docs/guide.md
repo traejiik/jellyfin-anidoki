@@ -263,6 +263,16 @@ Here the user had skipped too much. Watching the skipped part, choosing Relaxed 
 | `ignored: another playback of it counted` | The episode already counted on another device |
 | `Ignoring "…"` | The episode has the ignore tag, is in an **Off** library, or has no anime ID in a **Mixed** one; the line says which. See [Admin and user pages](#admin-and-user-pages) |
 
+### The ID lookup answers for another anime
+
+AniDōki asks an ID service, ARM, for a title's entry on each tracker. If ARM's answer is for a different anime, AniDōki does not use it and logs a warning:
+
+```text
+Did not use ARM's answer for AniDB 19433: it is for AniDB 17053
+```
+
+It then searches the tracker by title instead, and asks ARM again next time. A title search can miss a season or find nothing; a [saved match](#matches) fixes that season for good.
+
 ### Reporting a problem
 
 When you open an issue, include:

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -18,7 +20,8 @@ namespace jellyfin_anidoki.AnimeIds;
 /// <summary>
 /// Looks up an anime's IDs on other trackers through an ARM server: the admin's, else the public one. A failed or unreadable
 /// lookup is null, never an empty set of IDs. A successful answer is kept for <see cref="CacheFor"/>, so the same lookup in a
-/// preview, its apply and the syncs after it asks ARM once; a failed or empty answer is never kept.
+/// preview, its apply and the syncs after it asks ARM once; a failed or empty answer is never kept. An answer for another
+/// anime counts as failed.
 /// </summary>
 /// <param name="configuration">The plugin settings, read on every lookup so a changed ARM server applies to the next one.</param>
 /// <param name="clock">What expiry is measured with; the system clock unless a test passes its own.</param>
@@ -34,7 +37,7 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
     internal int CachedCount => _cache.Count;
 
     public async Task<OfflineDatabaseResponse?> GetIds(int metadataId, Source source, bool cachedOnly = false) {
-        // See https://arm.haglund.dev/docs#tag/v2/operation/v2-getIds
+        // See https://arm.haglund.dev/docs. POST, because the public server's cache has answered every GET with the same anime.
         string baseUrl = "https://arm.haglund.dev"; // fallback value, the public API
         string? customArmServerBaseUrl = configuration()?.armServerBaseUrl;
         if (!string.IsNullOrEmpty(customArmServerBaseUrl)) {
@@ -56,7 +59,7 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
         HttpResponseMessage response;
         long started = Stopwatch.GetTimestamp();
         try {
-            response = await httpClient.GetAsync($"{baseUrl}/api/v2/ids?source={source.ToString().ToLower()}&id={metadataId}");
+            response = await httpClient.PostAsJsonAsync($"{baseUrl}/api/v2/ids", new Dictionary<string, int> { [FieldOf(source)] = metadataId });
         } catch (Exception e) {
             logger.LogWarning("Could not reach ARM for {Source} {MetadataId}: {ErrorMessage}", NameOf(source), metadataId, e.Message);
             return null;
@@ -89,6 +92,13 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
             return null;
         }
 
+        int? answeredId = IdOf(deserializedResponse, source);
+        if (answeredId != metadataId) {
+            logger.LogWarning("Did not use ARM's answer for {Source} {MetadataId}: it is for {AnsweredId}", NameOf(source), metadataId,
+                answeredId is > 0 ? $"{NameOf(source)} {answeredId}" : "an unnamed anime");
+            return null;
+        }
+
         logger.LogDebug("Looked up {Source} {MetadataId} in {ElapsedMs} ms: {FoundIds}", NameOf(source), metadataId, elapsedMs, Found(deserializedResponse, source));
 
         Store(key, deserializedResponse);
@@ -117,6 +127,16 @@ public sealed class ArmClient(IHttpClientFactory httpClientFactory, ILogger<ArmC
             .Where(id => id.Item1 != asked && id.Item2 is > 0).Select(id => $"{NameOf(id.Item1)} {id.Item2}").ToArray();
         return found.Length == 0 ? "no other IDs" : string.Join(", ", found);
     }
+
+    private static int? IdOf(OfflineDatabaseResponse ids, Source source) => source switch {
+        Source.Anidb => ids.AniDb,
+        Source.Anilist => ids.Anilist,
+        Source.Myanimelist => ids.MyAnimeList,
+        _ => ids.Kitsu
+    };
+
+    /// <summary>ARM's own name for <paramref name="source"/>, in a question and in its answer.</summary>
+    private static string FieldOf(Source source) => source.ToString().ToLowerInvariant();
 
     private static string NameOf(Source source) => source switch {
         Source.Anidb => "AniDB",

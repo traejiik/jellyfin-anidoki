@@ -209,13 +209,12 @@ internal sealed class InboundHarness : IDisposable {
     };
 
     private sealed class ArmHandler(Dictionary<(string Source, int Id), int> aniDb) : HttpMessageHandler {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-            var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
-            int id = int.Parse(query["id"]!, CultureInfo.InvariantCulture);
-            string body = aniDb.TryGetValue((query["source"]!, id), out int found)
-                ? JsonSerializer.Serialize(new ArmClient.OfflineDatabaseResponse { AniDb = found })
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+            string question = await request.Content!.ReadAsStringAsync(cancellationToken);
+            string answer = aniDb.TryGetValue(IdServices.ArmQuestion(question), out int found)
+                ? IdServices.ArmAnswer(question, new ArmClient.OfflineDatabaseResponse { AniDb = found })
                 : "null";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) };
         }
     }
 }
